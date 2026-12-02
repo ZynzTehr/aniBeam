@@ -26,12 +26,12 @@ export function reportEvents(
 ) {
   // { id, reason }: {ok: true} once the report is recorded, or was already. Each check comes in
   // this order, and the first that fails answers: the payload (invalid), the sign-in
-  // (sign-in-required, or token-expired once it has ended), the user's reports in the last minute (rate-limited, with retryAfterMs),
-  // then the transaction's: a user with a handle (handle-required) who isn't banned (banned), a
-  // message that is there and not hidden (not-found), and someone else's (cannot-report-own). A
-  // report that gets as far as the limit counts toward it, as a send does. The socket needn't
-  // be in the message's room. A failure answers server-error (acked.ts), and the room gets
-  // nothing.
+  // (sign-in-required, or token-expired once it has ended), the user's reports in the last
+  // minute (rate-limited, with retryAfterMs), then the transaction's: a user with a handle
+  // (handle-required) who isn't banned (banned), a message that is there and not hidden
+  // (not-found), and someone else's (cannot-report-own). A report that gets as far as the limit
+  // counts toward it, as a send does. The socket needn't be in the message's room. A failure
+  // answers server-error (acked.ts), and the room gets nothing.
   socket.on(
     'message:report',
     acked(log, async (payload) => {
