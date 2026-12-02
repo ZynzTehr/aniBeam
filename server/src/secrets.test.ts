@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -61,10 +69,32 @@ function files(root: string) {
     .map((name) => ({ name, text: readFileSync(path.join(root, name), 'utf8') }))
 }
 
+/**
+ * Whether `root` is the top folder of a git repository. A copy of the repo made without its .git
+ * folder, as design-research/tools/plant/mkcopy.sh makes for trying a change, isn't, and has no
+ * list of files to read.
+ */
+function isRepo(root: string) {
+  try {
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return realpathSync(top.trim()) === realpathSync(root)
+  } catch {
+    return false
+  }
+}
+
 // The test's own addresses are put together as it runs, so that this file holds none.
 const at = '@'
 
-test('no file git tracks or would add holds a database address with a password, but the two allowed kinds', () => {
+test('no file git tracks or would add holds a database address with a password, but the two allowed kinds', (t) => {
+  if (!isRepo(ROOT)) {
+    t.skip(`${ROOT} isn't a git repository, as a copy made without its .git isn't`)
+    return
+  }
   const found = files(ROOT)
   const names = found.map((file) => file.name)
   for (const name of ['README.md', 'server/.env.example', 'server/src/db/cluster.ts'])
@@ -129,4 +159,14 @@ test('a file not added yet is read, and one git ignores, or under .codex/, is no
     found.flatMap(({ name, text }) => leaks(name, text)),
     [`notes.md:2: postgres://anibeam:s3cret${at}`],
   )
+})
+
+test("a folder that isn't a git repository's top is told apart, so that a copy skips the check", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'anibeam-secrets-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  assert.equal(isRepo(root), false)
+  execFileSync('git', ['init', '--quiet'], { cwd: root })
+  assert.equal(isRepo(root), true)
+  mkdirSync(path.join(root, 'server'))
+  assert.equal(isRepo(path.join(root, 'server')), false)
 })
