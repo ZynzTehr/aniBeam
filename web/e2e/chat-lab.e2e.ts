@@ -127,6 +127,26 @@ test('the chat lab asks AniList’s API, Google and Firebase for nothing', async
   if (opened) {
     await browser.evaluate(`document.querySelector('.ab-lab-title').click(); true`)
     assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+    // And chat there: open the scene where it has one, pick the latest room, post, and wait for
+    // the made-up reply.
+    const chat = await browser.evaluate<boolean>(
+      `(() => { const button = [...document.querySelectorAll('dialog.ab-card button')].find((button) => button.textContent.trim() === 'Chat about it'); button?.click(); return Boolean(button) })()`,
+    )
+    if (chat) {
+      await browser.evaluate(
+        `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent.startsWith('Latest')).click(); true`,
+      )
+      assert.ok(await browser.waitFor(`document.querySelector('#ab-lab-say')`))
+      await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
+      await browser.send('Input.insertText', { text: 'Nothing leaves the page' })
+      await browser.press('Enter')
+      assert.ok(
+        await browser.waitFor(
+          `document.querySelector('dialog.ab-card .ab-lab-list').textContent.includes('made-up reply')`,
+          5_000,
+        ),
+      )
+    }
     await browser.press('Escape')
     assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`))
   }
@@ -183,4 +203,290 @@ test('the production build holds the lab as a file of its own, and the site’s 
     [MAIN_CSS],
     'the site’s one stylesheet keeps main’s name, so its contents are main’s',
   )
+})
+
+// ---------- The scene in the real card (PR 0 item 2) ----------
+
+// The lab's titles: Frieren (28 episodes), Cowboy Bebop (26), One Piece (episode 1,181 airing),
+// Black Clover (170), The Apothecary Diaries season 3 (episode 4 airing), Akira (a movie) and
+// THE ONE PIECE (no format, not yet released).
+const FRIEREN = 154587
+const BEBOP = 1
+const ONE_PIECE = 21
+const BLACK_CLOVER = 97940
+const APOTHECARY = 195516
+const AKIRA = 47
+const THE_ONE_PIECE = 171630
+
+const CARD = `document.querySelector('dialog.ab-card[open]')`
+const SCENE = `document.querySelector('dialog.ab-card .ab-lab-scene')`
+const CHAT_BUTTON = `[...document.querySelectorAll('dialog.ab-card .ab-row-actions button')].find((button) => button.textContent.trim() === 'Chat about it')`
+const FOCUSED = `(() => { const at = document.activeElement; return !at || at === document.body ? 'the page' : at.id ? '#' + at.id : at.getAttribute('aria-label') ?? at.textContent.replace(/\\s+/g, ' ').trim() })()`
+
+/** Opens a title's card in the lab at its shared address (&title=), with `query` after it. */
+async function openCard(id: number, screen: Screen = PHONE, query = '', reduceMotion = true) {
+  await openLab(screen, { query: `&title=${id}${query}`, reduceMotion })
+  assert.ok(await browser.waitFor(CARD, 10_000), `the card for ${id} opened`)
+  await browser.animationsDone()
+}
+
+/** Presses "Chat about it" from the keyboard and waits for the scene. */
+async function openChat() {
+  assert.ok(
+    await browser.evaluate(`Boolean(${CHAT_BUTTON})`),
+    'the card offers a live “Chat about it” (main’s is “Chat about it Soon”, disabled)',
+  )
+  await browser.evaluate(`${CHAT_BUTTON}.focus(); true`)
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(SCENE), 'the chat scene opened')
+}
+
+/** The open card's name, as Chrome's accessibility tree has it. */
+async function cardName() {
+  const { result } = await browser.send('Runtime.evaluate', { expression: CARD })
+  const { nodes } = await browser.send('Accessibility.getPartialAXTree', {
+    objectId: result.objectId,
+    fetchRelatives: false,
+  })
+  return String(nodes[0].name?.value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** The picker's buttons and list, as shown. */
+const PICKER = `(() => {
+  const picker = document.querySelector('dialog.ab-card .ab-lab-picker')
+  return picker && {
+    buttons: [...picker.querySelectorAll('button')].map((button) => button.textContent.trim()),
+    episodes: [...picker.querySelectorAll('select option')].filter((option) => option.value).length,
+    box: Boolean(picker.querySelector('input[type="number"]')),
+  }
+})()`
+const LIST_NAME = `document.querySelector('dialog.ab-card .ab-lab-list')?.getAttribute('aria-label') ?? null`
+const LINE = `document.querySelector('dialog.ab-card .ab-lab-pick-first')?.textContent ?? null`
+
+test('“Chat about it” swaps the details for the scene, and Details swaps them back, focus and name kept', async () => {
+  for (const screen of [PHONE, DESKTOP]) {
+    await openCard(FRIEREN, screen)
+    const title = 'Frieren: Beyond Journey’s End'
+    assert.equal(await cardName(), title, `at ${screen.width}px, the card is named by its title`)
+    await openChat()
+    assert.deepEqual(
+      await browser.evaluate(`(() => {
+        const copy = document.querySelector('dialog.ab-card .ab-sheet-copy')
+        return { hidden: copy.hidden, inert: copy.inert, heading: document.querySelector('#ab-lab-scene-title')?.textContent.trim() }
+      })()`),
+      { hidden: true, inert: true, heading: `Chat ${title}` },
+      `at ${screen.width}px, the details stay in the card, hidden and inert, under the scene`,
+    )
+    assert.equal(
+      await browser.evaluate(FOCUSED),
+      '#ab-lab-scene-title',
+      `at ${screen.width}px, focus lands on the scene’s heading`,
+    )
+    assert.equal(await cardName(), title, `at ${screen.width}px, the card keeps its name in chat`)
+    await browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-scene button')].find((button) => /Details/.test(button.textContent)).focus(); true`,
+    )
+    await browser.press('Enter')
+    assert.ok(await browser.waitFor(`!${SCENE}`), 'Details closed the scene')
+    assert.deepEqual(
+      await browser.evaluate(`(() => {
+        const copy = document.querySelector('dialog.ab-card .ab-sheet-copy')
+        return { hidden: copy.hidden, inert: copy.inert }
+      })()`),
+      { hidden: false, inert: false },
+      `at ${screen.width}px, the details are back`,
+    )
+    assert.equal(
+      await browser.evaluate(FOCUSED),
+      'Chat about it',
+      `at ${screen.width}px, Details puts focus back on “Chat about it”`,
+    )
+    assert.equal(await cardName(), title, `at ${screen.width}px, the card keeps its name`)
+  }
+})
+
+test('the picker follows D8: General alone for a movie, a chip each up to 26 episodes, a list past that', async () => {
+  const chips = (aired: number) => [
+    'General',
+    ...Array.from({ length: aired }, (_, i) => `Ep ${i + 1}`),
+  ]
+  const long = (aired: number) => ({
+    buttons: ['General', `Latest (Ep ${aired})`, 'Previous', 'Next'],
+    episodes: aired,
+    box: false,
+  })
+  const expected = [
+    { id: FRIEREN, picker: long(28), list: null, line: true },
+    { id: BEBOP, picker: { buttons: chips(26), episodes: 0, box: false }, list: null, line: true },
+    { id: ONE_PIECE, picker: long(1180), list: null, line: true },
+    { id: BLACK_CLOVER, picker: long(170), list: null, line: true },
+    {
+      id: APOTHECARY,
+      picker: { buttons: chips(3), episodes: 0, box: false },
+      list: null,
+      line: true,
+    },
+    { id: AKIRA, picker: null, list: 'Messages in General', line: false },
+    { id: THE_ONE_PIECE, picker: null, list: 'Messages in General', line: false },
+  ]
+  for (const { id, picker, list, line } of expected) {
+    await openCard(id)
+    await openChat()
+    assert.deepEqual(
+      {
+        picker: await browser.evaluate(PICKER),
+        list: await browser.evaluate(LIST_NAME),
+        line: Boolean(await browser.evaluate(LINE)),
+      },
+      { picker, list, line },
+      `title ${id}: its picker, and the room it opens (D9 A: the picker first, with its line)`,
+    )
+  }
+  // The other two pickers, on One Piece: a chip for every one of its 1,180 rooms, or a number box.
+  await openCard(ONE_PIECE, PHONE, '&d8=b')
+  await openChat()
+  assert.equal(
+    (await browser.evaluate<{ buttons: string[] }>(PICKER)).buttons.length,
+    1181,
+    'D8 B: One Piece draws a chip for General and each of its 1,180 aired episodes',
+  )
+  await openCard(ONE_PIECE, PHONE, '&d8=c')
+  await openChat()
+  assert.deepEqual(
+    await browser.evaluate(PICKER),
+    { buttons: ['General', 'Previous', 'Next'], episodes: 0, box: true },
+    'D8 C: a number box with Previous and Next',
+  )
+})
+
+test('a room’s messages are one Tab stop, and the arrow keys move inside them', async () => {
+  await openCard(BEBOP)
+  await openChat()
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === 'Ep 5').click(); true`,
+  )
+  assert.ok(await browser.waitFor(`${LIST_NAME} === 'Messages in Episode 5'`), 'Episode 5 opened')
+  assert.equal(
+    new URL(await where(), BASE_URL).searchParams.get('ep'),
+    '5',
+    'the room is in the address',
+  )
+  // From the picker's one stop (the open room's chip) to the composer: the list, then the box.
+  const stops: string[] = []
+  await browser.evaluate(
+    `document.querySelector('dialog.ab-card .ab-lab-chip[aria-pressed="true"]').focus(); true`,
+  )
+  for (let i = 0; i < 3; i++) {
+    await browser.press('Tab')
+    stops.push(await browser.evaluate<string>(FOCUSED))
+  }
+  assert.deepEqual(
+    stops.map((stop) => (stop.startsWith('aki') || stop.length > 40 ? 'a message' : stop)),
+    ['Messages in Episode 5', '#ab-lab-say', 'Post'],
+    'from the picker, Tab reaches the list, the text box and Post',
+  )
+  // Into the list: Up from the list goes to the newest message, then up one; Home and End go to
+  // the oldest and the newest; Page Up moves by a screen.
+  await browser.press('Tab', true)
+  await browser.press('Tab', true)
+  const at = `(() => { const items = [...document.querySelectorAll('dialog.ab-card .ab-lab-list > li')]; return { at: items.indexOf(document.activeElement), of: items.length } })()`
+  type At = { at: number; of: number }
+  await browser.press('ArrowUp')
+  const newest = await browser.evaluate<At>(at)
+  assert.equal(newest.at, newest.of - 1, 'Up from the list goes to the newest message')
+  await browser.press('ArrowUp')
+  assert.equal((await browser.evaluate<At>(at)).at, newest.of - 2, 'Up again goes up one')
+  await browser.press('Home')
+  assert.equal((await browser.evaluate<At>(at)).at, 0, 'Home goes to the oldest')
+  await browser.press('ArrowDown')
+  assert.equal((await browser.evaluate<At>(at)).at, 1, 'Down goes down one')
+  await browser.press('End')
+  assert.equal((await browser.evaluate<At>(at)).at, newest.of - 1, 'End goes to the newest')
+  await browser.press('PageUp')
+  assert.ok((await browser.evaluate<At>(at)).at < newest.of - 1, 'Page Up moves up a screen')
+  // The focused message is the list's one stop: Tab leaves it for the text box, Shift and Tab for
+  // the picker.
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUSED), '#ab-lab-say', 'Tab from a message: the text box')
+  await browser.press('Tab', true)
+  await browser.press('Tab', true)
+  assert.equal(await browser.evaluate(FOCUSED), 'Ep 5', 'Shift and Tab from it: the picker')
+  // A message of yours, then the made-up reply, add no stop and move no focus.
+  await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
+  await browser.send('Input.insertText', { text: 'See you next episode' })
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-list > li')].at(-1)?.textContent.includes('made-up reply')`,
+      5_000,
+    ),
+    'a made-up reply comes after a message of yours',
+  )
+  assert.deepEqual(
+    await browser.evaluate(
+      `({ focused: document.activeElement.id, stops: [...document.querySelectorAll('dialog.ab-card .ab-lab-list, dialog.ab-card .ab-lab-list *')].filter((part) => part.tabIndex >= 0).length })`,
+    ),
+    { focused: 'ab-lab-say', stops: 1 },
+    'focus stays in the text box, and the list is still one stop',
+  )
+})
+
+// The page turns running in the open card, by name and length.
+const TURNS = `document.querySelector('dialog.ab-card').getAnimations({ subtree: true }).filter((animation) => /^ab-lab-turn/.test(animation.animationName)).map((animation) => animation.animationName + ' ' + animation.effect.getTiming().duration)`
+
+test('a new room turns the page, as long as D11 says, and reduced motion turns none', async () => {
+  const pickChip = (name: string) =>
+    browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === ${JSON.stringify(name)}).click(); true`,
+    )
+  for (const [query, ms] of [
+    ['', 600],
+    ['&d11speed=0.4', 400],
+  ] as const) {
+    await openCard(BEBOP, PHONE, query, false)
+    await openChat()
+    await pickChip('Ep 1')
+    assert.deepEqual(await browser.evaluate(TURNS), [], 'the first room picked turns no page')
+    await pickChip('Ep 2')
+    assert.deepEqual(await browser.evaluate(TURNS), [`ab-lab-turn ${ms}`], 'a later episode')
+    await browser.animationsDone()
+    await pickChip('General')
+    assert.deepEqual(await browser.evaluate(TURNS), [`ab-lab-turn-back ${ms}`], 'General: back')
+  }
+  await openCard(BEBOP, PHONE, '', true)
+  await openChat()
+  await pickChip('Ep 1')
+  await pickChip('Ep 2')
+  assert.ok(await browser.waitFor(`${LIST_NAME} === 'Messages in Episode 2'`))
+  assert.deepEqual(await browser.evaluate(TURNS), [], 'reduced motion turns no page')
+})
+
+test('Back from a room closes the card (D10 A), or goes to the details with D10 C', async () => {
+  for (const [d10, after] of [
+    ['a', 'closed'],
+    ['c', 'details'],
+  ] as const) {
+    await openLab(PHONE, { query: `&d10=${d10}` })
+    await browser.evaluate(
+      `[...document.querySelectorAll('.ab-lab-title')].find((button) => /Cowboy Bebop/.test(button.textContent)).click(); true`,
+    )
+    assert.ok(await browser.waitFor(CARD))
+    await openChat()
+    for (const chip of ['Ep 3', 'Ep 4'])
+      await browser.evaluate(
+        `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === ${JSON.stringify(chip)}).click(); true`,
+      )
+    assert.ok(await browser.waitFor(`${LIST_NAME} === 'Messages in Episode 4'`))
+    await browser.evaluate(`history.back(); true`)
+    assert.ok(
+      await browser.waitFor(
+        after === 'closed'
+          ? `!document.querySelector('dialog.ab-card') && !new URLSearchParams(location.search).has('title')`
+          : `${CARD} && !${SCENE} && !new URLSearchParams(location.search).has('ep')`,
+      ),
+      `D10 ${d10.toUpperCase()}: Back from a room ${after === 'closed' ? 'closes the card' : 'shows the details'}`,
+    )
+  }
 })

@@ -212,3 +212,331 @@
   color: var(--hot-text);
   font-weight: 800;
 }
+
+/* ---------- The scene in the real card (see ChatCard and Scene) ----------
+   ChatCard marks the card data-ab-lab-scene="chat" while the scene shows: the details are hidden
+   then (by their hidden attribute), and the band and the cover go too, so the scene fills the
+   sheet, which fills the card, and only the message list scrolls. */
+.ab-lab-slot,
+.ab-lab-scene-slot {
+  display: contents;
+}
+
+.ab-card[data-ab-lab] .ab-soon {
+  display: none;
+}
+
+.ab-card[data-ab-lab-scene='chat'] {
+  overflow: hidden;
+}
+
+.ab-card[data-ab-lab-scene='chat'] .ab-band,
+.ab-card[data-ab-lab-scene='chat'] .ab-sheet-art {
+  display: none;
+}
+
+.ab-card[data-ab-lab-scene='chat'] .ab-sheet {
+  display: flex;
+  width: min(100% - 32px, 820px);
+  height: calc(100% - 52px);
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 28px auto 24px;
+  padding: 0;
+}
+
+@media (max-width: 820px) {
+  .ab-card[data-ab-lab-scene='chat'] .ab-sheet {
+    width: calc(100% - 20px);
+    height: calc(100% - 38px);
+    margin: 28px auto 10px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+}
+
+.ab-lab-scene {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px 0;
+}
+
+.ab-lab-scene-bar {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  /* Clear of the card's close button, which stands over the sheet's corner. */
+  padding-right: 52px;
+}
+
+.ab-lab-scene-title {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font: 400 clamp(18px, 3vw, 26px) / 1.15 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-lab-scene-title small {
+  display: block;
+  color: var(--anime-accent-text);
+  font: 800 12px var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ab-lab-scene-title:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* The picker's buttons, the chips among them, and Details. */
+.ab-lab-chip {
+  display: inline-flex;
+  min-height: 40px;
+  flex: none;
+  align-items: center;
+  padding: 0 12px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  gap: 6px;
+  font: 800 14px var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ab-lab-chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-lab-chip:disabled {
+  border-style: dashed;
+  color: #6b6b6b;
+  cursor: default;
+}
+
+.ab-lab-chip:focus-visible,
+.ab-lab-episode select:focus-visible,
+.ab-lab-episode input:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-lab-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One row that scrolls sideways, with room inside it for a chip's focus ring. */
+.ab-lab-chips {
+  flex-wrap: nowrap;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.ab-lab-episode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-lab-episode select,
+.ab-lab-episode input {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 16px var(--body);
+}
+
+.ab-lab-episode input {
+  width: 5.5em;
+}
+
+/* The room: its messages, or the picker's line before one is picked, with the page turn over it. */
+.ab-lab-room {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  background: #fff;
+}
+
+.ab-lab-pick-first {
+  max-width: 32ch;
+  margin: auto;
+  padding: 16px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.ab-lab-list {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.ab-lab-list:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: -4px;
+}
+
+.ab-lab-msg {
+  padding: 5px 12px;
+}
+
+.ab-lab-msg[data-own] {
+  background: var(--paper);
+}
+
+.ab-lab-msg:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: -3px;
+}
+
+.ab-lab-msg-head,
+.ab-lab-msg-text {
+  margin: 0;
+}
+
+.ab-lab-msg-head {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.ab-lab-msg-head span {
+  color: #555;
+}
+
+.ab-lab-msg-text {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* The page turn: look B's diagonal sweep in the title's color, which clears the old room for
+   the new one, going right to a later episode and left to an earlier one or General. At rest it
+   is clipped away to nothing at its far edge; the sweep plays from the whole room to there. */
+.ab-lab-turn {
+  position: absolute;
+  z-index: 2;
+  background: var(--anime-accent);
+  clip-path: polygon(115% 0, 115% 0, 100% 100%, 100% 100%);
+  inset: 0;
+  pointer-events: none;
+}
+
+.ab-lab-turn[data-back] {
+  clip-path: polygon(-15% 0, -15% 0, 0 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-motion='reduce'])) {
+    .ab-lab-turn {
+      animation: ab-lab-turn var(--ab-lab-turn-s, 0.6s) cubic-bezier(0.77, 0, 0.18, 1);
+    }
+
+    .ab-lab-turn[data-back] {
+      animation-name: ab-lab-turn-back;
+    }
+  }
+}
+
+@keyframes ab-lab-turn {
+  from {
+    clip-path: polygon(0 0, 115% 0, 100% 100%, -15% 100%);
+  }
+}
+
+@keyframes ab-lab-turn-back {
+  from {
+    clip-path: polygon(-15% 0, 100% 0, 115% 100%, 0 100%);
+  }
+}
+
+/* The composer at the foot. */
+.ab-lab-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 0 12px;
+}
+
+.ab-lab-composer textarea {
+  min-width: 0;
+  min-height: 48px;
+  flex: 1;
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 16px / 1.4 var(--body);
+  resize: none;
+}
+
+/* The hint stays on one line, cut short where the box is narrow. */
+.ab-lab-composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-lab-composer textarea:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* Over the card, at its top left: the switches (and the readout, see Fit). */
+.ab-lab-corner {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 2px;
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.ab-lab-corner-button {
+  min-height: 24px;
+  padding: 0 10px;
+  border-width: 2px;
+  box-shadow: none;
+  font-size: 12px;
+}
