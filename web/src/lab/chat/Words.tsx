@@ -118,6 +118,10 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { text: LAB.redirect, where: 'The sheet, D6 C' },
       { text: LAB.popupDone, where: 'The handle picker, D6 B' },
       { text: LAB.heard, where: 'The announcer’s line, on screen' },
+      { text: LAB.tryGoogle, where: 'The sheet, with the real popup switched on (D2)' },
+      { text: LAB.ready, where: 'There, once Firebase has loaded' },
+      { text: LAB.keptNothing, where: 'There, once Google said yes' },
+      { text: LAB.popupFailed('auth/popup-closed-by-user'), where: 'There, if it did not' },
     ],
   },
 ]

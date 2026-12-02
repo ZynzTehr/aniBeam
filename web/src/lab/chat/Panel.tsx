@@ -51,12 +51,13 @@ export function Panel({
               ))}
             </select>
           ) : (
-            choices.map(({ value, label, recommended }) => (
+            choices.map(({ value, label, recommended, disabled }) => (
               <label key={value} className="ab-lab-choice">
                 <input
                   type="radio"
                   name={key}
                   value={value}
+                  disabled={disabled}
                   checked={options[key] === value}
                   onChange={() => onChoose(key, value)}
                 />

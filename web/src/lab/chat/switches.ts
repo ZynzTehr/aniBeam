@@ -3,12 +3,14 @@
 // recommends first and picked from the start, then the wording, then the lab's own (not
 // decisions). The lab keeps every pick in the address, so a link opens the same view and a reload
 // keeps it.
+import { SETTINGS } from './popup.ts'
 import { STATES, type State } from './states.ts'
 
 export type Options = {
   state: State
   width: 'fit' | '280' | '360' | '390' | '768' | '1440'
   d6: 'a' | 'b' | 'c'
+  popup: 'made-up' | 'google'
   d7: 'a' | 'b' | 'c'
   d8: 'a' | 'b' | 'c'
   d9: 'a' | 'b' | 'c'
@@ -33,7 +35,7 @@ export type Switch = {
   /** The plan's decision it answers, such as D8, or Words or Lab. */
   decision: string
   legend: string
-  options: { value: string; label: string; recommended?: boolean }[]
+  options: { value: string; label: string; recommended?: boolean; disabled?: boolean }[]
   /** What the choice weighs, in a sentence or two. */
   note: string
   /** Drawn as a list to pick from, for a switch with many options. */
@@ -74,6 +76,24 @@ export const SWITCHES: Switch[] = [
       { value: 'c', label: 'C. Redirect, served from ani-beam.vercel.app' },
     ],
     note: 'A loads Firebase only for people who press “Sign in to post”. B makes every reader download Firebase and contact Google. C leaves the page mid-chat, and preview links cannot sign in.',
+  },
+  {
+    key: 'popup',
+    decision: 'D2',
+    legend: 'Google sign-in, for real',
+    options: [
+      { value: 'made-up', label: 'Made up: the lab contacts no one' },
+      SETTINGS
+        ? { value: 'google', label: 'The real Google popup, in the sign-in sheet' }
+        : {
+            value: 'google',
+            label: 'The real Google popup: it isn’t set up on this build',
+            disabled: true,
+          },
+    ],
+    note: SETTINGS
+      ? 'As D6 A has it: Firebase loads only as the sign-in sheet opens, and Google’s popup opens on your tap of “Try Google sign-in”. The lab shows only that Google said yes, never your name or email, signs out at once and keeps nothing.'
+      : 'It isn’t set up on this build: the four VITE_FIREBASE_* settings were not set when this preview was built (the PR’s “Your part” says how to set them).',
   },
   {
     key: 'd7',
@@ -269,12 +289,20 @@ export const SWITCHES: Switch[] = [
   },
 ]
 
-/** The picks an address holds: each switch's own, where the address has a valid one, else the plan's. */
+/**
+ * The picks an address holds: each switch's own, where the address has one it offers, else the
+ * plan's.
+ */
 export function read(params: URLSearchParams): Options {
   return Object.fromEntries(
     SWITCHES.map(({ key, options }) => {
       const value = params.get(key)
-      return [key, options.some((option) => option.value === value) ? value : options[0].value]
+      return [
+        key,
+        options.some((option) => option.value === value && !option.disabled)
+          ? value
+          : options[0].value,
+      ]
     }),
   ) as Options
 }

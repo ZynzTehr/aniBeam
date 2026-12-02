@@ -4,6 +4,7 @@ import { titleOf } from '../../features/anime/format.ts'
 import { MessageList } from './MessageList.tsx'
 import { Picker } from './Picker.tsx'
 import { airedOf, pickerOf, roomName, typedIn, type Message, type Room } from './rooms.ts'
+import { SETTINGS } from './popup.ts'
 import { Sheet, type Step } from './Sheet.tsx'
 import { OFF, SHEET, sessionOf, TYPED, UNLOADED, type State } from './states.ts'
 import type { Options } from './switches.ts'
@@ -80,10 +81,13 @@ export function Scene({
     step: SHEET[state] ?? null,
   }))
   const step = sheet.for === state ? sheet.step : (SHEET[state] ?? null)
+  // The real Google popup, when it is switched on and set up (D2 A): it follows D6 A, the sheet
+  // first, whatever D6 says.
+  const real = options.popup === 'google' ? SETTINGS : null
   const openSheet = () =>
     setSheet({
       for: state,
-      step: options.d6 === 'b' ? 'handle' : options.d6 === 'c' ? 'redirect' : 'start',
+      step: real || options.d6 === 'a' ? 'start' : options.d6 === 'b' ? 'handle' : 'redirect',
     })
   const signInButton = useRef<HTMLButtonElement>(null)
   const who = useRef<HTMLParagraphElement>(null)
@@ -246,6 +250,7 @@ export function Scene({
           step={step}
           typed={TYPED[state]}
           options={options}
+          real={real}
           onClose={() => {
             setSheet({ for: state, step: null })
             signInButton.current?.focus({ preventScroll: true })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { loadSignIn, type Settings } from './popup.ts'
 import type { Options } from './switches.ts'
 import { LAB, WORDS } from './words.ts'
 
@@ -30,12 +31,14 @@ function handleProblem(handle: string) {
  * showModal() as the trailer's is. Esc closes it and not the card, and closing it puts focus back
  * where `onClose` says. Its first step says what is kept and offers Google (D6 A); D6 B starts at
  * the handle, as its one tap opened Google's popup already; D6 C says where a redirect would go.
- * The handle picker is its second step. Nothing here reaches Google: the lab's sign-in is made up.
+ * The handle picker is its second step. The lab's sign-in is made up and reaches no one, unless the
+ * real popup is switched on (D2 A, see `real`).
  */
 export function Sheet({
   step: first,
   typed = '',
   options,
+  real = null,
   onClose,
   onSignedIn,
 }: {
@@ -43,6 +46,11 @@ export function Sheet({
   /** What the handle picker starts with typed in it, and so says of it. */
   typed?: string
   options: Options
+  /**
+   * The real Google popup's settings, when it is switched on: then the first step loads Firebase
+   * as the sheet opens, never before (popup.ts), and offers "Try Google sign-in".
+   */
+  real?: Settings | null
   onClose: () => void
   onSignedIn: (handle: string) => void
 }) {
@@ -67,6 +75,41 @@ export function Sheet({
     setStep('handle')
     requestAnimationFrame(() => heading.current?.focus())
   }
+  // The real popup: Firebase loads as the sheet opens, and starts, so a tap opens Google's window
+  // at once (D6 A). Again after a failed load, on Try again.
+  const [signIn, setSignIn] = useState<{
+    auth: ReturnType<Awaited<ReturnType<typeof loadSignIn>>['prepare']>
+    tryPopup: Awaited<ReturnType<typeof loadSignIn>>['tryPopup']
+  } | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  const [said, setSaid] = useState<string | null>(null)
+  useEffect(() => {
+    if (!real || step !== 'start') return
+    let live = true
+    loadSignIn().then(
+      ({ prepare, tryPopup }) => live && setSignIn({ auth: prepare(real), tryPopup }),
+      () => live && setFailed(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [real, step, tries])
+  // Only whether Google said yes: what it sent back is never read.
+  const tryGoogle = () => {
+    if (!signIn) return
+    setSaid(null)
+    signIn.tryPopup(signIn.auth).then(
+      () => setSaid(LAB.keptNothing),
+      (error: unknown) =>
+        setSaid(
+          LAB.popupFailed(
+            typeof error === 'object' && error && 'code' in error ? String(error.code) : 'unknown',
+          ),
+        ),
+    )
+  }
+
   const save = () => {
     const found = handleProblem(handle)
     setProblem(found)
@@ -132,11 +175,39 @@ export function Sheet({
         <div>
           <h3 id="ab-lab-signin-title">{WORDS.sheetTitle}</h3>
           <p>{WORDS.sheetLine}</p>
-          <p className="ab-lab-made-up">{step === 'redirect' ? LAB.redirect : LAB.madeUp}</p>
+          {real ? (
+            <p className="ab-lab-made-up" role="status">
+              {failed ? WORDS.signInFailed : (said ?? (signIn ? LAB.ready : WORDS.preparing))}
+            </p>
+          ) : (
+            <p className="ab-lab-made-up">{step === 'redirect' ? LAB.redirect : LAB.madeUp}</p>
+          )}
           <div className="ab-lab-signin-actions">
-            <button type="button" className="ab-btn ab-btn-ink" onClick={toHandle}>
-              {WORDS.google}
-            </button>
+            {!real ? (
+              <button type="button" className="ab-btn ab-btn-ink" onClick={toHandle}>
+                {WORDS.google}
+              </button>
+            ) : failed ? (
+              <button
+                type="button"
+                className="ab-btn ab-btn-ink"
+                onClick={() => {
+                  setFailed(false)
+                  setTries((count) => count + 1)
+                }}
+              >
+                {WORDS.tryAgain}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ab-btn ab-btn-ink"
+                disabled={!signIn}
+                onClick={tryGoogle}
+              >
+                {LAB.tryGoogle}
+              </button>
+            )}
             <button type="button" className="ab-btn" onClick={() => dialog.current?.close()}>
               {WORDS.cancel}
             </button>

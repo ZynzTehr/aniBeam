@@ -86,4 +86,8 @@ export const LAB = {
     'With a redirect (D6 C), the page would leave for Google now, and come back here signed in.',
   popupDone: 'Made up: Google’s popup said yes (D6 B), so the sheet starts at the handle.',
   heard: 'Screen readers hear:',
+  tryGoogle: 'Try Google sign-in',
+  ready: 'Firebase is ready. Nothing has gone to Google yet.',
+  keptNothing: 'Signed in. The lab keeps nothing.',
+  popupFailed: (code: string) => `Google sign-in didn’t finish (${code}). The lab keeps nothing.`,
 }

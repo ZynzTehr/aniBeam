@@ -169,7 +169,7 @@ test('the chat lab asks AniList’s API, Google and Firebase for nothing', async
 // The site's stylesheet on main (7408b11), by its name, which is made from its contents.
 const MAIN_CSS = 'assets/index-BHZ9eb8z.css'
 
-test('the production build holds the lab as a file of its own, and the site’s stylesheet as main’s', async () => {
+test('the production build holds the lab as a file of its own, Firebase in another, and the site’s stylesheet as main’s', async () => {
   const web = fileURLToPath(new URL('../', import.meta.url))
   // Built for production, as Vercel builds the draft's preview: import.meta.env.DEV is false.
   const environment = process.env.NODE_ENV
@@ -190,13 +190,38 @@ test('the production build holds the lab as a file of its own, and the site’s 
   }
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => load(chunk.fileName))
   const lab = chunks.filter((chunk) => chunk.moduleIds.some((id) => id.includes('/src/lab/chat/')))
+  const start = lab.filter((chunk) =>
+    chunk.moduleIds.some((id) => id.endsWith('/src/lab/chat/ChatLab.tsx')),
+  )
   assert.deepEqual(
-    lab.map((chunk) => ({
-      everyVisit: loaded.has(chunk.fileName),
-      start: chunk.moduleIds.some((id) => id.endsWith('/src/lab/chat/ChatLab.tsx')),
-    })),
-    [{ everyVisit: false, start: true }],
+    start.map((chunk) => ({ everyVisit: loaded.has(chunk.fileName) })),
+    [{ everyVisit: false }],
     'the lab is one file of its own in the production build, loaded only at its address',
+  )
+  // Firebase, for the real Google popup (D2 A), is in a file of its own that only the lab's file
+  // asks for, by import(), as the sign-in sheet opens: never with the lab, never every visit.
+  const firebase = (chunk: Rolldown.OutputChunk) =>
+    chunk.moduleIds.some((id) => /\/node_modules\/@?firebase\//.test(id))
+  const signIn = chunks.filter(firebase)
+  assert.deepEqual(
+    signIn.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      lab: lab.includes(chunk),
+      askedForBy: chunks
+        .filter((other) => other.dynamicImports.includes(chunk.fileName))
+        .map((other) => (start.includes(other) ? 'the lab' : other.fileName)),
+      importedBy: chunks
+        .filter((other) => other.imports.includes(chunk.fileName))
+        .map(({ fileName }) => fileName),
+    })),
+    [{ everyVisit: false, lab: true, askedForBy: ['the lab'], importedBy: [] }],
+    'Firebase is in one file of its own, which only the lab asks for, by import()',
+  )
+  // socket.io-client is only weighed (scripts/lab-chat-bytes.ts), never built into the site.
+  assert.deepEqual(
+    chunks.filter((chunk) => chunk.moduleIds.some((id) => id.includes('/socket.io-client/'))),
+    [],
+    'socket.io-client is in no file of the site',
   )
   assert.deepEqual(
     output.output.filter((file) => file.fileName.endsWith('.css')).map((file) => file.fileName),
@@ -874,4 +899,83 @@ test('a spoiler’s words are not in the page until Show, under either look, and
   assert.ok(await browser.waitFor(`${LIVE} === 'mio: And that ending!'`, 5_000), 'one message')
   assert.ok(await browser.waitFor(`${LIVE} === 'aki posted a spoiler'`, 8_000), 'then the spoiler')
   assert.equal(await browser.evaluate(HOLDS_SPOILER), false, 'its words are not in the page')
+})
+
+// ---------- The real Google popup (PR 0 item 6, D2 A) ----------
+
+// Firebase's files, as the dev server serves them (/node_modules/.vite/deps/firebase_auth.js), and
+// Google's and Firebase's addresses.
+const FIREBASE_FILE = /firebase/i
+const GOOGLE_OR_FIREBASE =
+  /^[a-z]+:\/\/([^/]*\.)?(google(apis)?\.com|gstatic\.com|firebaseapp\.com|firebaseio\.com|web\.app)(:\d+)?\//
+
+test('the real Google sign-in loads Firebase only as the sign-in sheet opens, and reaches nothing', async (t) => {
+  // Google's hosts are unreachable already (browser.ts); Firebase's are blocked here too, so even a
+  // request that went out would reach nothing. Nothing here presses "Try Google sign-in".
+  await browser.send('Network.setBlockedURLs', {
+    urls: [
+      '*firebaseapp.com*',
+      '*firebaseio.com*',
+      '*.web.app*',
+      '*googleapis.com*',
+      '*google.com*',
+    ],
+  })
+  t.after(() => browser.send('Network.setBlockedURLs', { urls: [] }))
+
+  // With no settings in the build, the switch says so and can't be picked.
+  await openLab(PHONE, { query: '&firebase=none&popup=google' })
+  assert.deepEqual(
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('.ab-lab-panel input[name="popup"][value="google"]')
+      return { disabled: input?.disabled, says: input?.closest('label').textContent.includes('isn’t set up on this build'), picked: new URLSearchParams(location.search).get('popup') }
+    })()`),
+    { disabled: true, says: true, picked: 'made-up' },
+    'with no Firebase settings, the switch says it isn’t set up on this build',
+  )
+
+  // With settings (made-up ones, which reach nothing), switched on, signed out.
+  const start = requests.length
+  await openCard(BEBOP, PHONE, '&ep=5&state=signed-out&popup=google&firebase=stand-in')
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card .ab-lab-list')`))
+  // The scene in use: another room, and the details and back.
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === 'Ep 6').click(); true`,
+  )
+  assert.ok(await browser.waitFor(`${LIST_NAME} === 'Messages in Episode 6'`), 'Episode 6 opened')
+  const made = () => requests.slice(start).map(({ url, error }) => ({ url, error }))
+  assert.deepEqual(
+    made()
+      .map(({ url }) => url)
+      .filter((url) => FIREBASE_FILE.test(new URL(url).pathname) || GOOGLE_OR_FIREBASE.test(url)),
+    [],
+    'until the sheet opens: no Firebase file, and no Google or Firebase address',
+  )
+  const before = requests.length
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card button')].find((button) => button.textContent.trim() === 'Sign in to post').click(); true`,
+  )
+  assert.ok(
+    await browser.waitFor(
+      `[...document.querySelectorAll('.ab-lab-signin[open] button')].some((button) => button.textContent.trim() === 'Try Google sign-in' && !button.disabled)`,
+      15_000,
+    ),
+    'the sheet loads Firebase and offers “Try Google sign-in”',
+  )
+  assert.ok(
+    requests.slice(before).some(({ url }) => FIREBASE_FILE.test(new URL(url).pathname)),
+    'Firebase’s file came as the sheet opened',
+  )
+  assert.deepEqual(
+    made().filter(({ url, error }) => GOOGLE_OR_FIREBASE.test(url) && !error),
+    [],
+    'no request reached Google or Firebase',
+  )
+  assert.equal(
+    await browser.evaluate(
+      `document.querySelector('.ab-lab-signin[open]').textContent.includes('Firebase is ready. Nothing has gone to Google yet.')`,
+    ),
+    true,
+    'the sheet says nothing has gone to Google',
+  )
 })
