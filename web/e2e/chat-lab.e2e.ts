@@ -1031,6 +1031,50 @@ test('in a room of 50, the Tab stops from the picker to the composer are those o
   )
 })
 
+test('in a room of 200, “Show earlier messages” walks back to the oldest, focus staying in the list', async () => {
+  await openCard(BEBOP, PHONE, '&ep=5&state=room-200')
+  const SHOWN = `document.querySelectorAll('dialog.ab-card .ab-lab-list > li.ab-lab-msg:not(.ab-lab-earlier)').length`
+  assert.ok(await browser.waitFor(`${SHOWN} === 50`), 'the newest 50 show')
+  // To the list's top by the keyboard: Home, then Tab to the item's button.
+  await browser.evaluate(`document.querySelector('dialog.ab-card .ab-lab-list').focus(); true`)
+  await browser.press('Home')
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUSED), 'Show earlier messages', 'Home, Tab: the button')
+  for (const shown of [100, 150]) {
+    await browser.press('Enter')
+    assert.ok(await browser.waitFor(`${SHOWN} === ${shown}`), `${shown} show`)
+    assert.equal(
+      await browser.evaluate(FOCUSED),
+      'Show earlier messages',
+      `with ${shown} shown, focus stays on the button, now at the top again`,
+    )
+  }
+  // The last press: the button goes, and focus moves to the newest of the 50 that came (the 50th
+  // of 200), in view inside the list, which is still one Tab stop.
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`${SHOWN} === 200`), 'all 200 show')
+  assert.ok(
+    await browser.waitFor(`document.activeElement.dataset.id === '1-5-49'`),
+    `the last press puts focus on the newest of those that came, not on ${await browser.evaluate(`document.activeElement === document.body ? 'the page' : document.activeElement.dataset.id ?? document.activeElement.tagName`)}`,
+  )
+  assert.deepEqual(
+    await browser.evaluate(`(() => {
+      const list = document.querySelector('dialog.ab-card .ab-lab-list')
+      const at = document.activeElement.getBoundingClientRect(), box = list.getBoundingClientRect()
+      return { inView: at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5, earlier: Boolean(list.querySelector('.ab-lab-earlier')), stops: [...list.querySelectorAll('*')].filter((part) => part.tabIndex >= 0).length + (list.tabIndex >= 0 ? 1 : 0) }
+    })()`),
+    { inView: true, earlier: false, stops: 2 },
+    'the focused message is in view, the button gone, and the list one message’s stops (it and its Report)',
+  )
+  // And Home goes on to the oldest.
+  await browser.press('Home')
+  assert.equal(
+    await browser.evaluate(`document.activeElement.dataset.id`),
+    '1-5-0',
+    'Home: the oldest of all 200',
+  )
+})
+
 // A spoiler's words, which the page holds only once Show is pressed (fixed choice 18).
 const SPOILER = 'The captain was the one sending the letters all along.'
 const HOLDS_SPOILER = `document.documentElement.outerHTML.includes(${JSON.stringify(SPOILER)})`

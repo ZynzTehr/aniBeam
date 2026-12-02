@@ -86,10 +86,32 @@ export function MessageList({
     if (!scroller) return
     before.current = scroller.scrollHeight
     setCount((now) => now + PAGE)
+    // The last of them: "Show earlier messages" goes, and its button with it, so focus moves to the
+    // newest of those that came, just above where the reader was, never to the page.
+    if (count + PAGE >= messages.length) {
+      const came = messages[messages.length - shownMessages.length - 1]
+      requestAnimationFrame(() => {
+        const item = came && itemOf(came.id)
+        if (item) focusItem(item)
+        else scroller.focus({ preventScroll: true })
+      })
+    }
   }
 
   const items = () => [...(list.current?.querySelectorAll<HTMLElement>(':scope > li') ?? [])]
   const itemOf = (id: string) => items().find((item) => item.dataset.id === id)
+
+  // Focus on an item, put into view inside the list alone, which holds its messages' offsets (it
+  // is positioned): the card around it never scrolls.
+  const focusItem = (item: HTMLElement) => {
+    const scroller = list.current
+    item.focus({ preventScroll: true })
+    if (!scroller) return
+    const top = item.offsetTop
+    if (top < scroller.scrollTop) scroller.scrollTop = top
+    else if (top + item.offsetHeight > scroller.scrollTop + scroller.clientHeight)
+      scroller.scrollTop = top + item.offsetHeight - scroller.clientHeight
+  }
 
   const move = (event: KeyboardEvent<HTMLOListElement>) => {
     const scroller = list.current
@@ -116,14 +138,7 @@ export function MessageList({
       if (to === at) to = down ? at + 1 : at - 1
     }
     event.preventDefault()
-    const item = all[Math.max(0, Math.min(last, to))]
-    item.focus({ preventScroll: true })
-    // Into view inside the list alone, which holds its messages' offsets (it is positioned): the
-    // card around it never scrolls.
-    const top = item.offsetTop
-    if (top < scroller.scrollTop) scroller.scrollTop = top
-    else if (top + item.offsetHeight > scroller.scrollTop + scroller.clientHeight)
-      scroller.scrollTop = top + item.offsetHeight - scroller.clientHeight
+    focusItem(all[Math.max(0, Math.min(last, to))])
   }
 
   // Show: the spoiler's words, focus kept on its message, as the button it was on goes.
