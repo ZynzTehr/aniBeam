@@ -23,6 +23,9 @@ export const WORDS = {
   messagesIn: (room: string) => `Messages in ${room}`,
   message: 'Message',
   post: 'Post',
+  sending: 'Sending…',
+  signedInAgain: 'Signed in again. Send it once more.',
+  signOut: 'Sign out',
   count: (count: number) => `${count} / 500`,
 
   // Who is posting, the line above the composer.
@@ -37,12 +40,14 @@ export const WORDS = {
   loading: 'Loading messages…',
   empty: (room: string) => `Nothing in ${room} yet. Be the first to say something.`,
   waking: 'Waking up the chat. This can take up to a minute.',
+  unreachable: 'Chat can’t be reached right now.',
   offline: 'You’re offline. Chat needs a connection.',
   tryAgain: 'Try again',
 
   // The band over the room's foot, while its messages show.
   reconnecting: 'Reconnecting…',
   rateLimited: (seconds: number) => `Slow down: you can post again in ${seconds} s.`,
+  reportLimited: (seconds: number) => `Slow down: you can report again in ${seconds} s.`,
   blockedWord: 'That message has a word chat doesn’t allow. Nothing was posted.',
   noAnswer: 'This may not have posted. Check the list before you send it again.',
 
@@ -57,7 +62,12 @@ export const WORDS = {
   reported: 'Reported. Thank you.',
   hidden: 'A message here was hidden after reports.',
   earlier: 'Show earlier messages',
+
+  // A message's time (D18): now, minutes, hours, then a date; screen readers hear the full date
+  // and time (see rooms.ts's timeOf).
   now: 'now',
+  minutes: (minutes: number) => `${minutes} min`,
+  hours: (hours: number) => `${hours} h`,
 
   // The sign-in sheet (D6 A, fixed choice 39) and its handle picker.
   sheetTitle: 'Sign in to post',
@@ -75,6 +85,50 @@ export const WORDS = {
   handleTaken: 'Someone has that handle. Try another.',
   handleBlocked: 'That handle has a word chat doesn’t allow. Try another.',
   handleChars: 'Use 3 to 20 letters, numbers or _, with no spaces.',
+}
+
+/**
+ * What chat says for each refusal and error the server can answer (shared/src/errors.ts, fixed
+ * choice 24), by its code. Each says what happened and what to do; none names the code.
+ */
+export const ERRORS = {
+  invalid: 'Something went wrong with that. Reload the page and try again.',
+  'not-found': 'That message isn’t there any more.',
+  'sign-in-required': 'Sign in to post or report.',
+  'bad-token': `${WORDS.ended} ${WORDS.signInAgain}.`,
+  'handle-taken': WORDS.handleTaken,
+  'handle-already-set': 'You’ve picked your handle already. It stays as it is.',
+  'too-many-rooms': 'Chat is still switching rooms. Try again in a moment.',
+  'handle-required': 'Pick your handle to post.',
+  'not-joined': 'Chat lost this room. Pick it again to post.',
+  'rate-limited': WORDS.rateLimited(4),
+  'too-many-connections': 'Too many chats are open on this network. Trying again in 8 s.',
+  'message-blocked': WORDS.blockedWord,
+  'handle-blocked': WORDS.handleBlocked,
+  banned: WORDS.banned,
+  'cannot-report-own': 'You can’t report your own message.',
+  'server-error': 'Chat hit a problem on its side. Trying again in 8 s.',
+}
+
+/** Where each code's words show, and when, for the list at the lab's foot. */
+export const ERRORS_WHERE: Record<keyof typeof ERRORS, string> = {
+  invalid: 'A request chat couldn’t read: a bug of ours, so the page reloads',
+  'not-found': 'Report on a message hidden or gone meanwhile',
+  'sign-in-required': 'Posting or reporting once a sign-in is gone',
+  'bad-token': 'A sign-in that expired, after one fresh try',
+  'handle-taken': 'The handle picker',
+  'handle-already-set': 'The handle picker, in a second tab',
+  'too-many-rooms': 'Switching rooms faster than chat can follow',
+  'handle-required': 'Posting before a handle is picked; the handle picker opens',
+  'not-joined': 'Posting in a room chat has left',
+  'rate-limited': 'More than 5 messages in 10 s; counts down (reports: see “A message”)',
+  'too-many-connections':
+    'Over the connections one network may hold; tries at 2, 4, 8 and up to 30 s, with Try again',
+  'message-blocked': 'A message the word filter refused',
+  'handle-blocked': 'The handle picker',
+  banned: 'In the composer’s place',
+  'cannot-report-own': 'Report on your own message, which is never offered',
+  'server-error': 'A failure on the server’s side; tries at 2, 4, 8 and up to 30 s, with Try again',
 }
 
 /** The lab's own words: notes and buttons that never ship. */

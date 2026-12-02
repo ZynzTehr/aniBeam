@@ -3,6 +3,7 @@
 import type { Title } from '../../features/anime/queries.ts'
 import { UNLOADED, type State } from './states.ts'
 import type { Options } from './switches.ts'
+import { WORDS } from './words.ts'
 
 /** A room: the title's General one ('all', at ?ep=all), or an episode's. */
 export type Room = 'all' | number
@@ -53,7 +54,8 @@ export type Message = {
   id: string
   handle: string
   text: string
-  ago: string
+  /** How long ago it was posted, in minutes. */
+  minutes: number
   own?: boolean
   spoiler?: boolean
   hidden?: boolean
@@ -77,24 +79,47 @@ const LINES = [
   'The voice acting carries this one.',
 ]
 
-/** `count` made-up messages in a title's room, the same each time: older first, newest last. */
+/**
+ * `count` made-up messages in a title's room, the same each time: older first, newest last, their
+ * times spread from minutes to days ago, so a room shows each way a time is written.
+ */
 function made(titleId: number, room: Room, count: number): Message[] {
   const seed = titleId * 31 + (room === 'all' ? 0 : room)
   return Array.from({ length: count }, (_, i) => {
     const n = seed + i * 7
-    const minutes = (count - i) * 9 + (n % 5)
     return {
       id: `${titleId}-${room}-${i}`,
       handle: HANDLES[n % HANDLES.length],
       text: LINES[(n * 5 + i) % LINES.length],
-      ago:
-        minutes < 60
-          ? `${minutes} min`
-          : minutes < 24 * 60
-            ? `${Math.floor(minutes / 60)} h`
-            : `${Math.floor(minutes / (24 * 60))} d`,
+      minutes: (count - i) ** 2 * 9 + (n % 5),
     }
   })
+}
+
+// The site's own language for dates, as the browser has it.
+const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+const DAY_AND_YEAR = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+})
+const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' })
+
+/**
+ * A message's time (D18): "now", "2 min", "3 h", then a date, with its year once it is another
+ * year's; and the full date and time, which screen readers hear in its place.
+ */
+export function timeOf(minutes: number, now = Date.now()) {
+  const at = new Date(now - minutes * 60_000)
+  const shown =
+    minutes < 1
+      ? WORDS.now
+      : minutes < 60
+        ? WORDS.minutes(minutes)
+        : minutes < 24 * 60
+          ? WORDS.hours(Math.floor(minutes / 60))
+          : (at.getFullYear() === new Date(now).getFullYear() ? DAY : DAY_AND_YEAR).format(at)
+  return { shown, heard: FULL.format(at), iso: at.toISOString() }
 }
 
 /**
@@ -134,16 +159,16 @@ export function messagesFor(title: Title, room: Room, state: State): Message[] {
   if (state === 'room-50') return made(title.id, room, 50)
   const messages = messagesIn(title, room)
   const id = `${title.id}-${room}-${state}`
-  if (state === 'long') return [...messages, { id, handle: 'haru', text: LONG, ago: '1 min' }]
-  if (state === 'emoji') return [...messages, { id, handle: 'mio', text: emoji(500), ago: '1 min' }]
+  if (state === 'long') return [...messages, { id, handle: 'haru', text: LONG, minutes: 1 }]
+  if (state === 'emoji') return [...messages, { id, handle: 'mio', text: emoji(500), minutes: 1 }]
   if (state === 'rtl')
     return [
       ...messages,
-      { id, handle: 'nour', text: 'الحلقة كانت رائعة، والموسيقى في النهاية!', ago: '2 min' },
-      { id: `${id}-he`, handle: 'noa', text: 'איזה פרק! המוזיקה בסוף פשוט מושלמת.', ago: '1 min' },
+      { id, handle: 'nour', text: 'الحلقة كانت رائعة، والموسيقى في النهاية!', minutes: 2 },
+      { id: `${id}-he`, handle: 'noa', text: 'איזה פרק! המוזיקה בסוף פשוט מושלמת.', minutes: 1 },
     ]
   if (state === 'spoiler')
-    return [...messages, { id, handle: 'aki', text: SPOILER, ago: '1 min', spoiler: true }]
+    return [...messages, { id, handle: 'aki', text: SPOILER, minutes: 1, spoiler: true }]
   if (state === 'hidden')
     return messages.map((message, i) =>
       i === messages.length - 3 ? { ...message, hidden: true } : message,
@@ -156,11 +181,11 @@ export const replyTo = (id: string): Message => ({
   id: `${id}-reply`,
   handle: HANDLES[id.length % HANDLES.length],
   text: 'Ha, same here. (A made-up reply: the lab has no server.)',
-  ago: 'now',
+  minutes: 0,
 })
 
 /** What arrives while the announcer's line shows: a message, then a spoiler. */
 export const ARRIVALS: Message[] = [
-  { id: 'arrival-1', handle: 'mio', text: 'And that ending!', ago: 'now' },
-  { id: 'arrival-2', handle: 'aki', text: SPOILER, ago: 'now', spoiler: true },
+  { id: 'arrival-1', handle: 'mio', text: 'And that ending!', minutes: 0 },
+  { id: 'arrival-2', handle: 'aki', text: SPOILER, minutes: 0, spoiler: true },
 ]

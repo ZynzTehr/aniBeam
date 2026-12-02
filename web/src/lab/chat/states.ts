@@ -15,6 +15,7 @@ export const STATES = [
   { value: 'handle-blocked', label: 'The handle picker: a blocked word' },
   { value: 'handle-chars', label: 'The handle picker: wrong characters' },
   { value: 'waking', label: 'Waking up (a made-up minute you can skip)' },
+  { value: 'unreachable', label: 'Can’t be reached, with Try again' },
   { value: 'offline', label: 'Offline, with Try again' },
   { value: 'reconnecting', label: 'Reconnecting' },
   { value: 'signin-again', label: '“Sign in again to post”' },
@@ -62,7 +63,7 @@ export const sessionOf = (state: State) =>
         : 'in'
 
 /** The states whose room has no messages to show yet, only a line. */
-export const UNLOADED: readonly State[] = ['loading', 'waking', 'offline']
+export const UNLOADED: readonly State[] = ['loading', 'waking', 'unreachable', 'offline']
 
 /** The states with the composer turned off: nothing can be sent until chat is connected. */
-export const OFF: readonly State[] = ['loading', 'waking', 'offline', 'reconnecting']
+export const OFF: readonly State[] = ['loading', 'waking', 'unreachable', 'offline', 'reconnecting']

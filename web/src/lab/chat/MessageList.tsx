@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { Message } from './rooms.ts'
+import { timeOf, type Message } from './rooms.ts'
 import { WORDS } from './words.ts'
 
 // The keys that move focus inside the list (fixed choice 38).
@@ -174,7 +174,7 @@ export function MessageList({
           </button>
         </li>
       )}
-      {shownMessages.map(({ id, handle, text, ago, own, spoiler, hidden }) => (
+      {shownMessages.map(({ id, handle, text, minutes, own, spoiler, hidden }) => (
         <li
           key={id}
           className="ab-lab-msg"
@@ -188,7 +188,7 @@ export function MessageList({
           ) : (
             <>
               <p className="ab-lab-msg-head">
-                <b>{handle}</b> <span>{ago}</span>
+                <b>{handle}</b> <Time minutes={minutes} />
                 {!own && (
                   <button
                     type="button"
@@ -261,5 +261,16 @@ export function MessageList({
         </li>
       ))}
     </ol>
+  )
+}
+
+/** A message's time as D18 writes it, and, for screen readers in its place, the full date and time. */
+function Time({ minutes }: { minutes: number }) {
+  const { shown, heard, iso } = timeOf(minutes)
+  return (
+    <time dateTime={iso}>
+      <span aria-hidden="true">{shown}</span>
+      <span className="sr-only">{heard}</span>
+    </time>
   )
 }

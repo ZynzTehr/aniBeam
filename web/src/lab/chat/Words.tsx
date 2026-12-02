@@ -1,6 +1,11 @@
-import { ANNOUNCER, LAB, WORDS } from './words.ts'
+import { timeOf } from './rooms.ts'
+import { ANNOUNCER, ERRORS, ERRORS_WHERE, LAB, WORDS } from './words.ts'
 
-type Row = { text: string; where: string }
+/** A string and where it shows; a refusal's or an error's, with the server's code it answers. */
+type Row = { text: string; where: string; code?: string }
+
+// A message's time two days ago, as shown and as screen readers hear it.
+const DAYS_AGO = timeOf(2 * 24 * 60 + 75)
 
 // Every string the chat scene shows or says, by where it is, for one-pass approval (D11).
 const GROUPS: { title: string; rows: Row[] }[] = [
@@ -38,11 +43,19 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     title: 'The room',
     rows: [
       { text: WORDS.messagesIn('Episode 5'), where: 'The list’s name, for screen readers' },
-      { text: `aki · 9 min / 2 h / 1 d / ${WORDS.now}`, where: 'A message’s handle and time' },
+      {
+        text: `aki · ${WORDS.now} / ${WORDS.minutes(9)} / ${WORDS.hours(2)} / ${DAYS_AGO.shown}`,
+        where: 'A message’s handle and time (D18): a date from a day old, its year if not this one',
+      },
+      { text: DAYS_AGO.heard, where: 'What screen readers hear for that last time, in its place' },
       { text: WORDS.loading, where: 'Loading' },
       { text: WORDS.empty('Episode 5'), where: 'An empty room' },
       { text: WORDS.earlier, where: 'At the list’s top, past the 50 newest (D18)' },
       { text: WORDS.waking, where: 'While the server wakes (a free host sleeps)' },
+      {
+        text: `${WORDS.unreachable} ${WORDS.tryAgain}`,
+        where: 'If it still hasn’t answered after 75 s, or failed',
+      },
       { text: `${WORDS.offline} ${WORDS.tryAgain}`, where: 'Offline' },
       { text: WORDS.reconnecting, where: 'Over the list’s foot while reconnecting' },
       { text: WORDS.rateLimited(4), where: 'After 5 messages in 10 s; counts down' },
@@ -62,6 +75,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
         where: 'Report’s reasons, under the message',
       },
       { text: WORDS.reported, where: 'Once reported' },
+      { text: WORDS.reportLimited(30), where: 'After 10 reports in a minute; counts down' },
       { text: WORDS.hidden, where: 'Where a message was hidden after 3 reports' },
     ],
   },
@@ -78,6 +92,12 @@ const GROUPS: { title: string; rows: Row[] }[] = [
         where: 'The text box’s hint (Words 2), and its name for screen readers',
       },
       { text: `${WORDS.count(480)} / ${WORDS.post}`, where: 'The count from 450, and Post' },
+      { text: WORDS.sending, where: 'On Post, until the server answers (listed only)' },
+      {
+        text: WORDS.signedInAgain,
+        where: 'Once chat renewed an expired sign-in, your text kept (listed only)',
+      },
+      { text: WORDS.signOut, where: 'At the composer’s foot, signed in (listed only)' },
     ],
   },
   {
@@ -100,6 +120,14 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       { text: WORDS.handleBlocked, where: 'A handle with a refused word' },
       { text: WORDS.handleChars, where: 'A handle with other characters' },
     ],
+  },
+  {
+    title: 'Refusals and errors: one for each code the server answers (fixed choice 24)',
+    rows: Object.entries(ERRORS).map(([code, text]) => ({
+      text,
+      where: `${ERRORS_WHERE[code as keyof typeof ERRORS]} (${code})`,
+      code,
+    })),
   },
   {
     title: 'What screen readers hear (fixed choice 19)',
@@ -136,14 +164,15 @@ export function Words() {
     <section className="ab-lab-words" aria-labelledby="ab-lab-words-title">
       <h2 id="ab-lab-words-title">Every string, for one-pass approval</h2>
       <p className="ab-lab-note">
-        Each in the scene, the sheet or a state. Say “approved”, or name the ones to change.
+        Each in the scene, the sheet or a state, but those marked “listed only” and the refusals by
+        code, which later PRs draw. Say “approved”, or name the ones to change.
       </p>
       {GROUPS.map(({ title, rows }) => (
         <section key={title} className="ab-lab-word-group">
           <h3>{title}</h3>
           <dl>
-            {rows.map(({ text, where }) => (
-              <div key={text}>
+            {rows.map(({ text, where, code }) => (
+              <div key={code ?? text} data-code={code}>
                 <dt>{text}</dt>
                 <dd>{where}</dd>
               </div>

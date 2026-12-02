@@ -293,7 +293,7 @@ export function Lab() {
   const post = (text: string) => {
     if (!where) return
     const id = `you-${++sent.current}`
-    add(where, { id, handle, text, ago: 'now', own: true })
+    add(where, { id, handle, text, minutes: 0, own: true })
     window.setTimeout(() => {
       const reply = replyTo(id)
       add(where, reply)

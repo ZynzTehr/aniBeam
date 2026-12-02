@@ -3,6 +3,7 @@
 // of it: its switches, the scene in the real card, and the iPhone's fit. The lab asks AniList's
 // API, Google and Firebase for nothing, so neither do these checks.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build, type Rolldown } from 'vite'
@@ -733,6 +734,7 @@ const STATES: [string, string][] = [
   ['handle-blocked', 'That handle has a word chat doesn’t allow.'],
   ['handle-chars', 'Use 3 to 20 letters, numbers or _'],
   ['waking', 'Waking up the chat. This can take up to a minute.'],
+  ['unreachable', 'Chat can’t be reached right now.'],
   ['offline', 'You’re offline.'],
   ['reconnecting', 'Reconnecting…'],
   ['signin-again', 'Sign in again to post'],
@@ -916,6 +918,56 @@ test('Waking up and Rate limited count down however they are opened: a link, the
       assert.equal(await browser.evaluate(ADDRESS), state, `${state}, ${way}: the address keeps it`)
     }
   }
+})
+
+test('the list at the foot words every code the server answers, and times read as D18 writes them', async () => {
+  // The codes, from the one list the server answers with (shared/src/errors.ts), read as text: web/
+  // imports nothing of shared/ yet.
+  const source = readFileSync(new URL('../../shared/src/errors.ts', import.meta.url), 'utf8')
+  const list = source.slice(source.indexOf('ERROR_CODES = ['), source.indexOf('] as const'))
+  const codes = [...list.matchAll(/^\s*'([a-z-]+)',$/gm)].map(([, code]) => code)
+  assert.ok(codes.length >= 16, `the server's codes, read: ${codes.join(', ')}`)
+  await openLab(DESKTOP)
+  assert.ok(await browser.waitFor(`/Chat lab/.test(${HEADING})`, 10_000))
+  const foot = await browser.evaluate<{ codes: string[]; text: string }>(`(() => {
+    const words = document.querySelector('#ab-lab-words-title').closest('section')
+    return { codes: [...words.querySelectorAll('[data-code]')].map((row) => row.dataset.code), text: words.innerText }
+  })()`)
+  assert.deepEqual(
+    [...foot.codes].sort(),
+    [...codes].sort(),
+    'the foot has a line for each code in shared/src/errors.ts (fixed choice 24)',
+  )
+  for (const words of [
+    'Chat can’t be reached right now. Try again',
+    'Sending…',
+    'Signed in again. Send it once more.',
+  ])
+    assert.ok(foot.text.includes(words), `the foot lists “${words}”`)
+  // A room of 200 reaches back weeks: its times are minutes, hours, then a date, never "1 d", and
+  // screen readers hear each as its full date and time.
+  await openCard(BEBOP, PHONE, '&ep=5&state=room-200')
+  const times = await browser.evaluate<{ shown: string; heard: string }[]>(
+    `[...document.querySelectorAll('dialog.ab-card .ab-lab-list time')].map((time) => ({ shown: time.querySelector('[aria-hidden="true"]')?.textContent ?? time.textContent, heard: time.querySelector('.sr-only')?.textContent ?? '' }))`,
+  )
+  const kinds = new Set(
+    times.map(({ shown }) =>
+      /^\d+ min$/.test(shown)
+        ? 'min'
+        : /^\d+ h$/.test(shown)
+          ? 'h'
+          : /^\d+ d$/.test(shown)
+            ? 'd'
+            : /\p{L}/u.test(shown) && /\d/.test(shown)
+              ? 'date'
+              : shown,
+    ),
+  )
+  assert.deepEqual([...kinds].sort(), ['date', 'h', 'min'], 'times as minutes, hours, then a date')
+  assert.ok(
+    times.every(({ heard }) => /\d{4}/.test(heard) && /\d:\d\d/.test(heard)),
+    `screen readers hear each time as its full date and time, as “${times[0]?.heard}”`,
+  )
 })
 
 /** The Tab stops from the open room's chip to the text box, a message read as one. */

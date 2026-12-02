@@ -159,9 +159,11 @@ export function Scene({
                 ? WORDS.loading
                 : state === 'waking'
                   ? WORDS.waking
-                  : state === 'offline'
-                    ? WORDS.offline
-                    : WORDS.empty(name)}
+                  : state === 'unreachable'
+                    ? WORDS.unreachable
+                    : state === 'offline'
+                      ? WORDS.offline
+                      : WORDS.empty(name)}
             </p>
             {state === 'waking' && (
               <>
@@ -171,7 +173,7 @@ export function Scene({
                 </button>
               </>
             )}
-            {state === 'offline' && (
+            {(state === 'offline' || state === 'unreachable') && (
               <button type="button" className="ab-lab-chip" onClick={() => onState('ready')}>
                 {WORDS.tryAgain}
               </button>
