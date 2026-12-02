@@ -16,7 +16,7 @@ import { hasBlockedWord } from '../moderation/word-filter.ts'
  * other letters differently from one database to another, so the unique index that tells Aki
  * from aki could let two handles that look alike through.
  */
-const HANDLE = /^[A-Za-z0-9_]{3,20}$/
+export const HANDLE = /^[A-Za-z0-9_]{3,20}$/
 
 /** The handle in a body that is { handle } and nothing else, if it is a handle. */
 function handleIn(body: unknown) {

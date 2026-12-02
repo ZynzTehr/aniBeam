@@ -64,16 +64,19 @@ export function countedAs(address: string) {
  * sent, or `graceMs` after it opened. A connection's second socket is refused with it too. Call
  * it before any other io.use(), so that a refused socket costs no token check.
  * admits(request) is for Socket.IO's allowRequest: false once the request's IP has `max` open and
- * `max` more past it, so that a flood of them never becomes connections.
+ * `max` more past it, so that a flood of them never becomes connections. `refused`, if given,
+ * hears each refusal of either kind, for the dev entry's counts.
  */
 export function connectionCap({
   max,
   ipOf,
   graceMs,
+  refused,
 }: {
   max: number
   ipOf: (request: IncomingMessage) => string | undefined
   graceMs: number
+  refused?: () => void
 }) {
   /** How many connections each address has open, by countedAs(), for those that have one. */
   const open = new Map<string, number>()
@@ -86,7 +89,11 @@ export function connectionCap({
     // A request refused here gets no code: Socket.IO's client says "websocket error" or "xhr
     // poll error". A client that heeds its refusal closes on it, so only one that ignores them
     // has 10 waiting at once.
-    admits: (request: IncomingMessage) => (open.get(addressOf(request)) ?? 0) < 2 * max,
+    admits: (request: IncomingMessage) => {
+      if ((open.get(addressOf(request)) ?? 0) < 2 * max) return true
+      refused?.()
+      return false
+    },
     attach(io: ChatServer) {
       io.engine.on('connection', (connection: Connection) => {
         // Read as the connection opens, while its request's own connection is there to read.
@@ -114,7 +121,10 @@ export function connectionCap({
       // plain close() would wait up to 30 s for the client's next request, to send the close in.
       io.use((socket, next) => {
         const connection = socket.conn
-        const refuse = () => next(new Error('too-many-connections' satisfies ErrorCode))
+        const refuse = () => {
+          refused?.()
+          next(new Error('too-many-connections' satisfies ErrorCode))
+        }
         if (over.has(connection)) {
           connection.once('drain', () => connection.close(true))
           return refuse()

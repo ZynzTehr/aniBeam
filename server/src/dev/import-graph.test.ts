@@ -88,6 +88,8 @@ test("the walk refuses a module loaded by a name it can't read", () => {
   assert.deepEqual(unfollowed("await import('./dev/verify.ts'); new URL('a', import.meta.url)"), [])
 })
 
-test('the walk finds the dev sign-in from the dev entry', () => {
-  assert.ok(reached(path.join('dev', 'demo.ts')).includes(path.join('dev', 'verify.ts')))
+test('the walk finds the dev sign-in and the test routes from the dev entry', () => {
+  const files = reached(path.join('dev', 'demo.ts'))
+  for (const file of ['verify.ts', 'test-routes.ts'])
+    assert.ok(files.includes(path.join('dev', file)), file)
 })

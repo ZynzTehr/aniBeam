@@ -10,7 +10,7 @@ import { MAX_CONNECTIONS_PER_IP } from './moderation/connections.ts'
 export const DEV_ORIGIN = 'http://localhost:5173'
 
 /** The most MAX_CONNECTIONS_PER_IP may be: a whole school's worth on one address, not more. */
-const MOST_CONNECTIONS_PER_IP = 1000
+export const MOST_CONNECTIONS_PER_IP = 1000
 
 export interface Config {
   /** The web app's origins, allowed to call the server from a browser (CORS_ORIGIN). */

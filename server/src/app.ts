@@ -12,7 +12,7 @@ import { REST_LIMITS, restLimits, type RestLimits } from './moderation/rest-limi
 import { historyRoutes } from './routes/history.ts'
 import { meRoutes } from './routes/me.ts'
 import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
-import { sockets } from './sockets/sockets.ts'
+import { sockets, type Transport } from './sockets/sockets.ts'
 
 /**
  * What the log writes as [Redacted]: the Authorization header, which holds a sign-in token, in
@@ -47,23 +47,28 @@ declare module 'fastify' {
 // `timers` are the clock, in ms since 1970, and the timers that close a signed-in socket once its
 // token has ended (sockets/expiry.ts), the computer's unless a test sets them. `restLimits` are
 // the REST routes' limits (moderation/rest-limits.ts), each D18's unless set, so that the dev
-// entry and the tests can loosen them.
+// entry and the tests can loosen them. `onRefused` hears the code of each connection refused past
+// its address's max and each request refused past a REST limit, for the dev entry's counts of
+// them; the production entry passes none. `transports` are the ways a socket may connect, both
+// of Socket.IO's unless the dev entry keeps to polling.
 export function buildApp(
   options: {
     corsOrigins?: readonly string[]
     logger?: boolean | { stream: { write(line: string): void } }
     maxConnectionsPerIp?: number
     now?: () => number
+    onRefused?: (code: Extract<ErrorCode, 'too-many-connections' | 'rate-limited'>) => void
     pool?: pg.Pool
     refusalGraceMs?: number
     restLimits?: Partial<RestLimits>
     serveClient?: boolean
     timers?: Timers
+    transports?: readonly Transport[]
     trustProxy?: TrustProxy
     verify?: Verify
   } = {},
 ) {
-  const { logger = false } = options
+  const { logger = false, onRefused } = options
   const trusts = proxyTrust(options.trustProxy)
   const { allows, headers, hook } = cors(options.corsOrigins ?? [])
   // 4 KB holds any request the chat makes (a message is at most 500 code points), and a body
@@ -138,14 +143,21 @@ export function buildApp(
     maxConnectionsPerIp: options.maxConnectionsPerIp ?? MAX_CONNECTIONS_PER_IP,
     now,
     refusalGraceMs: options.refusalGraceMs ?? REFUSAL_GRACE_MS,
+    refused: onRefused && (() => onRefused('too-many-connections')),
     serveClient: options.serveClient ?? false,
     timers: options.timers ?? REAL_TIMERS,
+    transports: options.transports,
     verify: options.verify,
   })
 
   app.get('/health', async () => ({ ok: true }))
   if (db) {
-    const limits = restLimits(app, now, { ...REST_LIMITS, ...options.restLimits })
+    const limits = restLimits(
+      app,
+      now,
+      { ...REST_LIMITS, ...options.restLimits },
+      onRefused && (() => onRefused('rate-limited')),
+    )
     historyRoutes(app, db, limits)
     if (options.verify) meRoutes(app, db, options.verify, limits)
   }

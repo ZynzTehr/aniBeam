@@ -40,13 +40,19 @@ type Hook = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 
 /**
  * An onRequest hook that lets `window.limit` requests through for each key(request) in any
- * `window.windowMs` ms, by the clock `now`, and answers the rest 429.
+ * `window.windowMs` ms, by the clock `now`, and answers the rest 429, telling `refused`.
  */
-function limited(window: Window, now: () => number, key: (request: FastifyRequest) => string) {
+function limited(
+  window: Window,
+  now: () => number,
+  key: (request: FastifyRequest) => string,
+  refused: () => void,
+) {
   const tries = rateLimit({ ...window, now })
   const hook: Hook = async (request, reply) => {
     const retryAfterMs = tries.take(key(request))
     if (retryAfterMs === undefined) return
+    refused()
     return reply
       .code(429)
       .header('retry-after', String(Math.ceil(retryAfterMs / 1000)))
@@ -63,14 +69,22 @@ function limited(window: Window, now: () => number, key: (request: FastifyReques
  * address, so a user refused for their own requests uses up none of their classmates'. An address
  * is read by TRUST_PROXY's rule (app.clientIp, client-ip.ts), so a client can't buy more requests
  * by writing addresses into X-Forwarded-For, and an IPv6 one counts by its /64, as connections do.
+ * `refused`, if given, hears each refusal, for the dev entry's counts.
  */
-export function restLimits(app: FastifyInstance, now: () => number, windows: RestLimits) {
+export function restLimits(
+  app: FastifyInstance,
+  now: () => number,
+  windows: RestLimits,
+  refused: () => void = () => {},
+) {
   const address = (request: FastifyRequest) => countedAs(app.clientIp(request.raw) ?? '')
   const user = (request: FastifyRequest) => request.uid
+  const limit = (window: Window, key: (request: FastifyRequest) => string) =>
+    limited(window, now, key, refused)
   return {
-    history: [limited(windows.history, now, address)],
-    me: [limited(windows.me, now, user)],
-    handle: [limited(windows.handle, now, user), limited(windows.handlePerIp, now, address)],
+    history: [limit(windows.history, address)],
+    me: [limit(windows.me, user)],
+    handle: [limit(windows.handle, user), limit(windows.handlePerIp, address)],
   }
 }
 
