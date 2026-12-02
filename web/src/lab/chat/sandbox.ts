@@ -72,3 +72,6 @@ const subscribe = (listener: () => void) => {
 
 /** The requests to AniList's API, Google or Firebase this page has made, kept up to date. */
 export const useRequests = () => useSyncExternalStore(subscribe, () => requests)
+
+/** The same count, read once: where a later count starts from (see Sheet.tsx). */
+export const requestsSoFar = () => requests

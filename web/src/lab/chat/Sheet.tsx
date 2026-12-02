@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadSignIn, type Settings } from './popup.ts'
+import { requestsSoFar, useRequests } from './sandbox.ts'
 import type { Options } from './switches.ts'
 import { LAB, WORDS } from './words.ts'
 
@@ -78,19 +79,25 @@ export function Sheet({
   // The real popup: Firebase loads as the sheet opens, and starts, so a tap opens Google's window
   // at once (D6 A). Again after a failed load, on Try again.
   const [signIn, setSignIn] = useState<{
-    auth: ReturnType<Awaited<ReturnType<typeof loadSignIn>>['prepare']>
+    auth: Awaited<ReturnType<Awaited<ReturnType<typeof loadSignIn>>['prepare']>>
     tryPopup: Awaited<ReturnType<typeof loadSignIn>>['tryPopup']
   } | null>(null)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [said, setSaid] = useState<string | null>(null)
+  // What has gone to Google or Firebase since the sheet opened, from the lab's own counter, so the
+  // ready line says what happened on this device rather than what a computer would do.
+  const [openedAt] = useState(requestsSoFar)
+  const sent = useRequests() - openedAt
   useEffect(() => {
     if (!real || step !== 'start') return
     let live = true
-    loadSignIn().then(
-      ({ prepare, tryPopup }) => live && setSignIn({ auth: prepare(real), tryPopup }),
-      () => live && setFailed(true),
-    )
+    loadSignIn()
+      .then(async ({ prepare, tryPopup }) => ({ auth: await prepare(real), tryPopup }))
+      .then(
+        (ready) => live && setSignIn(ready),
+        () => live && setFailed(true),
+      )
     return () => {
       live = false
     }
@@ -177,7 +184,7 @@ export function Sheet({
           <p>{WORDS.sheetLine}</p>
           {real ? (
             <p className="ab-lab-made-up" role="status">
-              {failed ? WORDS.signInFailed : (said ?? (signIn ? LAB.ready : WORDS.preparing))}
+              {failed ? WORDS.signInFailed : (said ?? (signIn ? LAB.ready(sent) : WORDS.preparing))}
             </p>
           ) : (
             <p className="ab-lab-made-up">{step === 'redirect' ? LAB.redirect : LAB.madeUp}</p>

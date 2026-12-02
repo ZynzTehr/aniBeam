@@ -87,7 +87,12 @@ export const LAB = {
   popupDone: 'Made up: Google’s popup said yes (D6 B), so the sheet starts at the handle.',
   heard: 'Screen readers hear:',
   tryGoogle: 'Try Google sign-in',
-  ready: 'Firebase is ready. Nothing has gone to Google yet.',
+  // Counted from when the sheet opened: on an iPhone, in Safari and on other phones, Firebase loads
+  // Google's sign-in script as it starts, before any tap; on a computer's other browsers it waits.
+  ready: (requests: number) =>
+    requests === 0
+      ? 'Firebase is ready. Since this sheet opened, nothing has gone to Google or Firebase.'
+      : `Firebase is ready. Since this sheet opened, it has made ${requests} ${requests === 1 ? 'request' : 'requests'} to Google or Firebase: on an iPhone, in Safari and on other phones, it loads Google’s sign-in script as it starts. You are not signed in.`,
   keptNothing: 'Signed in. The lab keeps nothing.',
   popupFailed: (code: string) => `Google sign-in didn’t finish (${code}). The lab keeps nothing.`,
 }

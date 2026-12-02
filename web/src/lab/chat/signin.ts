@@ -21,12 +21,16 @@ let started: Auth | null = null
 /**
  * Starts Firebase, ready for the popup: done as the sheet opens, so that the tap on "Try Google
  * sign-in" opens Google's window at once, which iPhone Safari allows only within the tap (D6 A).
+ * Resolves once Firebase has finished starting. On an iPhone, in Safari and on other phones, that
+ * start loads Google's sign-in script already (Firebase's popup resolver starts early there), so
+ * the sheet says so from its own count of requests, never assuming nothing went.
  */
-export function prepare(settings: Settings) {
+export async function prepare(settings: Settings) {
   started ??= initializeAuth(initializeApp(settings, 'anibeam-lab'), {
     persistence: inMemoryPersistence,
     popupRedirectResolver: browserPopupRedirectResolver,
   })
+  await started.authStateReady()
   return started
 }
 

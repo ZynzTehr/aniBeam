@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build, type Rolldown } from 'vite'
-import { BASE_URL, Browser } from './browser.ts'
+import { BASE_URL, Browser, poll } from './browser.ts'
 
 let browser: Browser
 // Every request the page made from the browser's start (see watchRequests).
@@ -972,10 +972,81 @@ test('the real Google sign-in loads Firebase only as the sign-in sheet opens, an
     'no request reached Google or Firebase',
   )
   assert.equal(
-    await browser.evaluate(
-      `document.querySelector('.ab-lab-signin[open]').textContent.includes('Firebase is ready. Nothing has gone to Google yet.')`,
+    await browser.evaluate(SHEET_SAYS),
+    'Firebase is ready. Since this sheet opened, nothing has gone to Google or Firebase.',
+    'on a computer, the sheet says nothing has gone to Google or Firebase',
+  )
+})
+
+// The sheet's line, as it reads.
+const SHEET_SAYS = `(document.querySelector('.ab-lab-signin[open] [role="status"]')?.textContent ?? '')`
+// Safari on an iPhone, as Firebase reads the browser from its user agent.
+const IPHONE_SAFARI =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+
+test('on an iPhone, the sheet says what Firebase asked of Google as it opened, and nothing went before', async (t) => {
+  // As above: nothing can reach Google or Firebase, and nothing presses "Try Google sign-in". With
+  // an iPhone's Safari, Firebase starts its popup resolver early, loading Google's script as the
+  // sheet opens, so the sheet's line counts what went rather than promising nothing did.
+  await browser.send('Network.setBlockedURLs', {
+    urls: [
+      '*firebaseapp.com*',
+      '*firebaseio.com*',
+      '*.web.app*',
+      '*googleapis.com*',
+      '*google.com*',
+      '*gstatic.com*',
+    ],
+  })
+  await browser.send('Emulation.setUserAgentOverride', { userAgent: IPHONE_SAFARI })
+  t.after(async () => {
+    await browser.send('Emulation.setUserAgentOverride', { userAgent: '' })
+    await browser.send('Network.setBlockedURLs', { urls: [] })
+  })
+
+  const start = requests.length
+  await openCard(BEBOP, PHONE, '&ep=5&state=signed-out&popup=google&firebase=stand-in')
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card .ab-lab-list')`))
+  assert.equal(await browser.evaluate(`navigator.userAgent`), IPHONE_SAFARI, 'an iPhone’s Safari')
+  const outside = (from: number) =>
+    requests
+      .slice(from)
+      .map(({ url }) => url)
+      .filter((url) => FIREBASE_FILE.test(new URL(url).pathname) || GOOGLE_OR_FIREBASE.test(url))
+  assert.deepEqual(
+    outside(start),
+    [],
+    'on an iPhone, until the sheet opens: no Firebase file, and no Google or Firebase address',
+  )
+
+  const opened = requests.length
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card button')].find((button) => button.textContent.trim() === 'Sign in to post').click(); true`,
+  )
+  assert.ok(
+    await browser.waitFor(
+      `[...document.querySelectorAll('.ab-lab-signin[open] button')].some((button) => button.textContent.trim() === 'Try Google sign-in' && !button.disabled)`,
+      15_000,
     ),
-    true,
-    'the sheet says nothing has gone to Google',
+    'the sheet loads Firebase and offers “Try Google sign-in”',
+  )
+  // Each request Firebase made, once Chrome has said it failed (blocked, its errorText can be empty).
+  const asked = () => requests.slice(opened).filter(({ url }) => GOOGLE_OR_FIREBASE.test(url))
+  assert.ok(
+    await poll(
+      async () => asked().length > 0 && asked().every(({ error }) => error !== undefined),
+      5_000,
+    ),
+    `as the sheet opened, Firebase asked Google or Firebase, and reached nothing: ${JSON.stringify(asked())}`,
+  )
+  assert.ok(
+    asked().some(({ url }) => url.startsWith('https://apis.google.com/js/api.js')),
+    'Firebase asked for Google’s sign-in script',
+  )
+  // The page counts what it sees a moment after Chrome does, so the line is waited for.
+  const READY = `Firebase is ready. Since this sheet opened, it has made ${asked().length} ${asked().length === 1 ? 'request' : 'requests'} to Google or Firebase: on an iPhone, in Safari and on other phones, it loads Google’s sign-in script as it starts. You are not signed in.`
+  assert.ok(
+    await browser.waitFor(`${SHEET_SAYS} === ${JSON.stringify(READY)}`, 5_000),
+    `the sheet’s words match what was requested: ${JSON.stringify(await browser.evaluate(SHEET_SAYS))}, not ${JSON.stringify(READY)}`,
   )
 })
