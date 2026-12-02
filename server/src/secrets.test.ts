@@ -14,20 +14,31 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// No secrets in the repo (fixed choice 35). The one secret is the database's address, which holds
-// its password, so no file git tracks, or would add, may hold a database address with a password
-// in it: postgres:// or postgresql://, a user, a :, a password and an @. A file not added yet is
-// read too, so that it is checked before the commit that adds it, not after. Two kinds are
-// allowed, and only these: a password that is a ${...} template, filled in as the code runs, as
-// the tests' own throwaway Postgres's (db/cluster.ts), and the word PASSWORD in a .env.example
-// file, which stands for the real one. An address with no password, as the tests'
-// postgres://nobody@127.0.0.1:1/none, holds nothing to hide. The real address lives in the host's
-// secret settings and in your own server/.env.migrate, which git ignores.
+// No secrets in the repo (fixed choice 35). The one secret is the database's password, so no file
+// git tracks, or would add, may hold it. It comes in three forms: in a database address,
+// postgres:// or postgresql:// with a user, a :, the password and an @; in one with ?password= or
+// &password= after it, as some of Neon's forms write it (a JDBC address holds postgresql:// too);
+// and as the value of PGPASSWORD, Postgres's own setting. A file not added yet is read too, so
+// that it is checked before the commit that adds it, not after. Two kinds are allowed, and only
+// these: a password that is a ${...} template, filled in as the code runs, as the tests' own
+// throwaway Postgres's (db/cluster.ts), and the word PASSWORD in a .env.example file, which stands
+// for the real one. An address with no password, as the tests' postgres://nobody@127.0.0.1:1/none,
+// holds nothing to hide. The real address lives in the host's secret settings and in your own
+// server/.env.migrate, which git ignores.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
 /** A database address with a password, which is the first group. */
 const ADDRESS = /postgres(?:ql)?:\/\/[^\s:@/]*:([^\s@/]*)@/gi
+
+/**
+ * The password's other two forms, each the first group: after the address's ?, and Postgres's
+ * own setting. The = is written [=], so that the pattern doesn't find itself in this file.
+ */
+const OTHERS = [
+  /postgres(?:ql)?:\/\/[^\s?]*\?\S*?\bpassword[=]([^&\s'"`]*)/gi,
+  /\bPGPASSWORD[=]([^\s'"`]+)/g,
+]
 
 /** A password the code fills in as it runs: ${...}, as in a template string. */
 const TEMPLATE = /^\$\{[^{}]+\}$/
@@ -36,16 +47,16 @@ const TEMPLATE = /^\$\{[^{}]+\}$/
 const PLACEHOLDER = 'PASSWORD'
 
 /**
- * The addresses with a password in `text`, the content of the file at `file` (a path from the
- * repo's root), that are not one of the two allowed kinds, each as `file:line: address`.
+ * The passwords, in any of their forms, in `text`, the content of the file at `file` (a path from
+ * the repo's root), that are not one of the two allowed kinds, each as `file:line: what held it`.
  */
 function leaks(file: string, text: string) {
   const found: string[] = []
   const example = path.basename(file) === '.env.example'
   for (const [index, line] of text.split('\n').entries())
-    for (const [address, password] of line.matchAll(ADDRESS))
+    for (const [held, password] of [ADDRESS, ...OTHERS].flatMap((form) => [...line.matchAll(form)]))
       if (!TEMPLATE.test(password) && !(example && password === PLACEHOLDER))
-        found.push(`${file}:${index + 1}: ${address}`)
+        found.push(`${file}:${index + 1}: ${held}`)
   return found
 }
 
@@ -89,8 +100,10 @@ function isRepo(root: string) {
 
 // The test's own addresses are put together as it runs, so that this file holds none.
 const at = '@'
+const pass = 'password='
+const pg = 'PGPASSWORD='
 
-test('no file git tracks or would add holds a database address with a password, but the two allowed kinds', (t) => {
+test("no file git tracks or would add holds the database's password, but the two allowed kinds", (t) => {
   if (!isRepo(ROOT)) {
     t.skip(`${ROOT} isn't a git repository, as a copy made without its .git isn't`)
     return
@@ -111,7 +124,7 @@ test('no file git tracks or would add holds a database address with a password, 
   assert.ok(allowed.includes(`server/.env.example: ${PLACEHOLDER}`), allowed.join('\n'))
 })
 
-test('a password is found in either scheme, in any file, and only the two kinds pass', () => {
+test('a password is found in any of its forms, in either scheme, in any file, and only the two kinds pass', () => {
   const caught = (file: string, line: string) => leaks(file, `first line\n${line}\n`)
   for (const [file, line] of [
     ['README.md', `postgres://a:b${at}host/db`],
@@ -127,6 +140,11 @@ test('a password is found in either scheme, in any file, and only the two kinds 
     ['server/.env.example.bak', `DATABASE_URL=postgres://anibeam:${PLACEHOLDER}${at}host/x`],
     ['server/.env', `DATABASE_URL=postgres://anibeam:${PLACEHOLDER.toLowerCase()}${at}host/x`],
     ['web/src/x.ts', `const url = 'postgres://:b${at}host/db'`],
+    ['README.md', `postgresql://ep-x.neon.tech/neondb?user=neondb_owner&${pass}npg_AbC123`],
+    ['README.md', `jdbc:postgresql://ep-x.neon.tech/neondb?${pass}npg_AbC123&user=u`],
+    ['notes.sh', `export ${pg}npg_AbC123 && psql`],
+    ['server/.env.example', `${pg}hunter2`],
+    ['server/.env.example', `postgres://ep-x.neon.tech/db?${pass}hunter2`],
   ])
     assert.equal(caught(file, line).length, 1, `${file}: ${line}`)
   assert.deepEqual(caught('README.md', `postgres://a:b${at}host/db`), [
@@ -138,6 +156,11 @@ test('a password is found in either scheme, in any file, and only the two kinds 
     ['web/.env.example', `# postgresql://anibeam:${PLACEHOLDER}${at}host/anibeam`],
     ['server/src/app.test.ts', `'postgres://nobody${at}127.0.0.1:1/none'`],
     ['README.md', 'postgres:// or postgresql://, a user, a :, a password and an @'],
+    ['server/.env.example', `# ${pg}${PLACEHOLDER}`],
+    ['server/.env.example', `postgres://ep-x.neon.tech/db?user=u&${pass}${PLACEHOLDER}`],
+    ['server/src/db/cluster.ts', `env: { ${pg}\${password} }`],
+    ['README.md', 'postgres://ep-x.neon.tech/neondb?sslmode=require&sslpassword'],
+    ['README.md', `${pg} is Postgres's own setting, and PGPASSWORD alone names it`],
   ])
     assert.deepEqual(caught(file, line), [], `${file}: ${line}`)
 })
