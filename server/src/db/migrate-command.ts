@@ -4,10 +4,11 @@
 // script reads that file itself, with util.parseEnv, rather than with node --env-file, which
 // would put the address in the environment and stop with Node's own words when the file is
 // missing: here a missing file is named, with what to put in it. Nothing else is read, neither
-// server/.env nor a DATABASE_URL or MIGRATE_DATABASE_URL in the environment, so a setting left in
-// a terminal can't send it to another database. A file path given after the command reads that
-// file instead, as the tests do, so that they never read yours. It prints the database's host and
-// each file it ran, or "none needed", and never the password; any failure exits 1, saying why.
+// server/.env nor a DATABASE_URL, MIGRATE_DATABASE_URL or Postgres's own PG* settings in the
+// environment, so a setting left in a terminal can't send it to another database. A file path
+// given after the command reads that file instead, as the tests do, so that they never read
+// yours. It prints the database's name and host, as pg reads them, and each file it ran, or "none
+// needed", and never the password; any failure exits 1, saying why.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
@@ -53,18 +54,36 @@ if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:')
   fail(
     `MIGRATE_DATABASE_URL in ${shown} starts ${url.protocol}//, not postgres:// or postgresql://.`,
   )
+// The address alone says where. pg fills a part it leaves out, such as the port or the database,
+// from Postgres's own settings in the environment (PGHOST, PGPORT, PGDATABASE and the rest), so
+// those are dropped first, and an address with no host at all is refused.
+for (const name of Object.keys(process.env)) if (name.startsWith('PG')) delete process.env[name]
+if (url.hostname === '')
+  fail(`MIGRATE_DATABASE_URL in ${shown} names no host: copy the whole address Neon shows.`)
+// pg reads the address by rules of its own: it decodes a %-escape in the host, and a host given
+// after the ?, as ?host=, wins over the one before it. So the client is made first, which
+// connects to nothing yet, and the check and the printout read the host and the database it will
+// use, not the URL's.
+let client: pg.Client
+try {
+  client = new pg.Client({ connectionString: address })
+} catch {
+  fail(
+    `MIGRATE_DATABASE_URL in ${shown} isn't written right, so pg can't read it (a % that doesn't start a %-escape, such as %40, is one cause): copy the whole address Neon shows.`,
+  )
+}
 // The migrations hold a lock from their start to their end (migrate.ts), which needs one session
 // of Postgres's own all along. Neon's pooled address shares sessions out between clients, so the
 // lock could be let go, or held by another client, while the files run. Its host has -pooler in
-// it, and the direct address is the same one without it.
-if (url.hostname.includes('-pooler'))
+// it, in capitals or not, since DNS ignores a name's case, and the direct address is the same one
+// without it.
+const { host, database } = client
+if (host.toLowerCase().includes('-pooler'))
   fail(
-    `the host ${url.hostname} is Neon's pooled address, which can't hold the migrations' lock. Use the direct address: the same one with the host ${url.hostname.replace('-pooler', '')}.`,
+    `the host ${host} is Neon's pooled address, which can't hold the migrations' lock. Use the direct address: the same one with the host ${host.replace(/-pooler/i, '')}.`,
   )
 
-const database = decodeURIComponent(url.pathname.slice(1)) || '(the user name)'
-console.log(`Database ${database} at ${url.hostname}`)
-const client = new pg.Client({ connectionString: address })
+console.log(`Database ${database} at ${host}`)
 // A connection Postgres ends while the migrations wait comes here, rather than ending the
 // process unheard; the query under way then fails, and says so below.
 client.on('error', () => {})

@@ -29,11 +29,17 @@ after(async () => {
 /**
  * Runs the command on a file holding `contents` (none at all if undefined), with `env` added to
  * the environment, through npm run as you would with `npm`, and gives its exit code and output.
+ * `offline` runs it with Node's permission model on, which refuses every connection and every
+ * name lookup (from Node 25), so that an address it ought to refuse reaches nothing if it doesn't.
  */
 async function migrateWith(
   t: TestContext,
   contents: string | undefined,
-  { npm = false, env = {} }: { npm?: boolean; env?: Record<string, string> } = {},
+  {
+    npm = false,
+    offline = false,
+    env = {},
+  }: { npm?: boolean; offline?: boolean; env?: Record<string, string> } = {},
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), 'anibeam-migrate-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -45,10 +51,14 @@ async function migrateWith(
         env: { ...process.env, ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
-    : spawn(process.execPath, [COMMAND, file], {
-        env: { ...process.env, ...env },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
+    : spawn(
+        process.execPath,
+        [...(offline ? ['--permission', '--allow-fs-read=*'] : []), COMMAND, file],
+        {
+          env: { ...process.env, ...env },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      )
   let out = ''
   let err = ''
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk))
@@ -81,19 +91,64 @@ test('npm run migrate runs 0001_init.sql on the database the file names, then sa
 })
 
 test("a -pooler address is refused, naming the direct one's host, and nothing is reached", async (t) => {
-  // ?host= points pg at 127.0.0.1:1 underneath, where nothing listens, so a run that let the
-  // address through would fail here, and never reach the internet.
-  const pooled =
-    'postgres://anibeam@ep-cool-name-123456-pooler.us-east-2.aws.neon.tech/neondb?host=127.0.0.1&port=1'
-  const { code, out, err } = await migrateWith(t, `MIGRATE_DATABASE_URL=${pooled}\n`)
+  const pooled = 'postgres://anibeam@ep-cool-name-123456-pooler.us-east-2.aws.neon.tech/neondb'
+  const { code, out, err } = await migrateWith(t, `MIGRATE_DATABASE_URL=${pooled}\n`, {
+    offline: true,
+  })
   assert.equal(code, 1, out)
   assert.match(
     err,
     /ep-cool-name-123456-pooler\.us-east-2\.aws\.neon\.tech is Neon's pooled address/,
   )
   assert.match(err, /Use the direct address: the same one with the host ep-cool-name-123456\.us-/)
-  assert.doesNotMatch(err, /ECONNREFUSED/)
+  assert.doesNotMatch(err, /ERR_ACCESS_DENIED/)
   assert.equal(out, '')
+})
+
+test('the host is read as pg reads it, so a pooled one written in capitals, %-escaped or after ?host= is refused too', async (t) => {
+  for (const [address, host] of [
+    ['postgres://anibeam@EP-COOL-123-POOLER.us-east-2.aws.neon.tech/neondb', 'EP-COOL-123-POOLER'],
+    [
+      'postgres://anibeam@ep-cool-123%2Dpooler.us-east-2.aws.neon.tech/neondb',
+      'ep-cool-123-pooler',
+    ],
+    [
+      'postgres://anibeam@ep-cool-123.us-east-2.aws.neon.tech/neondb?host=ep-cool-123-pooler.us-east-2.aws.neon.tech',
+      'ep-cool-123-pooler',
+    ],
+  ]) {
+    const { code, out, err } = await migrateWith(t, `MIGRATE_DATABASE_URL=${address}\n`, {
+      offline: true,
+    })
+    assert.equal(code, 1, address)
+    assert.equal(out, '', address)
+    assert.match(
+      err,
+      new RegExp(`the host ${host}\\.us-east-2\\.aws\\.neon\\.tech is Neon's pooled`),
+      address,
+    )
+    assert.match(
+      err,
+      /the same one with the host ep-cool-123\.us-east-2\.aws\.neon\.tech\./i,
+      address,
+    )
+  }
+})
+
+test("the address alone says where: Postgres's own PG* settings fill in nothing, and one with no host is refused", async (t) => {
+  // PGDATABASE, as one left in a terminal would be, would name the database the address leaves
+  // out. Port 1, where nothing listens, so that the run goes no further.
+  const env = { PGDATABASE: 'elsewhere', PGHOST: '127.0.0.2', PGPORT: '2' }
+  const unnamed = await migrateWith(t, 'MIGRATE_DATABASE_URL=postgres://anibeam@127.0.0.1:1\n', {
+    env,
+  })
+  assert.equal(unnamed.code, 1)
+  assert.equal(unnamed.out, 'Database anibeam at 127.0.0.1\n')
+  assert.match(unnamed.err, /the migrations didn't run: .*ECONNREFUSED 127\.0\.0\.1:1\b/)
+  const hostless = await migrateWith(t, 'MIGRATE_DATABASE_URL=postgres:///anibeam\n', { env })
+  assert.equal(hostless.code, 1)
+  assert.match(hostless.err, /MIGRATE_DATABASE_URL in .*\.env\.migrate names no host/)
+  assert.equal(hostless.out, '')
 })
 
 test('with no file, or no MIGRATE_DATABASE_URL in it, it exits 1 saying so, and reads nothing else', async (t) => {
@@ -125,4 +180,19 @@ test("an address that isn't Postgres's, or a database that can't be reached, exi
   const down = await migrateWith(t, 'MIGRATE_DATABASE_URL=postgres://anibeam@127.0.0.1:1/x\n')
   assert.equal(down.code, 1)
   assert.match(down.err, /the migrations didn't run: .*ECONNREFUSED/)
+  // A % that doesn't start a %-escape, in the database's name: the URL takes it, and pg can't.
+  for (const name of ['neon%db', '%E0%A4%A']) {
+    const garbled = await migrateWith(
+      t,
+      `MIGRATE_DATABASE_URL=postgres://anibeam@127.0.0.1:1/${name}\n`,
+    )
+    assert.equal(garbled.code, 1, name)
+    assert.match(
+      garbled.err,
+      /^npm run migrate stopped: MIGRATE_DATABASE_URL in .* isn't written right/,
+      name,
+    )
+    assert.doesNotMatch(garbled.err, /URIError|    at /, name)
+    assert.equal(garbled.out, '', name)
+  }
 })
