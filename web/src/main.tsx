@@ -49,10 +49,16 @@ const render = () => {
   preloadScoring()
 }
 
+// Draft PR 0 only, never merged: the chat lab at ?proto=chat, where Phase 7's open choices can be
+// tried on the draft's Vercel preview, so it ships in the production build too. It is a file of its
+// own, fetched only at that address, and draws the page itself in place of the app (see
+// lab/chat/ChatLab.tsx), so neither the app nor the list's preload runs there.
+//
 // My List's page is a file of its own (see features/list/page.ts). A visit that starts on it, or
 // under a card opened over it, waits for that file before React first draws anything: drawn
 // without it, the header and the footer would show alone, then the page would push the footer
 // down. Should the file fail to load, the app draws as ever, and says so in the page's place.
-if (!Page && isListPath(pageBeneath(location.pathname, history.state)))
+if (location.search.includes('proto=chat')) void import('./lab/chat/ChatLab.tsx')
+else if (!Page && isListPath(pageBeneath(location.pathname, history.state)))
   void loadListPage().then(render, render)
 else render()

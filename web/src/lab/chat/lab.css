@@ -1,0 +1,214 @@
+/* Draft PR 0 only, never merged: the chat lab's own look, inline in its code (see Lab.tsx), so the
+   site's stylesheet is the same without it. Its classes start with ab-lab-. The card, its
+   buttons and its colors are the site's own; this adds only what the lab and the scene need. */
+
+/* ---------- The lab's page ---------- */
+.ab-lab {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+}
+
+.ab-lab-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-bottom: 4px solid var(--ink);
+  background: #fff;
+}
+
+.ab-lab-name {
+  margin: 0;
+  font: 400 22px/1.1 var(--display);
+}
+
+.ab-lab-name span {
+  color: var(--hot-text);
+}
+
+.ab-lab-name small {
+  font: 800 13px var(--body);
+}
+
+.ab-lab-counter {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-lab-bad b {
+  color: var(--hot-text);
+}
+
+.ab-lab-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--ink);
+  color: var(--ink);
+  font: 800 15px var(--body);
+  cursor: pointer;
+}
+
+.ab-lab-button:focus-visible,
+.ab-lab-title:focus-visible,
+.ab-lab-choice input:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 3px;
+}
+
+.ab-lab-main {
+  padding: 16px;
+}
+
+.ab-lab-lede {
+  max-width: 60ch;
+  margin: 0 0 16px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.ab-lab-titles {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.ab-lab-title {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  align-content: start;
+  gap: 6px;
+  padding: 8px;
+  border: 3px solid var(--ink);
+  background: #fff;
+  box-shadow: 4px 4px 0 var(--ink);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ab-lab-title img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border: 3px solid var(--ink);
+}
+
+.ab-lab-title-name {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.ab-lab-title small {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* ---------- The switches (see Panel.tsx) ---------- */
+.ab-lab-panel {
+  width: min(100% - 16px, 480px);
+  max-width: none;
+  height: auto;
+  max-height: 85dvh;
+  margin: auto 8px 8px auto;
+  padding: 0 16px 16px;
+  overflow: auto;
+  border: 4px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 6px 6px 0 var(--ink);
+  color: var(--ink);
+  font-family: var(--body);
+}
+
+@media (min-width: 821px) {
+  .ab-lab-panel {
+    max-height: calc(100dvh - 16px);
+    margin: 8px 8px 8px auto;
+  }
+}
+
+.ab-lab-panel::backdrop {
+  background: rgb(20 20 20 / 0.35);
+}
+
+.ab-lab-panel-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 8px;
+  background: var(--paper);
+}
+
+.ab-lab-panel-head h2 {
+  margin: 0;
+  font: 400 22px var(--display);
+}
+
+.ab-lab-panel-head form {
+  margin: 0;
+}
+
+.ab-lab-note {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.ab-lab-switch {
+  margin: 14px 0 0;
+  padding: 10px 12px 12px;
+  border: 3px solid var(--ink);
+  background: #fff;
+}
+
+.ab-lab-switch legend {
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.ab-lab-switch legend b {
+  color: var(--hot-text);
+}
+
+.ab-lab-choice {
+  display: flex;
+  min-height: 32px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.ab-lab-choice input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 1px 0 0;
+  accent-color: var(--ink);
+}
+
+.ab-lab-rec {
+  color: var(--hot-text);
+  font-weight: 800;
+}
