@@ -406,12 +406,13 @@ test('a room’s messages are one Tab stop, and the arrow keys move inside them'
   assert.equal((await browser.evaluate<At>(at)).at, newest.of - 1, 'End goes to the newest')
   await browser.press('PageUp')
   assert.ok((await browser.evaluate<At>(at)).at < newest.of - 1, 'Page Up moves up a screen')
-  // The focused message is the list's one stop: Tab leaves it for the text box, Shift and Tab for
-  // the picker.
+  // The focused message is the list's one stop, with its own Report right after it (fixed choice
+  // 38): Tab goes to Report, then the text box, and Shift and Tab come back the same way.
   await browser.press('Tab')
-  assert.equal(await browser.evaluate(FOCUSED), '#ab-lab-say', 'Tab from a message: the text box')
-  await browser.press('Tab', true)
-  await browser.press('Tab', true)
+  assert.equal(await browser.evaluate(FOCUSED), 'Report', 'Tab from a message: its Report')
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUSED), '#ab-lab-say', 'Tab from Report: the text box')
+  for (let i = 0; i < 3; i++) await browser.press('Tab', true)
   assert.equal(await browser.evaluate(FOCUSED), 'Ep 5', 'Shift and Tab from it: the picker')
   // A message of yours, then the made-up reply, add no stop and move no focus.
   await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
@@ -426,10 +427,10 @@ test('a room’s messages are one Tab stop, and the arrow keys move inside them'
   )
   assert.deepEqual(
     await browser.evaluate(
-      `({ focused: document.activeElement.id, stops: [...document.querySelectorAll('dialog.ab-card .ab-lab-list, dialog.ab-card .ab-lab-list *')].filter((part) => part.tabIndex >= 0).length })`,
+      `({ focused: document.activeElement.id, stops: [...document.querySelectorAll('dialog.ab-card .ab-lab-list, dialog.ab-card .ab-lab-list *')].filter((part) => part.tabIndex >= 0).map((part) => (part.matches('li') ? 'a message' : part.textContent.trim())) })`,
     ),
-    { focused: 'ab-lab-say', stops: 1 },
-    'focus stays in the text box, and the list is still one stop',
+    { focused: 'ab-lab-say', stops: ['a message', 'Report'] },
+    'focus stays in the text box, and the list is still one message’s stop, with its Report',
   )
 })
 
@@ -626,4 +627,251 @@ test('Android’s keyboard fit (D11) is set only while chat shows, or always, or
     assert.ok(await browser.waitFor(`!${SCENE}`))
     assert.equal(await browser.evaluate(WIDGET), details, `${d11widget}: back on the details`)
   }
+})
+
+// ---------- Every state, with its words (PR 0 item 4) ----------
+
+// Each state the plan lists, and words of its own that show it is drawn.
+const STATES: [string, string][] = [
+  ['ready', 'Signed in as rei'],
+  ['loading', 'Loading messages…'],
+  ['empty', 'Nothing in Episode 5 yet'],
+  ['picker', 'Pick the episode you just watched'],
+  ['signed-out', 'You’re reading as a guest.'],
+  ['sheet', 'Continue with Google'],
+  ['handle', 'Pick your handle'],
+  ['handle-taken', 'Someone has that handle. Try another.'],
+  ['handle-blocked', 'That handle has a word chat doesn’t allow.'],
+  ['handle-chars', 'Use 3 to 20 letters, numbers or _'],
+  ['waking', 'Waking up the chat. This can take up to a minute.'],
+  ['offline', 'You’re offline.'],
+  ['reconnecting', 'Reconnecting…'],
+  ['signin-again', 'Sign in again to post'],
+  ['rate-limited', 'Slow down: you can post again in'],
+  ['blocked-word', 'That message has a word chat doesn’t allow.'],
+  ['banned', 'This account can’t post. You can still read.'],
+  ['no-answer', 'This may not have posted.'],
+  ['long', 'Long one, sorry.'],
+  ['emoji', '🌸✨😭🔥🍙🌸✨😭🔥🍙'],
+  ['rtl', 'الحلقة كانت رائعة'],
+  ['spoiler', 'Spoiler. Tap to show'],
+  ['report', 'Report for:'],
+  ['hidden', 'A message here was hidden after reports.'],
+  ['announcer', 'Screen readers hear:'],
+  ['room-200', 'Show earlier messages'],
+  ['room-50', 'Messages in Episode 5'],
+]
+
+// Whether the card shows or names words: in its text, or in a name a screen reader hears.
+const SAYS = `((words) => { const card = document.querySelector('dialog.ab-card'); return card.innerText.includes(words) || [...card.querySelectorAll('[aria-label]')].some((part) => part.getAttribute('aria-label').includes(words)) })`
+
+/** Picks a state from the Switches panel's list, as a pick there does, and waits for it. */
+async function pickState(state: string, words: string) {
+  assert.ok(
+    await browser.evaluate(`(() => {
+      const select = document.querySelector('.ab-lab-panel select[name="state"]')
+      if (!select) return false
+      select.value = ${JSON.stringify(state)}
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return select.value === ${JSON.stringify(state)}
+    })()`),
+    `the Switches panel offers the state “${state}”`,
+  )
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('dialog.ab-card .ab-lab-scene')?.dataset.labState === ${JSON.stringify(state)} && ${SAYS}(${JSON.stringify(words)})`,
+      5_000,
+    ),
+    `the state “${state}” draws, with “${words}”, not "${await browser.evaluate(`document.querySelector('dialog.ab-card .ab-lab-scene')?.innerText.replace(/\\s+/g, ' ').slice(0, 300) ?? 'no scene'`)}"`,
+  )
+}
+
+// What reaches past the screen's sides: the page, the card, and any part of the scene or the sign-in
+// sheet, but for the chips inside their own row, which scrolls sideways.
+const FITS = `(() => {
+  const width = innerWidth
+  const card = document.querySelector('dialog.ab-card')
+  const outside = [...document.querySelectorAll('dialog.ab-card .ab-lab-scene *, dialog.ab-card .ab-lab-corner *, .ab-lab-signin[open] *')]
+    .filter((part) => !part.closest('.ab-lab-chips, .sr-only'))
+    .filter((part) => { const box = part.getBoundingClientRect(); return box.width > 0 && (box.left < -0.5 || box.right > width + 0.5) })
+    .map((part) => part.className || part.tagName.toLowerCase())
+  return { page: document.documentElement.scrollWidth <= width, card: card.scrollWidth <= card.clientWidth, outside }
+})()`
+
+test('every state draws at 360, 390, 768 and 1440 px, with and without a banner, with no page-wide scroll, and switching states moves nothing', async () => {
+  await browser.watchLayoutShifts()
+  for (const width of [360, 390, 768, 1440])
+    for (const banner of ['on', 'off']) {
+      const screen = { width, height: width < 768 ? 844 : 900, phone: width < 768 }
+      await openCard(BEBOP, screen, `&ep=5&banner=${banner}`)
+      const at = `at ${width}px, banner ${banner}`
+      assert.ok(await browser.waitFor(SCENE), `${at}: the scene shows`)
+      const before = await browser.evaluate<number>(
+        `(window.__takeLayoutShifts(), window.__layoutShifts.length)`,
+      )
+      for (const [state, words] of STATES) {
+        await pickState(state, words)
+        assert.deepEqual(
+          await browser.evaluate(FITS),
+          { page: true, card: true, outside: [] },
+          `${at}, ${state}: nothing reaches past the screen’s sides`,
+        )
+      }
+      assert.deepEqual(
+        await browser.evaluate(
+          `(window.__takeLayoutShifts(), window.__layoutShifts.slice(${before}).flatMap((shift) => shift.moved))`,
+        ),
+        [],
+        `${at}: switching through every state moves nothing (layout shift 0)`,
+      )
+    }
+})
+
+test('the scene fits at 280 px, in every state, and the width switch shows it on a laptop', async () => {
+  const NARROW = { width: 280, height: 640, phone: true }
+  // The parts that must show, top to bottom, inside the card's height.
+  const SHOWS = `(() => {
+    const parts = ['.ab-lab-scene-bar', '.ab-lab-picker', '.ab-lab-room', '.ab-lab-composer'].map((part) => document.querySelector('dialog.ab-card ' + part)?.getBoundingClientRect())
+    return parts.every((box) => box && box.top >= 0 && box.bottom <= innerHeight + 0.5) && parts[2].height >= 100
+  })()`
+  await openCard(BEBOP, NARROW, '&ep=5')
+  for (const [state, words] of STATES) {
+    await pickState(state, words)
+    assert.deepEqual(
+      await browser.evaluate(FITS),
+      { page: true, card: true, outside: [] },
+      `at 280px, ${state}: nothing reaches past the screen’s sides`,
+    )
+  }
+  for (const [id, room] of [
+    [BEBOP, 5],
+    [FRIEREN, 28],
+  ] as const) {
+    await openCard(id, NARROW, `&ep=${room}`)
+    assert.ok(
+      await browser.evaluate(SHOWS),
+      `title ${id} at 280px: the bar, picker, room and composer show`,
+    )
+    assert.deepEqual(
+      await browser.evaluate(FITS),
+      { page: true, card: true, outside: [] },
+      `title ${id} at 280px`,
+    )
+  }
+  // On a laptop, the width switch puts the lab in a frame 280px wide, its scene the same.
+  await openLab(DESKTOP, { query: `&width=280&title=${BEBOP}&ep=5` })
+  const FRAME = `document.querySelector('iframe.ab-lab-frame')?.contentWindow`
+  assert.ok(
+    await browser.waitFor(
+      `${FRAME}?.document.querySelector('dialog.ab-card .ab-lab-scene')`,
+      10_000,
+    ),
+    'the width switch shows the lab in a frame',
+  )
+  assert.equal(await browser.evaluate(`${FRAME}.innerWidth`), 280, 'the frame is 280px wide')
+  assert.deepEqual(
+    await browser.evaluate(`${FRAME}.eval(${JSON.stringify(FITS)})`),
+    { page: true, card: true, outside: [] },
+    'in the 280px frame, nothing reaches past its sides',
+  )
+})
+
+/** The Tab stops from the open room's chip to the text box, a message read as one. */
+async function stopsToComposer() {
+  await browser.evaluate(
+    `document.querySelector('dialog.ab-card .ab-lab-chip[aria-pressed="true"]').focus(); true`,
+  )
+  const stops: string[] = []
+  for (let i = 0; i < 60 && stops.at(-1) !== '#ab-lab-say'; i++) {
+    await browser.press('Tab')
+    stops.push(
+      await browser.evaluate<string>(
+        `document.activeElement.matches('.ab-lab-msg') ? 'a message' : ${FOCUSED}`,
+      ),
+    )
+  }
+  return stops
+}
+
+test('in a room of 50, the Tab stops from the picker to the composer are those of a room of 3', async () => {
+  // The Apothecary Diaries' newest episode, Episode 3, aired hours ago: 3 messages.
+  await openCard(APOTHECARY)
+  await openChat()
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === 'Ep 3').click(); true`,
+  )
+  const MESSAGES = `document.querySelectorAll('dialog.ab-card .ab-lab-list > li.ab-lab-msg').length`
+  assert.ok(await browser.waitFor(`${MESSAGES} === 3`), 'Episode 3 holds 3 messages')
+  const three = await stopsToComposer()
+  await pickState('room-50', 'Messages in Episode 3')
+  assert.ok(await browser.waitFor(`${MESSAGES} === 50`), 'the room holds 50 messages')
+  assert.equal(
+    await browser.evaluate(`document.querySelectorAll('dialog.ab-card .ab-lab-msg-report').length`),
+    50,
+    'each of the 50 has its Report',
+  )
+  const fifty = await stopsToComposer()
+  assert.deepEqual(fifty, three, 'a room of 50 has the stops of a room of 3')
+  assert.deepEqual(three, ['Messages in Episode 3', '#ab-lab-say'], 'the list, then the text box')
+  // Inside: the focused message, then its own Report, then the text box; the other 49 Reports
+  // wait out of the Tab order.
+  await browser.evaluate(`document.querySelector('dialog.ab-card .ab-lab-list').focus(); true`)
+  await browser.press('ArrowUp')
+  await browser.press('ArrowUp')
+  const walk = ['a message']
+  for (let i = 0; i < 2; i++) {
+    await browser.press('Tab')
+    walk.push(await browser.evaluate<string>(FOCUSED))
+  }
+  assert.deepEqual(
+    walk,
+    ['a message', 'Report', '#ab-lab-say'],
+    'a message, its Report, the text box',
+  )
+  assert.equal(
+    await browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-list, dialog.ab-card .ab-lab-list *')].filter((part) => part.tabIndex >= 0).length`,
+    ),
+    2,
+    'of the list, only the focused message and its Report are Tab stops',
+  )
+})
+
+// A spoiler's words, which the page holds only once Show is pressed (fixed choice 18).
+const SPOILER = 'The captain was the one sending the letters all along.'
+const HOLDS_SPOILER = `document.documentElement.outerHTML.includes(${JSON.stringify(SPOILER)})`
+
+test('a spoiler’s words are not in the page until Show, under either look, and the announcer never reads them', async () => {
+  for (const [look, show] of [
+    ['cover', 'Spoiler. Tap to show'],
+    ['bar', 'Show'],
+  ] as const) {
+    await openCard(BEBOP, PHONE, `&ep=5&state=spoiler&d11cover=${look}`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card .ab-lab-list')`))
+    assert.equal(
+      await browser.evaluate(HOLDS_SPOILER),
+      false,
+      `D11 ${look}: the spoiler’s words are not in the page before Show`,
+    )
+    assert.ok(
+      await browser.evaluate(
+        `[...document.querySelectorAll('dialog.ab-card .ab-lab-list button')].some((button) => button.textContent.trim() === ${JSON.stringify(show)})`,
+      ),
+      `D11 ${look}: the spoiler offers “${show}”`,
+    )
+    await browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-list button')].find((button) => button.textContent.trim() === ${JSON.stringify(show)}).click(); true`,
+    )
+    assert.ok(await browser.waitFor(HOLDS_SPOILER), `D11 ${look}: Show puts the words on the page`)
+    assert.ok(
+      await browser.waitFor(`document.activeElement.matches('.ab-lab-msg')`),
+      `D11 ${look}: focus stays on the message`,
+    )
+  }
+  // A spoiler arriving is read as posted, never its words.
+  await openCard(BEBOP, PHONE, '&ep=5&state=announcer')
+  const LIVE = `document.querySelector('dialog.ab-card [aria-live="polite"]')?.textContent`
+  assert.ok(await browser.waitFor(`${LIVE} === 'mio: And that ending!'`, 5_000), 'one message')
+  assert.ok(await browser.waitFor(`${LIVE} === 'aki posted a spoiler'`, 8_000), 'then the spoiler')
+  assert.equal(await browser.evaluate(HOLDS_SPOILER), false, 'its words are not in the page')
 })

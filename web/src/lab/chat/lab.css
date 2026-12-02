@@ -548,13 +548,14 @@
   outline-offset: 2px;
 }
 
-/* Over the card, at its top left: the switches, and the readout. */
+/* Over the card, at its top left: the switches, and the readout, cut short where it is narrow. */
 .ab-lab-corner {
   position: absolute;
   z-index: 3;
   top: 0;
   left: 0;
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   padding: 2px 8px 2px 2px;
@@ -567,14 +568,439 @@
 
 /* The readout, for the iPhone check (see Readout). */
 .ab-lab-readout {
+  min-width: 0;
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ab-lab-corner-button {
   min-height: 24px;
+  flex: none;
   padding: 0 10px;
   border-width: 2px;
   box-shadow: none;
   font-size: 12px;
+}
+
+/* ---------- The states (see states.ts) ---------- */
+.ab-lab-select {
+  width: 100%;
+  min-height: 44px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 15px var(--body);
+}
+
+.ab-lab-select:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* The room's own line, where no messages show: loading, waking up, offline, an empty room. */
+.ab-lab-room-line {
+  display: flex;
+  width: min(100% - 32px, 34ch);
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.ab-lab-room-line p {
+  margin: 0;
+}
+
+.ab-lab-count {
+  font: 400 28px var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A line over the list's foot, which keeps its newest message clear of it. */
+.ab-lab-band {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+/* The lab's button there wraps where it is narrow. */
+.ab-lab-band .ab-lab-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.ab-lab-list[data-banded] {
+  padding-bottom: 88px;
+}
+
+/* The announcer's line, on screen at the room's top (the announcer state). */
+.ab-lab-heard {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 2px solid var(--ink);
+  background: #fffbe0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-lab-heard small {
+  font-size: 12px;
+}
+
+/* Who is posting, one line above the composer, cut short where it is narrow. */
+.ab-lab-who {
+  height: 18px;
+  margin: 0 0 -10px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-lab-who:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-who {
+  display: none;
+}
+
+/* In the composer's place, its height: Sign in to post, or the banned line. */
+.ab-lab-wide {
+  width: 100%;
+  justify-content: center;
+}
+
+.ab-lab-banned {
+  display: flex;
+  min-height: 48px;
+  flex: 1;
+  align-items: center;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.ab-lab-chars {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ab-lab-chars.ab-lab-bad,
+.ab-lab-hint.ab-lab-bad {
+  color: var(--hot-text);
+}
+
+.ab-lab-composer textarea:disabled {
+  border-style: dashed;
+  background: var(--paper);
+}
+
+/* A message's head, with Report at its end, and what a message can hold. */
+.ab-lab-msg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* Report keeps the head one line tall: 24px, the least a target may be, reaching past the line. */
+.ab-lab-msg-report {
+  min-height: 24px;
+  margin: -4px 0 -4px auto;
+  padding: 0 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 12px var(--body);
+  cursor: pointer;
+}
+
+.ab-lab-reasons .ab-lab-msg-report,
+.ab-lab-spoiler-bar .ab-lab-msg-report {
+  min-height: 32px;
+  margin: 0;
+}
+
+.ab-lab-msg-report:focus-visible,
+.ab-lab-cover:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* A spoiler, covered: the screentone of the manga style (D11 A), its words not on the page. */
+.ab-lab-cover {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  border: 2px solid var(--ink);
+  background-color: #fff;
+  background-image: radial-gradient(circle, #a8a8a8 1px, transparent 1.6px);
+  background-size: 6px 6px;
+  color: var(--ink);
+  font: 800 14px var(--body);
+  cursor: pointer;
+}
+
+/* Or a plain bar (D11 B). */
+.ab-lab-spoiler-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ab-lab-tag {
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ab-lab-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ab-lab-reported,
+.ab-lab-msg-hidden {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.ab-lab-msg-hidden {
+  margin: 0;
+  color: #555;
+}
+
+.ab-lab-earlier {
+  text-align: center;
+}
+
+/* ---------- The sign-in sheet (see Sheet.tsx): a sheet at a phone's foot, centered above ---------- */
+.ab-lab-signin {
+  width: min(100% - 16px, 440px);
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  margin: auto auto 8px;
+  padding: 16px 18px 18px;
+  overflow: auto;
+  border: 4px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 6px 6px 0 var(--ink);
+  color: var(--ink);
+  font-family: var(--body);
+}
+
+@media (min-width: 821px) {
+  .ab-lab-signin {
+    margin: auto;
+  }
+}
+
+.ab-lab-signin::backdrop {
+  background: rgb(20 20 20 / 0.45);
+}
+
+.ab-lab-signin h3 {
+  margin: 0 0 8px;
+  font: 400 24px/1.15 var(--display);
+}
+
+.ab-lab-signin h3:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-lab-signin p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ab-lab-made-up {
+  padding: 6px 10px;
+  border: 2px dashed var(--ink);
+  background: #fffbe0;
+}
+
+.ab-lab-signin p.ab-lab-made-up {
+  font-size: 14px;
+}
+
+.ab-lab-handle {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-lab-signin input {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 16px var(--body);
+}
+
+.ab-lab-signin input:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-lab-signin p.ab-lab-hint {
+  margin: 6px 0 12px;
+  font-size: 14px;
+}
+
+.ab-lab-signin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ---------- Every string, at the lab's foot (see Words.tsx) ---------- */
+.ab-lab-words {
+  max-width: 80ch;
+  margin: 40px 0 24px;
+}
+
+.ab-lab-words h2 {
+  margin: 0;
+  font: 400 26px var(--display);
+}
+
+.ab-lab-word-group h3 {
+  margin: 20px 0 6px;
+  font-size: 16px;
+}
+
+.ab-lab-word-group dl {
+  margin: 0;
+}
+
+.ab-lab-word-group dl div {
+  display: grid;
+  gap: 2px 16px;
+  padding: 6px 0;
+  border-top: 2px solid var(--ink);
+}
+
+@media (min-width: 768px) {
+  .ab-lab-word-group dl div {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.ab-lab-word-group dt {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ab-lab-word-group dd {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* ---------- The width switch's frame (see Frame.tsx) ---------- */
+.ab-lab-framed {
+  min-height: 100dvh;
+  background: #d8d8d8;
+  color: var(--ink);
+  font-family: var(--body);
+}
+
+.ab-lab-frame-bar {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 3px solid var(--ink);
+  background: #fff;
+  font-size: 14px;
+}
+
+.ab-lab-frame-main {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+
+/* Its width is the page's inside, the border around it. */
+.ab-lab-frame {
+  box-sizing: content-box;
+  height: calc(100dvh - 60px);
+  flex: none;
+  border: 3px solid var(--ink);
+  background: #fff;
+}
+
+/* ---------- A contrast theme ---------- */
+@media (forced-colors: active) {
+  .ab-lab-chip[aria-pressed='true'] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .ab-lab-cover {
+    background-image: none;
+    border-style: dashed;
+  }
+
+  .ab-lab-band,
+  .ab-lab-heard,
+  .ab-lab-spoiler-bar {
+    border: 2px solid CanvasText;
+  }
+
+  .ab-lab-turn {
+    display: none;
+  }
 }

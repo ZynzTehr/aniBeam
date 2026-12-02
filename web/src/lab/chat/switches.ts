@@ -1,9 +1,13 @@
-// The chat lab's switches: each open choice of the Phase 7 plan's Part 2 (D6 to D12), numbered by
-// its decision, with the option the plan recommends first and picked from the start, then the
-// wording, then the lab's own (not decisions). The lab keeps every pick in the address, so a link
-// opens the same view and a reload keeps it.
+// The chat lab's switches: the state shown and the width it shows at first, then each open choice
+// of the Phase 7 plan's Part 2 (D6 to D12), numbered by its decision, with the option the plan
+// recommends first and picked from the start, then the wording, then the lab's own (not
+// decisions). The lab keeps every pick in the address, so a link opens the same view and a reload
+// keeps it.
+import { STATES, type State } from './states.ts'
 
 export type Options = {
+  state: State
+  width: 'fit' | '280' | '360' | '390' | '768' | '1440'
   d6: 'a' | 'b' | 'c'
   d7: 'a' | 'b' | 'c'
   d8: 'a' | 'b' | 'c'
@@ -20,6 +24,8 @@ export type Options = {
   fit: 'on' | 'off'
   readout: 'on' | 'off'
   motion: 'device' | 'reduce'
+  banner: 'on' | 'off'
+  name: 'as' | 'long'
 }
 
 export type Switch = {
@@ -30,9 +36,34 @@ export type Switch = {
   options: { value: string; label: string; recommended?: boolean }[]
   /** What the choice weighs, in a sentence or two. */
   note: string
+  /** Drawn as a list to pick from, for a switch with many options. */
+  select?: boolean
 }
 
 export const SWITCHES: Switch[] = [
+  {
+    key: 'state',
+    decision: 'Show',
+    legend: 'State',
+    options: [...STATES],
+    note: 'Each state the plan lists, in the open title’s chat, or Cowboy Bebop’s. Four more are switches below, so they combine with every state: no banner, a very long title, Reduce motion, and a contrast theme (turn one on in the device: Windows, Settings, Accessibility, Contrast themes).',
+    select: true,
+  },
+  {
+    key: 'width',
+    decision: 'Show',
+    legend: 'Width',
+    options: [
+      { value: 'fit', label: 'The window’s' },
+      { value: '280', label: '280 px' },
+      { value: '360', label: '360 px' },
+      { value: '390', label: '390 px' },
+      { value: '768', label: '768 px' },
+      { value: '1440', label: '1440 px' },
+    ],
+    note: 'The lab in a frame that wide, to see a phone’s width on a laptop. 360, 768 and 1440 are the widths the spec checks; 280 is the narrowest.',
+    select: true,
+  },
   {
     key: 'd6',
     decision: 'D6',
@@ -216,6 +247,26 @@ export const SWITCHES: Switch[] = [
     ],
     note: 'Reduce motion here is the site’s own setting, for this page only: it is not saved.',
   },
+  {
+    key: 'banner',
+    decision: 'Lab',
+    legend: 'The title’s banner',
+    options: [
+      { value: 'on', label: 'As AniList has it', recommended: true },
+      { value: 'off', label: 'None' },
+    ],
+    note: 'THE ONE PIECE has none of its own; this takes any title’s away.',
+  },
+  {
+    key: 'name',
+    decision: 'Lab',
+    legend: 'The title’s name',
+    options: [
+      { value: 'as', label: 'As AniList has it', recommended: true },
+      { value: 'long', label: 'A very long one' },
+    ],
+    note: 'The scene’s bar cuts a long name short; the details show it whole.',
+  },
 ]
 
 /** The picks an address holds: each switch's own, where the address has a valid one, else the plan's. */
@@ -237,3 +288,6 @@ export function write(options: Options, extra: Record<string, string | null> = {
   for (const [key, value] of Object.entries(extra)) if (value !== null) params.set(key, value)
   return `/?${params}`
 }
+
+/** Whether this lab is the one inside the width switch's frame (see Frame.tsx). */
+export const framed = window.parent !== window

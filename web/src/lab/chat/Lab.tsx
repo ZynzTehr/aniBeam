@@ -1,14 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { titleOf } from '../../features/anime/format.ts'
 import { ChatCard } from './ChatCard.tsx'
 import css from './lab.css?inline'
 import { Panel } from './Panel.tsx'
 import { Readout } from './Readout.tsx'
-import { airedOf, messagesIn, pickerOf, replyTo, type Message, type Room } from './rooms.ts'
+import {
+  airedOf,
+  ARRIVALS,
+  messagesFor,
+  pickerOf,
+  replyTo,
+  type Message,
+  type Room,
+} from './rooms.ts'
 import { useRequests } from './sandbox.ts'
 import { Scene, type Turn } from './Scene.tsx'
-import { read, write, type Options } from './switches.ts'
+import type { State } from './states.ts'
+import { framed, read, write, type Options } from './switches.ts'
 import { TITLES, type LabTitle } from './titles.ts'
+import { ANNOUNCER } from './words.ts'
+import { Words } from './Words.tsx'
 
 /**
  * What the page shows: the open title's card (where it grows from), whether its chat scene shows
@@ -37,14 +48,49 @@ function roomIn(title: LabTitle, ep: string | null): Room | null {
   return /^[1-9]\d*$/.test(ep ?? '') && episode <= airedOf(title) ? episode : null
 }
 
-/** What a shared link to the lab opens: its title (&title=154587), and the room it names (&ep=5). */
+// The title a state opens when no title is open: Cowboy Bebop, whose chips every phone shows.
+const BEBOP = TITLES.find(({ id }) => id === 1) ?? TITLES[0]
+
+/** The room a state opens in a title: General, where that is all it has, else Episode 5 or less. */
+const roomFor = (title: LabTitle): Room =>
+  pickerOf(title, 'a') === 'none' ? 'all' : Math.max(1, Math.min(5, airedOf(title)))
+
+/**
+ * The view a state asks for: the title's chat, in the room open or its own, or, for the picker
+ * alone, with no room yet. Signed in, as usual, asks for nothing.
+ */
+function viewFor(state: State, view: View): View {
+  if (state === 'ready') return view
+  const card = view.card ?? { title: BEBOP, from: middle() }
+  const room = state === 'picker' ? null : (view.room ?? roomFor(card.title))
+  return { card, chatting: true, room }
+}
+
+/**
+ * What a shared link to the lab opens: its title (&title=154587), the room it names (&ep=5), and
+ * the scene a state asks for (&state=).
+ */
 function viewIn(search: string): View {
   const params = new URLSearchParams(search)
   const title = TITLES.find(({ id }) => String(id) === params.get('title'))
-  if (!title) return { card: null, chatting: false, room: null }
-  const room = roomIn(title, params.get('ep'))
-  return { card: { title, from: middle() }, chatting: room !== null, room }
+  const room = title ? roomIn(title, params.get('ep')) : null
+  return viewFor(read(params).state, {
+    card: title ? { title, from: middle() } : null,
+    chatting: room !== null,
+    room,
+  })
 }
+
+// A very long name, for the title's name switch.
+const LONG_NAME =
+  'That Time I Joined the School’s Anime Club and Ended Up Running Its Very Busy Episode Chat Every Single Week'
+
+/** A title as the switches show it: without its banner, or with a very long name. */
+const shownAs = (title: LabTitle, banner: Options['banner'], name: Options['name']): LabTitle => ({
+  ...title,
+  bannerImage: banner === 'off' ? null : title.bannerImage,
+  title: name === 'long' ? { ...title.title, english: LONG_NAME, romaji: LONG_NAME } : title.title,
+})
 
 // The room last open for each title, for D9 C, kept in this browser under the lab's own key.
 const LAST = 'anibeam:lab-chat-last'
@@ -102,6 +148,8 @@ export function Lab() {
         ep: card && chatting && room !== null ? String(room) : null,
       }),
     )
+    // In the width switch's frame, the page around it shows the same address.
+    if (framed) parent.postMessage({ abLabChat: location.search }, location.origin)
   }, [options, view])
 
   // Back or Forward: the page shows what the entry's mark says, the card keeping where it grew from.
@@ -209,25 +257,62 @@ export function Lab() {
     else setView(next)
   }
 
-  // Your messages and the lab's replies, by title and room, kept while the page is open.
+  // The announcer (fixed choice 19): one message is read as its handle and words, a spoiler only
+  // as posted, and several within 3 s as how many came; your own are not read back.
+  const [heard, setHeard] = useState('')
+  const arrived = useRef<number[]>([])
+  const announce = useCallback((message: Message) => {
+    const now = performance.now()
+    arrived.current = [...arrived.current.filter((time) => now - time < 3000), now]
+    const count = arrived.current.length
+    setHeard(
+      count > 1
+        ? ANNOUNCER.several(count)
+        : message.spoiler
+          ? ANNOUNCER.spoiler(message.handle)
+          : ANNOUNCER.one(message.handle, message.text),
+    )
+  }, [])
+
+  // Your handle, picked in the sign-in sheet's second step.
+  const [handle, setHandle] = useState('rei')
+
+  // Your messages, the lab's replies and what arrives, by title, room and state, kept while the
+  // page is open.
   const [posted, setPosted] = useState<Record<string, Message[]>>({})
   const sent = useRef(0)
+  const { state } = options
+  const where =
+    view.card && view.room !== null ? `${view.card.title.id}:${view.room}:${state}` : null
+  const add = useCallback(
+    (key: string, message: Message) =>
+      setPosted((all) => ({ ...all, [key]: [...(all[key] ?? []), message] })),
+    [],
+  )
   const post = (text: string) => {
-    const { card, room } = view
-    if (!card || room === null) return
-    const key = `${card.title.id}:${room}`
+    if (!where) return
     const id = `you-${++sent.current}`
-    const add = (message: Message) =>
-      setPosted((all) => ({ ...all, [key]: [...(all[key] ?? []), message] }))
-    add({ id, handle: 'you', text, ago: 'now', own: true })
-    window.setTimeout(() => add(replyTo(id)), 2000)
+    add(where, { id, handle, text, ago: 'now', own: true })
+    window.setTimeout(() => {
+      const reply = replyTo(id)
+      add(where, reply)
+      announce(reply)
+    }, 2000)
   }
+  // While the announcer's line shows, a message arrives after a second, then a spoiler.
+  useEffect(() => {
+    if (state !== 'announcer' || !where) return
+    const timers = ARRIVALS.map((message, i) =>
+      window.setTimeout(() => {
+        add(where, message)
+        announce(message)
+      }, [1000, 5000][i]),
+    )
+    return () => timers.forEach((timer) => clearTimeout(timer))
+  }, [state, where, add, announce])
   const messages =
-    view.card && view.room !== null
-      ? [
-          ...messagesIn(view.card.title.id, view.room),
-          ...(posted[`${view.card.title.id}:${view.room}`] ?? []),
-        ]
+    view.card && view.room !== null && where
+      ? [...messagesFor(view.card.title, view.room, state), ...(posted[where] ?? [])]
       : []
 
   // Reduce motion is the site's own setting (data-motion on <html>), here not saved.
@@ -256,9 +341,39 @@ export function Lab() {
 
   const panel = useRef<HTMLDialogElement>(null)
   const showSwitches = () => panel.current?.showModal()
-  const choose = (key: keyof Options, value: string) =>
-    setOptions((picks) => ({ ...picks, [key]: value }))
+  // A pick. A state opens the chat it shows (viewFor). A width other than the window's draws the
+  // lab again inside a frame that wide (see Frame.tsx), at the address the picks make.
+  const choose = (key: keyof Options, value: string) => {
+    const picks = { ...options, [key]: value } as Options
+    if (key === 'width' && !framed) {
+      const { card, chatting, room } = view
+      location.replace(
+        write(picks, {
+          title: card ? String(card.title.id) : null,
+          ep: card && chatting && room !== null ? String(room) : null,
+        }),
+      )
+      return
+    }
+    setOptions(picks)
+    if (key !== 'state') return
+    const next = viewFor(value as State, view)
+    if (!view.card && next.card) pushView(next)
+    else setView(next)
+  }
+  const toState = useCallback(
+    (value: State) => setOptions((picks) => ({ ...picks, state: value })),
+    [],
+  )
+  const signedIn = (picked: string) => {
+    setHandle(picked)
+    toState('ready')
+  }
   const requests = useRequests()
+  const shownTitle = useMemo(
+    () => view.card && shownAs(view.card.title, options.banner, options.name),
+    [view.card, options.banner, options.name],
+  )
 
   return (
     <div className="ab-lab">
@@ -295,12 +410,13 @@ export function Lab() {
             </li>
           ))}
         </ul>
+        <Words />
       </main>
       <Panel options={options} onChoose={choose} dialog={panel} />
       {view.card && (
         <ChatCard
           key={view.card.title.id}
-          title={view.card.title}
+          title={shownTitle ?? view.card.title}
           from={view.card.from}
           chatting={view.chatting}
           fit={options.fit === 'on'}
@@ -308,14 +424,18 @@ export function Lab() {
           onClose={closed}
           scene={
             <Scene
-              title={view.card.title}
+              title={shownTitle ?? view.card.title}
               options={options}
               room={view.room}
               messages={messages}
               turn={turn}
+              handle={handle}
+              heard={heard}
               onPick={pick}
               onPost={post}
               onDetails={openDetails}
+              onState={toState}
+              onSignedIn={signedIn}
             />
           }
           corner={
