@@ -4,8 +4,9 @@
 // could make many accounts. History, which anyone may read without signing in, counts per IP
 // address. A refusal answers 429 rate-limited with retryAfterMs, the ms until another may come,
 // and Retry-After, the same in whole seconds rounded up, as browsers and proxies read it. It
-// carries the CORS headers, as every answer does (cors.ts's hook runs before any route's): a page
-// can't read an answer without them, and its browser would report a network error, not a 429.
+// carries the CORS headers, as every answer does (cors.ts's hook runs before any route's), which
+// let a page read Retry-After too: a page can't read an answer without them, and its browser would
+// report a network error, not a 429.
 import type { ErrorCode } from '@anibeam/shared'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { countedAs } from './connections.ts'

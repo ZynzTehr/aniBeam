@@ -136,7 +136,7 @@ test('the 301st history request in a minute from one address is refused, and ano
   assert.equal((await get(app, HISTORY, '203.0.113.6')).statusCode, 200)
 })
 
-test('a 429 carries Access-Control-Allow-Origin for an allowed origin, so its page can read it', async (t) => {
+test('a 429 carries Access-Control-Allow-Origin and exposes Retry-After for an allowed origin, so its page can read both', async (t) => {
   const one = { limit: 1, windowMs: 60_000 }
   const { app } = server(t, { restLimits: { history: one, handle: one, me: one } })
   const refusals = []
@@ -154,11 +154,15 @@ test('a 429 carries Access-Control-Allow-Origin for an allowed origin, so its pa
     assert.equal(refused.headers.vary, 'Origin')
     assert.match(String(refused.headers['content-type']), /^application\/json/)
     assert.equal(refused.headers['retry-after'], '60')
+    // A page reads only a few headers of another origin's answer, and Retry-After isn't one of
+    // them unless the answer names it.
+    assert.equal(refused.headers['access-control-expose-headers'], 'Retry-After')
   }
   // Another website's page gets no allow-origin, on a 429 as on any answer.
   const other = await get(app, HISTORY, undefined, { origin: 'https://example.com' })
   assert.equal(other.statusCode, 429)
   assert.equal(other.headers['access-control-allow-origin'], undefined)
+  assert.equal(other.headers['access-control-expose-headers'], undefined)
 })
 
 test('a faked leftmost X-Forwarded-For entry changes nothing: the address is the one the proxy saw', async (t) => {
