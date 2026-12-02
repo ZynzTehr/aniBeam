@@ -31,12 +31,14 @@ export function devApp({
   now?: () => number
 }) {
   // Its own pages, under either name of this computer, and DEMO_WEB_ORIGIN's, the web dev
-  // server's unless set, may open sockets and read its answers, and no other website's. With port
-  // 0 its own port isn't known until it listens, so only DEMO_WEB_ORIGIN's may.
+  // server's unless set, may open sockets, read its answers and call the routes under /demo/test/,
+  // and no other website's. With port 0 its own port isn't known until it listens, so only
+  // DEMO_WEB_ORIGIN's may.
   const own = port === 0 ? [] : [`http://127.0.0.1:${port}`, `http://localhost:${port}`]
+  const origins = [...own, settings.webOrigin]
   const refusals: Refusals = { connections: 0, requests: 0 }
   const app = buildApp({
-    corsOrigins: [...own, settings.webOrigin],
+    corsOrigins: origins,
     logger,
     maxConnectionsPerIp: settings.maxConnectionsPerIp,
     now,
@@ -53,6 +55,6 @@ export function devApp({
   })
   // The two-tab demo's page, at /demo, and the checks' routes, under /demo/test/.
   demoPage(app)
-  testRoutes(app, pool, refusals)
+  testRoutes(app, pool, refusals, origins)
   return app
 }

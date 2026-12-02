@@ -718,7 +718,7 @@ Its REST limits are 100 times the real server's (`DEMO_REST_LIMITS`), for the sa
 | `POST /demo/test/drop?how=transport`                             | Closes every socket's connection beneath it, as a deploy or a dropped network does: each client hears `transport close`, and connects again by itself                                                              |
 | `GET /demo/test/counts`                                          | `{ refusedConnections, refusedRequests }`: the connections refused `too-many-connections` and the requests refused 429 since it started. A check file ends by asserting the ones it didn't mean to cause are 0     |
 
-The messages it seeds pass the rules a sent one does (`invalid` otherwise), but not the word filter or the limits: a check seeds what it needs.
+The messages it seeds pass the rules a sent one does (`invalid` otherwise), but not the word filter or the limits: a check seeds what it needs. A request whose `Origin` isn't the dev entry's own or `DEMO_WEB_ORIGIN` answers 404 `not-found`: any website's page open in your browser could send one, and a `POST` with no body, as `drop`'s, goes without a preflight, though the page couldn't read the answer. A browser names the page's origin on every `POST`, and the checks run by Node send none.
 
 #### The tests' Postgres
 

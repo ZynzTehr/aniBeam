@@ -62,6 +62,33 @@ test("its REST limits are looser than the real server's: a 301st history request
   assert.deepEqual([...statuses], [200])
 })
 
+test("another website's page can't call the routes under /demo/test/, and the web dev server's can", async (t) => {
+  const built = app(t)
+  const address = await listen(t, built)
+  const socket = client(t, address, { origin: DEMO_WEB_ORIGIN })
+  await within(connected(socket), 'connected')
+  // A page sends no preflight before a POST with no body, such as this, so the route itself must
+  // turn it away: it would end every socket otherwise, though the page couldn't read the answer.
+  const drop = (headers: Record<string, string>) =>
+    built.inject({ method: 'POST', url: '/demo/test/drop?how=server', headers })
+  for (const origin of ['https://example.com', 'null', `${DEMO_WEB_ORIGIN}.example.com`]) {
+    const refused = await drop({ origin })
+    assert.deepEqual([refused.statusCode, refused.json()], [404, { error: 'not-found' }], origin)
+  }
+  for (const [method, url] of [
+    ['GET', '/demo/test/counts'],
+    ['POST', '/demo/test/messages'],
+    ['POST', '/demo/test/ban'],
+  ] as const) {
+    const refused = await built.inject({ method, url, headers: { origin: 'https://example.com' } })
+    assert.equal(refused.statusCode, 404, url)
+  }
+  assert.equal(socket.connected, true)
+  // The web dev server's page may, and a check run by Node sends no Origin at all.
+  assert.deepEqual((await drop({ origin: DEMO_WEB_ORIGIN })).json(), { dropped: 1 })
+  assert.deepEqual((await drop({})).json(), { dropped: 0 })
+})
+
 test("the real server's app has none of the routes under /demo/test/", async () => {
   // buildApp, as src/index.ts calls it, with everything that turns routes on.
   const real = buildApp({ pool: db.pool, verify: devVerifier })
