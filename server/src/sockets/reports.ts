@@ -7,12 +7,14 @@ import type pg from 'pg'
 import type { RateLimit } from '../moderation/rate-limit.ts'
 import { report } from '../moderation/reports.ts'
 import { acked } from './acked.ts'
+import { ended, type Timers } from './expiry.ts'
 import type { ChatServer, ChatSocket } from './sockets.ts'
 
 /**
  * Listens for message:report on `socket`, recording to `pool`'s database, and tells rooms through
  * `io`.
- * `reports` is the app's limit of REPORT_LIMIT, one for all its sockets, as for sends.
+ * `reports` is the app's limit of REPORT_LIMIT, one for all its sockets, as for sends, and
+ * `timers` has the clock the sign-in's end is read by (expiry.ts).
  */
 export function reportEvents(
   socket: ChatSocket,
@@ -20,10 +22,11 @@ export function reportEvents(
   pool: pg.Pool,
   log: FastifyBaseLogger,
   reports: RateLimit,
+  timers: Timers,
 ) {
   // { id, reason }: {ok: true} once the report is recorded, or was already. Each check comes in
   // this order, and the first that fails answers: the payload (invalid), the sign-in
-  // (sign-in-required), the user's reports in the last minute (rate-limited, with retryAfterMs),
+  // (sign-in-required, or token-expired once it has ended), the user's reports in the last minute (rate-limited, with retryAfterMs),
   // then the transaction's: a user with a handle (handle-required) who isn't banned (banned), a
   // message that is there and not hidden (not-found), and someone else's (cannot-report-own). A
   // report that gets as far as the limit counts toward it, as a send does. The socket needn't
@@ -36,6 +39,7 @@ export function reportEvents(
       if (!parsed.success) return { error: 'invalid' satisfies ErrorCode }
       const { uid } = socket.data
       if (uid === undefined) return { error: 'sign-in-required' satisfies ErrorCode }
+      if (ended(socket, timers)) return { error: 'token-expired' satisfies ErrorCode }
       const retryAfterMs = reports.take(uid)
       if (retryAfterMs !== undefined)
         return { error: 'rate-limited' satisfies ErrorCode, retryAfterMs }

@@ -4,8 +4,11 @@
 // the claims as Firebase's rules for verifying ID tokens ask, with jose's checks or by hand.
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 
-/** Turns a sign-in token into the uid of the user it proves, or rejects with BadToken. */
-export type Verify = (token: string) => Promise<{ uid: string }>
+/**
+ * Turns a sign-in token into the uid of the user it proves, and when the token ends (exp, in s
+ * since 1970, as a JWT writes it), or rejects with BadToken. A sign-in with no exp never ends.
+ */
+export type Verify = (token: string) => Promise<{ uid: string; exp?: number }>
 
 /**
  * A token that proves nothing: forged, expired, for another project, or no token at all. Its
@@ -87,7 +90,8 @@ export function firebaseVerifier(projectId: string | undefined, keys = GOOGLE_KE
     const { sub } = claims
     if (typeof sub !== 'string' || sub.length === 0 || sub.length > UID_MAX)
       throw new BadToken('sub')
-    // The uid alone: the claims, with the email in them, go no further than this function.
-    return { uid: sub }
+    // The uid and the token's end alone: the claims, with the email in them, go no further than
+    // this function. jose has checked that exp is a number, and that it hasn't passed.
+    return { uid: sub, exp: claims.exp as number }
   }
 }

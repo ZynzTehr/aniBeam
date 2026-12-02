@@ -10,6 +10,7 @@ import { logFailure } from './failure.ts'
 import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connections.ts'
 import { historyRoutes } from './routes/history.ts'
 import { meRoutes } from './routes/me.ts'
+import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
 import { sockets } from './sockets/sockets.ts'
 
 /**
@@ -41,6 +42,8 @@ declare module 'fastify' {
 // `now` is the clock the limits read, in ms, for tests to set by hand. `maxConnectionsPerIp` is
 // the most sockets' connections one IP address may have open at once, 10 unless a test sets it,
 // and `refusalGraceMs` how long one past it stays open for its refusal, 2 s unless a test sets it.
+// `timers` are the clock, in ms since 1970, and the timers that close a signed-in socket once its
+// token has ended (sockets/expiry.ts), the computer's unless a test sets them.
 export function buildApp(
   options: {
     corsOrigins?: readonly string[]
@@ -50,6 +53,7 @@ export function buildApp(
     pool?: pg.Pool
     refusalGraceMs?: number
     serveClient?: boolean
+    timers?: Timers
     trustProxy?: TrustProxy
     verify?: Verify
   } = {},
@@ -129,6 +133,7 @@ export function buildApp(
     now: options.now ?? (() => performance.now()),
     refusalGraceMs: options.refusalGraceMs ?? REFUSAL_GRACE_MS,
     serveClient: options.serveClient ?? false,
+    timers: options.timers ?? REAL_TIMERS,
     verify: options.verify,
   })
 

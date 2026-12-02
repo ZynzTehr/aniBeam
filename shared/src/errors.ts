@@ -43,6 +43,11 @@ export const ERROR_CODES = [
   'banned',
   // A message:report of the user's own message. A report is for someone else's.
   'cannot-report-own',
+  // A message sent or reported from a socket whose sign-in has ended: its token's exp, plus the
+  // 5 s allowed for clocks a little off, has passed. The server closes such a socket as its
+  // sign-in ends, and this is for an event that comes before it does. The client connects again
+  // with a new token. Nothing is saved.
+  'token-expired',
   // A failure of the server's own, such as the database being down, and not the request's.
   // REST answers it with 500, an ack says it for any event whose handling failed (a message that
   // failed to save among them), and a socket gets it as its connect error when its token
