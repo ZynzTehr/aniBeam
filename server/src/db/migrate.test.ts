@@ -82,3 +82,55 @@ test('a .sql file not named NNNN_words.sql stops the run, rather than never runn
   }
   assert.deepEqual(await tables(client), [])
 })
+
+/** How long a run may take to reach a lock before the test fails, in ms. */
+const WAIT = 2000
+
+/**
+ * The advisory lock the backend `pid` waits for, read from `watcher`'s connection, once it waits
+ * for one: its key, as pg_locks writes a lock taken with one bigint.
+ */
+async function awaitedLock(watcher: pg.ClientBase, pid: number) {
+  const deadline = performance.now() + WAIT
+  for (;;) {
+    const { rows } = await watcher.query<{ key: string }>(
+      `select ((classid::bigint << 32) | objid::bigint)::text as key from pg_locks
+       where pid = $1 and locktype = 'advisory' and not granted`,
+      [pid],
+    )
+    if (rows[0]) return Number(rows[0].key)
+    if (performance.now() > deadline) throw new Error(`backend ${pid} waits for no lock`)
+  }
+}
+
+test('two runs at once take turns: the second waits for the lock until the first has run its files', async (t) => {
+  const db = await testDatabase({ template: 'template0' })
+  const [first, second, watcher] = await Promise.all([1, 2, 3].map(() => db.pool.connect()))
+  // A file that waits for a lock the test holds, so that the first run stays inside it.
+  const dir = folder(t, {
+    '0001_a.sql': 'select pg_advisory_xact_lock(1); create table a (id int);',
+  })
+  await watcher.query('select pg_advisory_lock(1)')
+  const runs: Promise<string[]>[] = []
+  t.after(async () => {
+    await watcher.query('select pg_advisory_unlock_all()')
+    await Promise.allSettled(runs)
+    for (const client of [first, second, watcher]) client.release()
+    await db.close()
+  })
+  // Read first: a client runs its queries one at a time, so once a run waits, so would this.
+  const [firstPid, secondPid] = await Promise.all(
+    [first, second].map(
+      async (client) =>
+        (await client.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0].pid,
+    ),
+  )
+  runs.push(migrate(first, dir))
+  assert.equal(await awaitedLock(watcher, firstPid), 1)
+  // The first holds the migrations' lock while it runs 0001_a.sql, so the second waits for it,
+  // rather than reading that nothing has run and running the file again.
+  runs.push(migrate(second, dir))
+  assert.equal(await awaitedLock(watcher, secondPid), 7_204_401)
+  await watcher.query('select pg_advisory_unlock(1)')
+  assert.deepEqual(await Promise.all(runs), [['0001_a.sql'], []])
+})

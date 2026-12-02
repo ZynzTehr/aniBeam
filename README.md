@@ -22,17 +22,18 @@ The `.env.example` files list every variable with a comment explaining it. Real 
 
 ## Scripts (run from the repo root)
 
-| Command                | What it does                                                                                              |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- |
-| `npm run dev`          | Starts the web app at http://localhost:5173                                                               |
-| `npm run dev:server`   | Starts the chat server at http://localhost:3001 (`GET /health`)                                           |
-| `npm run demo:chat`    | Starts the chat server on http://127.0.0.1:3001 with a dev sign-in and its own Postgres                   |
-| `npm run build`        | Type-checks and builds every workspace                                                                    |
-| `npm run typecheck`    | Type-checks every workspace                                                                               |
-| `npm run lint`         | Lints the web app and the chat server with oxlint, which refuses `dangerouslySetInnerHTML` in the web app |
-| `npm test`             | Runs the unit tests with Node's built-in test runner, the chat server's against a throwaway Postgres      |
-| `npm run test:browser` | Runs the browser checks in `web/e2e` (see below)                                                          |
-| `npm run format`       | Formats the repo with Prettier                                                                            |
+| Command                              | What it does                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                        | Starts the web app at http://localhost:5173                                                               |
+| `npm run dev:server`                 | Starts the chat server at http://localhost:3001 (`GET /health`)                                           |
+| `npm run demo:chat`                  | Starts the chat server on http://127.0.0.1:3001 with a dev sign-in and its own Postgres                   |
+| `npm run migrate --workspace server` | Runs the chat server's migrations on the database in `server/.env.migrate` (see [History](#history))      |
+| `npm run build`                      | Type-checks and builds every workspace                                                                    |
+| `npm run typecheck`                  | Type-checks every workspace                                                                               |
+| `npm run lint`                       | Lints the web app and the chat server with oxlint, which refuses `dangerouslySetInnerHTML` in the web app |
+| `npm test`                           | Runs the unit tests with Node's built-in test runner, the chat server's against a throwaway Postgres      |
+| `npm run test:browser`               | Runs the browser checks in `web/e2e` (see below)                                                          |
+| `npm run format`                     | Formats the repo with Prettier                                                                            |
 
 `npm test` and `npm run test:browser` stop a test after its time limit, and end each test file's process the moment its last test ends, so that a test left waiting can't stall them. Each file's results reach the runner through a pipe, which macOS writes in the background, so a process ended that way could lose the last of them, and a run passed on fewer tests (270 of 303 once). So every test process writes its output at once (`web/scripts/blocking-test-output.ts`), and a reporter fails the run, naming the file, if any test a file queued never reported (`web/scripts/every-test-reported.ts`). A file queues every test as it loads only if it awaits nothing at its top level after its first test, and a test holds every test file to that: a test registered after such an await would never be queued, and could go missing unseen.
 
@@ -530,7 +531,9 @@ The chat server (`server/`) is Fastify with Postgres, Drizzle for typed queries,
 
 `GET /rooms/:roomKey/messages` answers a room's messages, 50 at a time, newest first, with hidden messages left out. Anyone can read it, signed in or not. A room key is `anime:<AniList id>:ep:<episode>` or `anime:<AniList id>:all`, such as `anime:154587:ep:5`, checked by `roomKeySchema` in `shared/src/room-key.ts`. The answer is `{ messages, nextBefore }`. Each message is `{ id, roomKey, handle, body, spoiler, createdAt }`: a handle, never a user id. `nextBefore` is the id to ask with for the next, older page (`?before=<id>`), or `null` on the last page. Pages go by id, not by time: Postgres keeps times to the microsecond and JavaScript to the millisecond, so a time would skip messages posted within one millisecond. A bad room key or `before` answers 400 with `{ "error": "invalid" }`, a code from the one list in `shared/src/errors.ts`. Request bodies are limited to 4 KB. One IP address may ask for history 300 times a minute, and past that gets 429 `rate-limited` (see [Limits](#limits-and-why-each-is-there)).
 
-`npm run dev:server` reads the database's address from `DATABASE_URL` in `server/.env`. There is no migrate command of its own yet: `npm run demo:chat` runs `migrate()` from `server/src/db/migrate.ts` on the database it uses, but nothing runs it on `npm run dev:server`'s, so history answers 500 there until the migrations have run on it.
+`npm run dev:server` reads the database's address from `DATABASE_URL` in `server/.env`, and never runs the migrations: history answers 500 there until they have run on it. `npm run demo:chat` runs them on the database it uses.
+
+To run them on a database of your own, such as the real one on Neon, put its address in `server/.env.migrate`, a file of its own (gitignored, as every `.env` file is), as one line, `MIGRATE_DATABASE_URL=<the address>`, and run `npm run migrate --workspace server` from the repo root (`server/src/db/migrate-command.ts`). It prints the database's name and host, never the password, then each file it ran, such as `Ran 0001_init.sql`, or `Migrations: none needed` when every file has run already. The address comes from that file alone: never from `server/.env`, which `npm run dev:server` reads, and never from a `DATABASE_URL` or `MIGRATE_DATABASE_URL` left in the terminal, so neither can send it to another database. It refuses an address whose host has `-pooler` in it, Neon's pooled address, naming the direct one's host instead: the migrations hold a lock from start to end, which needs one steady session, and a pooler shares sessions out. A missing file, a missing or bad address, or any failure stops it with exit code 1, saying why. Two runs at once take turns on that lock, so a file never runs twice.
 
 #### Sign-in and handles
 
