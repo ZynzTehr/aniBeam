@@ -385,6 +385,16 @@ test('the picker follows D8: General alone for a movie, a chip each up to 26 epi
     { buttons: ['General', 'Previous', 'Next'], episodes: 0, box: true },
     'D8 C: a number box with Previous and Next',
   )
+  // B and C change only how a series' episodes are picked: a movie has General alone under each.
+  for (const d8 of ['b', 'c']) {
+    await openCard(AKIRA, PHONE, `&d8=${d8}`)
+    await openChat()
+    assert.deepEqual(
+      { picker: await browser.evaluate(PICKER), list: await browser.evaluate(LIST_NAME) },
+      { picker: null, list: 'Messages in General' },
+      `D8 ${d8.toUpperCase()}: Akira, a movie, opens General, with no picker`,
+    )
+  }
 })
 
 test('a room’s messages are one Tab stop, and the arrow keys move inside them', async () => {

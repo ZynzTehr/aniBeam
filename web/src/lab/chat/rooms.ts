@@ -35,10 +35,12 @@ export type Picker = 'none' | 'chips' | 'long' | 'number'
 
 export function pickerOf(title: Title, d8: Options['d8']): Picker {
   const aired = airedOf(title)
-  if (aired === 0) return 'none'
+  // General only, whichever D8: nothing aired yet, a movie and the like, or one episode. D8's
+  // options differ only in how a series' episodes are picked.
+  if (aired === 0 || !title.format || !SERIES.includes(title.format) || title.episodes === 1)
+    return 'none'
   if (d8 === 'b') return 'chips'
   if (d8 === 'c') return 'number'
-  if (!title.format || !SERIES.includes(title.format) || title.episodes === 1) return 'none'
   return aired <= CHIPS_UP_TO ? 'chips' : 'long'
 }
 
