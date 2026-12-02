@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { lstatSync, readFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 // No secrets in the repo (fixed choice 35). The one secret is the database's address, which holds
-// its password, so no file git tracks may hold a database address with a password in it:
-// postgres:// or postgresql://, a user, a :, a password and an @. Two kinds are allowed, and only
-// these: a password that is a ${...} template, filled in as the code runs, as the tests' own
-// throwaway Postgres's (db/cluster.ts), and the word PASSWORD in a .env.example file, which stands
-// for the real one. An address with no password, as the tests' postgres://nobody@127.0.0.1:1/none,
-// holds nothing to hide. The real address lives in the host's secret settings and in your own
-// server/.env.migrate, which git ignores.
+// its password, so no file git tracks, or would add, may hold a database address with a password
+// in it: postgres:// or postgresql://, a user, a :, a password and an @. A file not added yet is
+// read too, so that it is checked before the commit that adds it, not after. Two kinds are
+// allowed, and only these: a password that is a ${...} template, filled in as the code runs, as
+// the tests' own throwaway Postgres's (db/cluster.ts), and the word PASSWORD in a .env.example
+// file, which stands for the real one. An address with no password, as the tests'
+// postgres://nobody@127.0.0.1:1/none, holds nothing to hide. The real address lives in the host's
+// secret settings and in your own server/.env.migrate, which git ignores.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -39,31 +41,40 @@ function leaks(file: string, text: string) {
   return found
 }
 
-/** Every file git tracks, by its path from the repo's root, with its text. */
-function tracked() {
-  const names = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
+/**
+ * Every file of the repo at `root` that git tracks, or would add: one not added yet that no
+ * .gitignore leaves out. Each by its path from the root, with its text. The files git ignores,
+ * such as server/.env and server/.env.migrate, are never read, nor .codex/, a local tool's folder
+ * that isn't the project's.
+ */
+function files(root: string) {
+  const names = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ':!.codex'],
+    { cwd: root, encoding: 'utf8' },
+  )
     .split('\0')
     .filter(Boolean)
   // A file deleted but not yet committed, or a link, has no text of its own to read.
   return names
-    .filter((name) => lstatSync(path.join(ROOT, name), { throwIfNoEntry: false })?.isFile())
-    .map((name) => ({ name, text: readFileSync(path.join(ROOT, name), 'utf8') }))
+    .filter((name) => lstatSync(path.join(root, name), { throwIfNoEntry: false })?.isFile())
+    .map((name) => ({ name, text: readFileSync(path.join(root, name), 'utf8') }))
 }
 
 // The test's own addresses are put together as it runs, so that this file holds none.
 const at = '@'
 
-test('no file git tracks holds a database address with a password, but the two allowed kinds', () => {
-  const files = tracked()
-  const names = files.map((file) => file.name)
+test('no file git tracks or would add holds a database address with a password, but the two allowed kinds', () => {
+  const found = files(ROOT)
+  const names = found.map((file) => file.name)
   for (const name of ['README.md', 'server/.env.example', 'server/src/db/cluster.ts'])
     assert.ok(names.includes(name), `${name} not read`)
   assert.deepEqual(
-    files.flatMap(({ name, text }) => leaks(name, text)),
+    found.flatMap(({ name, text }) => leaks(name, text)),
     [],
   )
   // Both kinds are there, so neither is allowed for nothing.
-  const allowed = files.flatMap(({ name, text }) =>
+  const allowed = found.flatMap(({ name, text }) =>
     [...text.matchAll(ADDRESS)].map(([, password]) => `${name}: ${password}`),
   )
   assert.ok(allowed.includes('server/src/db/cluster.ts: ${password}'), allowed.join('\n'))
@@ -99,4 +110,23 @@ test('a password is found in either scheme, in any file, and only the two kinds 
     ['README.md', 'postgres:// or postgresql://, a user, a :, a password and an @'],
   ])
     assert.deepEqual(caught(file, line), [], `${file}: ${line}`)
+})
+
+test('a file not added yet is read, and one git ignores, or under .codex/, is not', (t) => {
+  // A repository of the test's own, so that nothing is written into this one.
+  const root = mkdtempSync(path.join(tmpdir(), 'anibeam-secrets-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  execFileSync('git', ['init', '--quiet'], { cwd: root })
+  const leak = `postgres://anibeam:s3cret${at}ep-x.neon.tech/neondb`
+  writeFileSync(path.join(root, '.gitignore'), '.env\n')
+  writeFileSync(path.join(root, 'notes.md'), `first line\n${leak}\n`)
+  writeFileSync(path.join(root, '.env'), `DATABASE_URL=${leak}\n`)
+  mkdirSync(path.join(root, '.codex'))
+  writeFileSync(path.join(root, '.codex', 'notes.md'), `${leak}\n`)
+  const found = files(root)
+  assert.deepEqual(found.map((file) => file.name).sort(), ['.gitignore', 'notes.md'])
+  assert.deepEqual(
+    found.flatMap(({ name, text }) => leaks(name, text)),
+    [`notes.md:2: postgres://anibeam:s3cret${at}`],
+  )
 })
