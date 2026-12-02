@@ -8,6 +8,7 @@ import { clientIp, proxyTrust, type TrustProxy } from './client-ip.ts'
 import { cors } from './cors.ts'
 import { logFailure } from './failure.ts'
 import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connections.ts'
+import { REST_LIMITS, restLimits, type RestLimits } from './moderation/rest-limits.ts'
 import { historyRoutes } from './routes/history.ts'
 import { meRoutes } from './routes/me.ts'
 import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
@@ -43,7 +44,9 @@ declare module 'fastify' {
 // the most sockets' connections one IP address may have open at once, 10 unless a test sets it,
 // and `refusalGraceMs` how long one past it stays open for its refusal, 2 s unless a test sets it.
 // `timers` are the clock, in ms since 1970, and the timers that close a signed-in socket once its
-// token has ended (sockets/expiry.ts), the computer's unless a test sets them.
+// token has ended (sockets/expiry.ts), the computer's unless a test sets them. `restLimits` are
+// the REST routes' limits (moderation/rest-limits.ts), each D18's unless set, so that the dev
+// entry and the tests can loosen them.
 export function buildApp(
   options: {
     corsOrigins?: readonly string[]
@@ -52,6 +55,7 @@ export function buildApp(
     now?: () => number
     pool?: pg.Pool
     refusalGraceMs?: number
+    restLimits?: Partial<RestLimits>
     serveClient?: boolean
     timers?: Timers
     trustProxy?: TrustProxy
@@ -124,13 +128,14 @@ export function buildApp(
   })
 
   const db = options.pool && drizzle({ client: options.pool })
+  // A clock that never goes back, as the computer's can when it is set.
+  const now = options.now ?? (() => performance.now())
   // The sockets, on the server Fastify made, which listens when the app does.
   sockets(app, {
     allows,
     db,
     maxConnectionsPerIp: options.maxConnectionsPerIp ?? MAX_CONNECTIONS_PER_IP,
-    // A clock that never goes back, as the computer's can when it is set.
-    now: options.now ?? (() => performance.now()),
+    now,
     refusalGraceMs: options.refusalGraceMs ?? REFUSAL_GRACE_MS,
     serveClient: options.serveClient ?? false,
     timers: options.timers ?? REAL_TIMERS,
@@ -139,8 +144,9 @@ export function buildApp(
 
   app.get('/health', async () => ({ ok: true }))
   if (db) {
-    historyRoutes(app, db)
-    if (options.verify) meRoutes(app, db, options.verify)
+    const limits = restLimits(app, now, { ...REST_LIMITS, ...options.restLimits })
+    historyRoutes(app, db, limits)
+    if (options.verify) meRoutes(app, db, options.verify, limits)
   }
 
   return app

@@ -27,7 +27,9 @@ export const ERROR_CODES = [
   'not-joined',
   // A user sent more than 5 messages in 10 s, or more than 10 reports in a minute, from all
   // their sockets together. The ack comes with retryAfterMs, the ms until the oldest of them
-  // leaves the window and another may be sent.
+  // leaves the window and another may be sent. Over REST, a route asked more often than its
+  // limit allows, per user or per IP address (server/src/moderation/rest-limits.ts): 429, with
+  // retryAfterMs, and Retry-After in whole seconds.
   'rate-limited',
   // A socket from an IP address with 10 connections open already gets it as its connect error.
   // Each connection that closes frees its place.

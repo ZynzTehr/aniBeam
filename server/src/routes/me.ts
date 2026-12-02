@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify'
 import { signIn } from '../auth/sign-in.ts'
 import type { Verify } from '../auth/verify.ts'
 import { users } from '../db/schema.ts'
+import type { RestLimitHooks } from '../moderation/rest-limits.ts'
 import { hasBlockedWord } from '../moderation/word-filter.ts'
 
 /**
@@ -26,12 +27,21 @@ function handleIn(body: unknown) {
   return typeof handle === 'string' && HANDLE.test(handle) ? handle : undefined
 }
 
-export function meRoutes(app: FastifyInstance, db: NodePgDatabase, verify: Verify) {
+/**
+ * The routes, with `verify` checking each request's token, and `limits` keeping each route to its
+ * limit (moderation/rest-limits.ts), each after the sign-in and before the body is read.
+ */
+export function meRoutes(
+  app: FastifyInstance,
+  db: NodePgDatabase,
+  verify: Verify,
+  limits: Pick<RestLimitHooks, 'me' | 'handle'>,
+) {
   const signedIn = signIn(app, verify)
 
   // { handle, banned }: the handle is null until the user picks one, and a user with no row yet
   // isn't banned.
-  app.get('/me', { onRequest: signedIn }, async (request) => {
+  app.get('/me', { onRequest: [signedIn, ...limits.me] }, async (request) => {
     const [user] = await db
       .select({ handle: users.handle, bannedAt: users.bannedAt })
       .from(users)
@@ -42,7 +52,7 @@ export function meRoutes(app: FastifyInstance, db: NodePgDatabase, verify: Verif
   // { handle }: makes the user's row with it, which answers 201 and what GET /me would. A handle
   // is set once, and holds no word of the word filter's (handle-blocked). The row holds the uid
   // and the handle, never an email (spec section 5).
-  app.post('/me/handle', { onRequest: signedIn }, async (request, reply) => {
+  app.post('/me/handle', { onRequest: [signedIn, ...limits.handle] }, async (request, reply) => {
     const handle = handleIn(request.body)
     if (handle === undefined) return reply.code(400).send({ error: 'invalid' satisfies ErrorCode })
     // A handle shows on every message, so the word filter reads it as it reads one: its parts
