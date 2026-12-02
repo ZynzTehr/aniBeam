@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { titleOf } from '../../features/anime/format.ts'
+import { Bytes } from './Bytes.tsx'
 import { ChatCard } from './ChatCard.tsx'
 import css from './lab.css?inline'
 import { Panel } from './Panel.tsx'
@@ -410,6 +411,7 @@ export function Lab() {
             </li>
           ))}
         </ul>
+        <Bytes />
         <Words />
       </main>
       <Panel options={options} onChoose={choose} dialog={panel} />
