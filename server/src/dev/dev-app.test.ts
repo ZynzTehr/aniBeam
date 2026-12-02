@@ -89,7 +89,7 @@ test("another website's page can't call the routes under /demo/test/, and the we
   assert.deepEqual((await drop({})).json(), { dropped: 0 })
 })
 
-test("the real server's app has none of the routes under /demo/test/", async () => {
+test("the real server's app has none of the routes under /demo/test/, nor any under /demo", async () => {
   // buildApp, as src/index.ts calls it, with everything that turns routes on.
   const real = buildApp({ pool: db.pool, verify: devVerifier })
   for (const [method, url] of [
@@ -101,5 +101,8 @@ test("the real server's app has none of the routes under /demo/test/", async () 
     const response = await real.inject({ method, url })
     assert.deepEqual([response.statusCode, response.json()], [404, { error: 'not-found' }], url)
   }
+  // Nor a route of another name there.
+  await real.ready()
+  assert.doesNotMatch(real.printRoutes(), /demo/)
   await real.close()
 })

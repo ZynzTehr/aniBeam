@@ -75,6 +75,15 @@ test('src/index.ts, the production entry, never reaches src/dev/', () => {
   )
 })
 
+test('no file src/index.ts reaches names an address under /demo, so the real server has no route there', () => {
+  // A route can be added with no import of src/dev/, written into the entry or the app itself.
+  // No file the entry reaches has any business naming /demo, not even in a comment.
+  const named = reached('index.ts').filter((file) =>
+    readFileSync(path.join(SRC, file), 'utf8').includes('/demo'),
+  )
+  assert.deepEqual(named, [])
+})
+
 test("the walk refuses a module loaded by a name it can't read", () => {
   for (const text of [
     "const p = './dev/verify.ts'; await import(p)",
