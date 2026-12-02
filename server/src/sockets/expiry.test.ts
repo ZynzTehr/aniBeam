@@ -12,9 +12,16 @@ import type { ChatSocket } from './sockets.ts'
 
 const ROOM = 'anime:154587:ep:5'
 
-/** aki's token ends at 60 s, on the fake clock; rei's has no end, as the dev entry's has none. */
+/** A day, in ms. */
+const DAY = 24 * 3_600_000
+
+/**
+ * aki's token ends at 60 s, on the fake clock, and their long one in 30 days; rei's has no end,
+ * as the dev entry's has none.
+ */
 const verify: Verify = async (token) => {
   if (token === 'token-aki') return { uid: 'uid-aki', exp: 60 }
+  if (token === 'token-aki-month') return { uid: 'uid-aki', exp: (30 * DAY) / 1000 }
   if (token === 'token-rei') return { uid: 'uid-rei' }
   throw new BadToken('unknown test token')
 }
@@ -130,6 +137,21 @@ test('the sign-in holds at 65 s exactly, and has ended 1 ms later', async (t) =>
   assert.equal(await saved('a moment after'), 0)
 })
 
+test('a token that ends in 30 days, past the longest wait one timer takes, ends then and not before', async (t) => {
+  // A timer can't wait longer than 2^31-1 ms, about 24.8 days: Node's, and so the fake ones, fire
+  // a longer one at once. So the wait is cut into parts, each checking the clock again.
+  const timers = fakeTimers()
+  const { app, url } = await server(t, timers)
+  const aki = await member(t, app, url, 'token-aki-month')
+  timers.runTo(29 * DAY)
+  assert.equal(aki.server.connected, true)
+  timers.runTo(30 * DAY + 4_999)
+  assert.equal(aki.server.connected, true)
+  timers.runTo(30 * DAY + 5_000)
+  assert.equal(aki.server.connected, false)
+  assert.equal(timers.pending, 0)
+})
+
 test('a signed-out socket, and a sign-in with no end, are never closed', async (t) => {
   const timers = fakeTimers()
   const { app, url } = await server(t, timers)
@@ -137,7 +159,7 @@ test('a signed-out socket, and a sign-in with no end, are never closed', async (
   const rei = await member(t, app, url, 'token-rei')
   assert.equal(timers.pending, 0)
   // A year on.
-  timers.runTo(365 * 24 * 3_600_000)
+  timers.runTo(365 * DAY)
   assert.equal(reader.server.connected, true)
   assert.equal(rei.server.connected, true)
   assert.equal((await send(rei.socket, 'rei, a year on')).ok, true)

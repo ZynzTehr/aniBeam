@@ -1,6 +1,7 @@
 // A clock and timers for the app's `timers` option (sockets/expiry.ts) that move only when a test
 // moves them, so that a sign-in that ends a minute from now ends at once, at the moment the test
-// names, and a late timer can be played by moving the clock without running it.
+// names, and a late timer can be played by moving the clock without running it. As Node's do, they
+// fire a wait longer than 2^31-1 ms, about 24.8 days, after 1 ms.
 import type { Timers } from '../sockets/expiry.ts'
 
 export interface FakeTimers extends Timers {
@@ -12,6 +13,15 @@ export interface FakeTimers extends Timers {
   readonly pending: number
 }
 
+/** The longest wait a Node timer takes: a longer one fires after 1 ms. */
+const LONGEST_WAIT = 2 ** 31 - 1
+
+/**
+ * How many timers one runTo may run. A timer that sets another due at once, over and over, as one
+ * cut short by the longest wait can, would otherwise keep the test running for good.
+ */
+const MOST_RUN = 10_000
+
 /** Fake timers whose clock starts at `start` ms. */
 export function fakeTimers(start = 0): FakeTimers {
   let at = start
@@ -22,14 +32,15 @@ export function fakeTimers(start = 0): FakeTimers {
     now: () => at,
     setTimeout(callback, ms) {
       const id = ++made
-      timers.set(id, { due: at + Math.max(0, ms), callback })
+      timers.set(id, { due: at + (ms > LONGEST_WAIT ? 1 : Math.max(0, ms)), callback })
       return id
     },
     clearTimeout(timer) {
       timers.delete(timer as number)
     },
     runTo(ms) {
-      for (;;) {
+      for (let run = 0; ; run++) {
+        if (run === MOST_RUN) throw new Error(`more than ${MOST_RUN} timers ran before ${ms} ms`)
         // The earliest due by `ms`, the first set of those due at once, as Node runs them.
         let first: [number, { due: number; callback: () => void }] | undefined
         for (const entry of timers)
