@@ -11,6 +11,7 @@ import { BadToken, type Verify } from '../auth/verify.ts'
 import { connectionCap } from '../moderation/connections.ts'
 import { rateLimit } from '../moderation/rate-limit.ts'
 import { REPORT_LIMIT } from '../moderation/reports.ts'
+import { endAtExpiry, endOf, type Timers } from './expiry.ts'
 import { messageEvents, SEND_LIMIT } from './messages.ts'
 import { reportEvents } from './reports.ts'
 import { roomEvents } from './rooms.ts'
@@ -22,7 +23,15 @@ export interface SocketData {
    * rooms and read but not send or report.
    */
   uid?: string
+  /**
+   * When the sign-in ends, in ms on the clock of the app's timers: its token's end plus 5 s
+   * (expiry.ts). Undefined on a signed-out socket, and on one whose sign-in has no end.
+   */
+  endsAt?: number
 }
+
+/** A way a client may connect: polling (HTTP requests), or a WebSocket. */
+export type Transport = 'polling' | 'websocket'
 
 /** The chat server's Socket.IO server. Each payload is checked as it comes, so events are untyped. */
 export type ChatServer = Server<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, SocketData>
@@ -53,7 +62,10 @@ export const MAX_PACKET = 16 * 1024
  * serves Socket.IO's browser file at /socket.io/socket.io.min.js, for the dev entry's page.
  * `now` is the clock the limits read, in ms. `maxConnectionsPerIp` is the most connections one
  * IP address may have open at once, the address read by app.clientIp (client-ip.ts), and
- * `refusalGraceMs` how long one past it stays open for its refusal.
+ * `refusalGraceMs` how long one past it stays open for its refusal, and `refused`, if given,
+ * hears each connection refused past it. `timers` are the clock and timers that close a signed-in
+ * socket once its token has ended (expiry.ts). `transports` are the ways a client may connect,
+ * Socket.IO's two (polling, then an upgrade to WebSocket) unless set.
  */
 export function sockets(
   app: FastifyInstance,
@@ -63,7 +75,10 @@ export function sockets(
     maxConnectionsPerIp: number
     now: () => number
     refusalGraceMs: number
+    refused?: () => void
     serveClient: boolean
+    timers: Timers
+    transports?: readonly Transport[]
     verify: Verify | undefined
   },
 ) {
@@ -72,8 +87,11 @@ export function sockets(
     max: options.maxConnectionsPerIp,
     ipOf: (request) => app.clientIp(request),
     graceMs: options.refusalGraceMs,
+    refused: options.refused,
   })
   const io: ChatServer = new Server(app.server, {
+    // Socket.IO's default, both, unless set: an undefined here would replace it with none.
+    ...(options.transports && { transports: [...options.transports] }),
     serveClient: options.serveClient,
     maxHttpBufferSize: MAX_PACKET,
     // The request that opens a connection, over polling or as a WebSocket upgrade, is checked
@@ -111,15 +129,18 @@ export function sockets(
   // in the address or a header is never read, nor a uid anywhere. With no token, the socket opens
   // signed out, with no uid. A token that proves nothing, or isn't a string, refuses the socket
   // with the connect_error bad-token. The verifier failing itself, as when Google's keys don't
-  // load, is the server's trouble: logged, and refused with server-error.
-  const { verify } = options
+  // load, is the server's trouble: logged, and refused with server-error. The token's end, if it
+  // has one, is kept, so that the sign-in ends with it.
+  const { verify, timers } = options
   io.use(async (socket, next) => {
     const refuse = (code: ErrorCode) => next(new Error(code))
     const { token } = socket.handshake.auth as { token?: unknown }
     if (token === undefined) return next()
     if (typeof token !== 'string' || verify === undefined) return refuse('bad-token')
     try {
-      socket.data.uid = (await verify(token)).uid
+      const { uid, exp } = await verify(token)
+      socket.data.uid = uid
+      socket.data.endsAt = endOf(exp)
     } catch (err) {
       if (err instanceof BadToken) return refuse('bad-token')
       app.log.error(err)
@@ -134,11 +155,12 @@ export function sockets(
   const sends = rateLimit({ ...SEND_LIMIT, now: options.now })
   const reports = rateLimit({ ...REPORT_LIMIT, now: options.now })
   io.on('connection', (socket) => {
+    endAtExpiry(socket, timers)
     roomEvents(socket, app.log)
     if (db) {
-      messageEvents(socket, db, app.log, sends)
+      messageEvents(socket, db, app.log, sends, timers)
       // A report is a transaction, on a connection of the pool's own.
-      reportEvents(socket, io, db.$client, app.log, reports)
+      reportEvents(socket, io, db.$client, app.log, reports, timers)
     }
   })
   return io

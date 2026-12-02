@@ -9,6 +9,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import type { RateLimit } from '../moderation/rate-limit.ts'
 import { hasBlockedWord } from '../moderation/word-filter.ts'
 import { acked } from './acked.ts'
+import { ended, type Timers } from './expiry.ts'
 import type { ChatSocket } from './sockets.ts'
 
 /**
@@ -77,23 +78,26 @@ async function save(
 
 /**
  * Listens for message:send on `socket`, saving to `db`. `sends` is the app's limit of SEND_LIMIT,
- * one for all its sockets, so that a user's tabs share theirs.
+ * one for all its sockets, so that a user's tabs share theirs. `timers` has the clock the
+ * sign-in's end is read by (expiry.ts).
  */
 export function messageEvents(
   socket: ChatSocket,
   db: NodePgDatabase,
   log: FastifyBaseLogger,
   sends: RateLimit,
+  timers: Timers,
 ) {
   // { roomKey, body, spoiler }: {ok: true, message} once the message is saved. Each check comes
   // in this order, and the first that fails answers: the payload (invalid), the sign-in
-  // (sign-in-required), the room (not-joined), the user's sends in the last 10 s (rate-limited,
-  // with retryAfterMs, the ms until another may be sent), the body's words (message-blocked, by
-  // the word filter, moderation/word-filter.ts), then the insert itself, which takes a user who
-  // isn't banned (banned) and has a handle (handle-required). The ban is read from the user's
-  // row at each send, never kept on the socket. A send that gets as far as the limit counts
-  // toward it, even if a later check refuses it, so a blocked word can't be tried over and over.
-  // A failure to save answers server-error (acked.ts), and the room gets nothing.
+  // (sign-in-required, or token-expired once it has ended), the room (not-joined), the user's
+  // sends in the last 10 s (rate-limited, with retryAfterMs, the ms until another may be sent),
+  // the body's words (message-blocked, by the word filter, moderation/word-filter.ts), then the
+  // insert itself, which takes a user who isn't banned (banned) and has a handle
+  // (handle-required). The ban is read from the user's row at each send, never kept on the
+  // socket. A send that gets as far as the limit counts toward it, even if a later check refuses
+  // it, so a blocked word can't be tried over and over. A failure to save answers server-error
+  // (acked.ts), and the room gets nothing.
   socket.on(
     'message:send',
     acked(
@@ -103,6 +107,7 @@ export function messageEvents(
         if (!parsed.success) return { error: 'invalid' satisfies ErrorCode }
         const { uid } = socket.data
         if (uid === undefined) return { error: 'sign-in-required' satisfies ErrorCode }
+        if (ended(socket, timers)) return { error: 'token-expired' satisfies ErrorCode }
         if (!socket.rooms.has(parsed.data.roomKey))
           return { error: 'not-joined' satisfies ErrorCode }
         const retryAfterMs = sends.take(uid)

@@ -27,10 +27,13 @@ export const ERROR_CODES = [
   'not-joined',
   // A user sent more than 5 messages in 10 s, or more than 10 reports in a minute, from all
   // their sockets together. The ack comes with retryAfterMs, the ms until the oldest of them
-  // leaves the window and another may be sent.
+  // leaves the window and another may be sent. Over REST, a route asked more often than its
+  // limit allows, per user or per IP address (server/src/moderation/rest-limits.ts): 429, with
+  // retryAfterMs, and Retry-After in whole seconds.
   'rate-limited',
-  // A socket from an IP address with 10 connections open already gets it as its connect error.
-  // Each connection that closes frees its place.
+  // A socket from an IP address with 10 connections open already, or as many as the server's
+  // MAX_CONNECTIONS_PER_IP says, gets it as its connect error. Each connection that closes frees
+  // its place.
   'too-many-connections',
   // A message holding a word of the word filter's list, as a whole word, written plainly or
   // with the usual tricks (server/src/moderation/word-filter.ts). Nothing is posted.
@@ -43,6 +46,11 @@ export const ERROR_CODES = [
   'banned',
   // A message:report of the user's own message. A report is for someone else's.
   'cannot-report-own',
+  // A message sent or reported from a socket whose sign-in has ended: its token's exp, plus the
+  // 5 s allowed for clocks a little off, has passed. The server closes such a socket as its
+  // sign-in ends, and this is for an event that comes before it does. The client connects again
+  // with a new token. Nothing is saved.
+  'token-expired',
   // A failure of the server's own, such as the database being down, and not the request's.
   // REST answers it with 500, an ack says it for any event whose handling failed (a message that
   // failed to save among them), and a socket gets it as its connect error when its token

@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { after, before, test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { testDatabase, type TestDatabase } from './testing/database.ts'
+import { client, connected, ORIGIN, within } from './testing/sockets.ts'
 
 let db: TestDatabase
 before(async () => {
@@ -59,10 +60,8 @@ test("the server serves neither the dev entry's demo page nor Socket.IO's browse
   assert.doesNotMatch(file.headers.get('content-type') ?? '', /javascript/)
 })
 
-test('in production, the server refuses to start without its settings, and says why', async (t) => {
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', NODE_ENV: 'production' }
-  for (const name of ['CORS_ORIGIN', 'FIREBASE_PROJECT_ID', 'FIREBASE_AUTH_EMULATOR_HOST'])
-    delete env[name]
+/** Starts the server with `env` alone, and gives what it wrote once it exits, with exit code 1. */
+async function refusedStart(t: TestContext, env: NodeJS.ProcessEnv) {
   const server = spawn(process.execPath, [fileURLToPath(new URL('index.ts', import.meta.url))], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -73,9 +72,36 @@ test('in production, the server refuses to start without its settings, and says 
   server.stderr.setEncoding('utf8').on('data', (chunk: string) => (output += chunk))
   const [code] = await once(server, 'exit')
   assert.equal(code, 1, output)
-  assert.match(output, /CORS_ORIGIN is missing/)
-  assert.match(output, /FIREBASE_PROJECT_ID is missing/)
   assert.doesNotMatch(output, /Server listening/)
+  return output
+}
+
+test('in production, the server refuses to start without its settings, and says why', async (t) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', NODE_ENV: 'production' }
+  for (const name of [
+    'CORS_ORIGIN',
+    'DATABASE_URL',
+    'FIREBASE_PROJECT_ID',
+    'FIREBASE_AUTH_EMULATOR_HOST',
+  ])
+    delete env[name]
+  const output = await refusedStart(t, env)
+  assert.match(output, /CORS_ORIGIN is missing/)
+  assert.match(output, /DATABASE_URL is missing/)
+  assert.match(output, /FIREBASE_PROJECT_ID is missing/)
+})
+
+test('MAX_CONNECTIONS_PER_IP=3: the 4th connection from one address is refused too-many-connections', async (t) => {
+  const { address } = await start(t, { CORS_ORIGIN: ORIGIN, MAX_CONNECTIONS_PER_IP: '3' })
+  for (let i = 1; i <= 3; i++) await within(connected(client(t, address)), `connection ${i}`)
+  await assert.rejects(within(connected(client(t, address)), 'connect_error'), {
+    message: 'too-many-connections',
+  })
+})
+
+test('a MAX_CONNECTIONS_PER_IP that is not 1 to 1,000 stops the start, naming it', async (t) => {
+  const output = await refusedStart(t, { ...process.env, PORT: '0', MAX_CONNECTIONS_PER_IP: '0' })
+  assert.match(output, /MAX_CONNECTIONS_PER_IP has "0", which isn't a whole number from 1 to 1,000/)
 })
 
 test('when Postgres drops an idle connection, the server logs it and goes on answering', async (t) => {

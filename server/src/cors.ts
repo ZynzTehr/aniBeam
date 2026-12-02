@@ -13,6 +13,11 @@ const METHODS = 'GET, POST'
 const HEADERS = 'Authorization, Content-Type'
 /** How long a browser may keep a preflight's answer, in seconds. */
 const MAX_AGE = '600'
+/**
+ * The headers of an answer a page may read beyond the few it always may: a 429's Retry-After
+ * (moderation/rest-limits.ts), the wait in seconds, which the body has in ms as well.
+ */
+const EXPOSED = 'Retry-After'
 
 /**
  * The CORS headers for `origins`: `headers` sets them on any answer, and `hook`, an onRequest
@@ -31,7 +36,9 @@ export function cors(origins: readonly string[]) {
     reply.header('vary', 'Origin')
     const { origin } = request.headers
     if (origin === undefined || !allows(origin)) return false
-    reply.header('access-control-allow-origin', origin)
+    reply
+      .header('access-control-allow-origin', origin)
+      .header('access-control-expose-headers', EXPOSED)
     return true
   }
   const hook = async (request: FastifyRequest, reply: FastifyReply) => {

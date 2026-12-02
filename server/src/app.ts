@@ -8,9 +8,11 @@ import { clientIp, proxyTrust, type TrustProxy } from './client-ip.ts'
 import { cors } from './cors.ts'
 import { logFailure } from './failure.ts'
 import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connections.ts'
+import { REST_LIMITS, restLimits, type RestLimits } from './moderation/rest-limits.ts'
 import { historyRoutes } from './routes/history.ts'
 import { meRoutes } from './routes/me.ts'
-import { sockets } from './sockets/sockets.ts'
+import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
+import { sockets, type Transport } from './sockets/sockets.ts'
 
 /**
  * What the log writes as [Redacted]: the Authorization header, which holds a sign-in token, in
@@ -39,22 +41,34 @@ declare module 'fastify' {
 // entry's page loads. `logger` is true to log to stdout, or a stream for a test to read.
 // `trustProxy` is the proxies trusted to say each client's IP (TRUST_PROXY), none if unset.
 // `now` is the clock the limits read, in ms, for tests to set by hand. `maxConnectionsPerIp` is
-// the most sockets' connections one IP address may have open at once, 10 unless a test sets it,
-// and `refusalGraceMs` how long one past it stays open for its refusal, 2 s unless a test sets it.
+// the most sockets' connections one IP address may have open at once, 10 unless the entry (from
+// MAX_CONNECTIONS_PER_IP, config.ts) or a test sets it, and `refusalGraceMs` how long one past it
+// stays open for its refusal, 2 s unless a test sets it.
+// `timers` are the clock, in ms since 1970, and the timers that close a signed-in socket once its
+// token has ended (sockets/expiry.ts), the computer's unless a test sets them. `restLimits` are
+// the REST routes' limits (moderation/rest-limits.ts), each D18's unless set, so that the dev
+// entry and the tests can loosen them. `onRefused` hears the code of each connection refused past
+// its address's max and each request refused past a REST limit, for the dev entry's counts of
+// them; the production entry passes none. `transports` are the ways a socket may connect, both
+// of Socket.IO's unless the dev entry keeps to polling.
 export function buildApp(
   options: {
     corsOrigins?: readonly string[]
     logger?: boolean | { stream: { write(line: string): void } }
     maxConnectionsPerIp?: number
     now?: () => number
+    onRefused?: (code: Extract<ErrorCode, 'too-many-connections' | 'rate-limited'>) => void
     pool?: pg.Pool
     refusalGraceMs?: number
+    restLimits?: Partial<RestLimits>
     serveClient?: boolean
+    timers?: Timers
+    transports?: readonly Transport[]
     trustProxy?: TrustProxy
     verify?: Verify
   } = {},
 ) {
-  const { logger = false } = options
+  const { logger = false, onRefused } = options
   const trusts = proxyTrust(options.trustProxy)
   const { allows, headers, hook } = cors(options.corsOrigins ?? [])
   // 4 KB holds any request the chat makes (a message is at most 500 code points), and a body
@@ -120,22 +134,32 @@ export function buildApp(
   })
 
   const db = options.pool && drizzle({ client: options.pool })
+  // A clock that never goes back, as the computer's can when it is set.
+  const now = options.now ?? (() => performance.now())
   // The sockets, on the server Fastify made, which listens when the app does.
   sockets(app, {
     allows,
     db,
     maxConnectionsPerIp: options.maxConnectionsPerIp ?? MAX_CONNECTIONS_PER_IP,
-    // A clock that never goes back, as the computer's can when it is set.
-    now: options.now ?? (() => performance.now()),
+    now,
     refusalGraceMs: options.refusalGraceMs ?? REFUSAL_GRACE_MS,
+    refused: onRefused && (() => onRefused('too-many-connections')),
     serveClient: options.serveClient ?? false,
+    timers: options.timers ?? REAL_TIMERS,
+    transports: options.transports,
     verify: options.verify,
   })
 
   app.get('/health', async () => ({ ok: true }))
   if (db) {
-    historyRoutes(app, db)
-    if (options.verify) meRoutes(app, db, options.verify)
+    const limits = restLimits(
+      app,
+      now,
+      { ...REST_LIMITS, ...options.restLimits },
+      onRefused && (() => onRefused('rate-limited')),
+    )
+    historyRoutes(app, db, limits)
+    if (options.verify) meRoutes(app, db, options.verify, limits)
   }
 
   return app

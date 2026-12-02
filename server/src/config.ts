@@ -4,15 +4,26 @@
 // it, or take sign-ins it has no project to check against.
 import { isIP } from 'node:net'
 import type { TrustProxy } from './client-ip.ts'
+import { MAX_CONNECTIONS_PER_IP } from './moderation/connections.ts'
 
 /** The web dev server's origin, which an unset CORS_ORIGIN means outside production. */
 export const DEV_ORIGIN = 'http://localhost:5173'
 
+/** The most MAX_CONNECTIONS_PER_IP may be: a whole school's worth on one address, not more. */
+export const MOST_CONNECTIONS_PER_IP = 1000
+
 export interface Config {
   /** The web app's origins, allowed to call the server from a browser (CORS_ORIGIN). */
   corsOrigins: string[]
+  /** The Postgres database's address (DATABASE_URL), if one is set. */
+  databaseUrl: string | undefined
   /** The Firebase project whose sign-ins the server takes (FIREBASE_PROJECT_ID), if one is set. */
   firebaseProjectId: string | undefined
+  /**
+   * The most sockets' connections one IP address may have open at once (MAX_CONNECTIONS_PER_IP,
+   * moderation/connections.ts).
+   */
+  maxConnectionsPerIp: number
   /** The proxies trusted to say each client's IP address (TRUST_PROXY, client-ip.ts). */
   trustProxy: TrustProxy
 }
@@ -82,9 +93,30 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       )
   }
 
+  // The pool connects only at its first query, so without this a server with no database would
+  // start, and answer /health as if all were well, and a host's health check would pass. Outside
+  // production it may be unset: the dev entry makes a database of its own.
+  const databaseUrl = env.DATABASE_URL?.trim() || undefined
+  if (!databaseUrl && production)
+    problems.push(
+      "DATABASE_URL is missing: set it to the Postgres database's address, on Neon the direct one, whose host has no -pooler.",
+    )
+
+  // 10 unless set, and set to 40 on the host, so that a class of 30 on one Wi-Fi fits and one
+  // script still can't hold hundreds (D18). A whole number from 1 to 1,000, in production or not:
+  // 0 would refuse everyone, and anything else is a mistake.
+  const max = env.MAX_CONNECTIONS_PER_IP?.trim()
+  let maxConnectionsPerIp = MAX_CONNECTIONS_PER_IP
+  if (max && /^\d+$/.test(max) && Number(max) >= 1 && Number(max) <= MOST_CONNECTIONS_PER_IP)
+    maxConnectionsPerIp = Number(max)
+  else if (max)
+    problems.push(
+      `MAX_CONNECTIONS_PER_IP has ${JSON.stringify(max)}, which isn't a whole number from 1 to 1,000: set it to the most connections one IP address may have open at once, such as 40 for a class on one Wi-Fi, or leave it unset for ${MAX_CONNECTIONS_PER_IP}.`,
+    )
+
   if (problems.length > 0)
     throw new Error(`The chat server can't start:\n${problems.map((p) => `- ${p}`).join('\n')}`)
-  return { corsOrigins, firebaseProjectId, trustProxy }
+  return { corsOrigins, databaseUrl, firebaseProjectId, maxConnectionsPerIp, trustProxy }
 }
 
 /** This computer's host names, as URL writes them. */
