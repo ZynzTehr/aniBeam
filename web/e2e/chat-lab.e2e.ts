@@ -730,6 +730,40 @@ test('the corner readout is no live region, so its changes are never read out', 
   )
 })
 
+test('with the keyboard up, the handle picker keeps to the screen it leaves: its field, hint and Save', async () => {
+  await openCard(BEBOP, PHONE, '&ep=5&state=handle')
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-lab-signin[open] #ab-lab-handle')`))
+  await browser.evaluate(STAND_IN)
+  // Tapping the field brings up the keyboard: 508px left, from 24px down.
+  await browser.evaluate(
+    `document.activeElement?.blur(); document.querySelector('#ab-lab-handle').focus(); true`,
+  )
+  const PARTS = `(() => {
+    const inView = (part) => { const box = part.getBoundingClientRect(); return box.top >= 24 - 0.5 && box.bottom <= 24 + 508 + 0.5 }
+    const sheet = document.querySelector('.ab-lab-signin[open]')
+    const save = [...sheet.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Save handle')
+    return { sheet: inView(sheet), field: inView(sheet.querySelector('#ab-lab-handle')), hint: inView(sheet.querySelector('#ab-lab-handle-hint')), save: inView(save) }
+  })()`
+  const all = { sheet: true, field: true, hint: true, save: true }
+  assert.ok(
+    await browser.waitFor(
+      `JSON.stringify(${PARTS}) === ${JSON.stringify(JSON.stringify(all))}`,
+      5_000,
+    ),
+    `the sheet, its field, its hint and Save are in the 508px the keyboard leaves, not ${JSON.stringify(await browser.evaluate(PARTS))}`,
+  )
+  // The keyboard goes as the field loses focus: the sheet is back at the screen's foot.
+  await browser.evaluate(
+    `document.querySelector('.ab-lab-signin[open] h3').setAttribute('tabindex', '-1'); document.querySelector('.ab-lab-signin[open] h3').focus(); true`,
+  )
+  assert.ok(
+    await browser.waitFor(
+      `(() => { const sheet = document.querySelector('.ab-lab-signin[open]'); return !sheet.style.top && !sheet.style.bottom && Math.round(innerHeight - sheet.getBoundingClientRect().bottom) === 8 })()`,
+    ),
+    'with the field left, the sheet is at the screen’s foot again',
+  )
+})
+
 test('on its side, an iPhone’s sensor housing covers nothing of the card: sheet, close and corner', async (t) => {
   // An iPhone in landscape: 47px of safe area at each side (the housing is on one; the page is
   // padded alike on both), and 21px at the foot.

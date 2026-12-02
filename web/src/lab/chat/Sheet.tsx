@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { followKeyboardAtFoot } from './fit.ts'
 import { loadSignIn, type Settings } from './popup.ts'
 import { requestsSoFar, useRequests } from './sandbox.ts'
 import type { Options } from './switches.ts'
@@ -66,6 +67,16 @@ export function Sheet({
     return () => sheet.removeAttribute('open')
   }, [])
   const [step, setStep] = useState(first)
+  // On an iPhone, the keyboard comes up over the sheet's foot as the handle field takes focus: the
+  // sheet keeps to the part of the screen it leaves, Save and the hint with it.
+  useEffect(() => {
+    const sheet = dialog.current
+    if (!sheet || step !== 'handle') return
+    return followKeyboardAtFoot(
+      sheet,
+      (target) => target instanceof HTMLElement && target.id === 'ab-lab-handle',
+    )
+  }, [step])
   const [handle, setHandle] = useState(typed)
   const [problem, setProblem] = useState(() => (typed ? handleProblem(typed) : null))
   const field = useRef<HTMLInputElement>(null)
