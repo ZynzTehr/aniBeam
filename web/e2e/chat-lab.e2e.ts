@@ -730,6 +730,56 @@ test('the corner readout is no live region, so its changes are never read out', 
   )
 })
 
+test('the sign-in sheet hands focus back: to “Sign in to post” as it closes, to the line saying who once saved', async () => {
+  const SIGN_IN = `[...document.querySelectorAll('dialog.ab-card .ab-lab-scene button')].find((button) => button.textContent.trim() === 'Sign in to post')`
+  const SHEET = `document.querySelector('.ab-lab-signin[open]')`
+  const pressIn = (name: string) =>
+    browser.evaluate(
+      `[...${SHEET}.querySelectorAll('button')].find((button) => button.textContent.trim() === ${JSON.stringify(name)}).focus(); true`,
+    )
+  await openCard(BEBOP, PHONE, '&ep=5&state=signed-out')
+  // Closed by Esc, then by Cancel (fixed choice 39): the card stays, focus on the button.
+  for (const how of ['Esc', 'Cancel']) {
+    await browser.evaluate(`${SIGN_IN}.focus(); true`)
+    await browser.press('Enter')
+    assert.ok(await browser.waitFor(SHEET), `${how}: the sheet opened`)
+    if (how === 'Cancel') await pressIn('Cancel')
+    await browser.press(how === 'Esc' ? 'Escape' : 'Enter')
+    assert.ok(await browser.waitFor(`!${SHEET}`), `${how}: the sheet closed`)
+    // Its close event comes a moment after it shuts, and focus with it.
+    await browser.waitFor(`${FOCUSED} === 'Sign in to post'`)
+    assert.deepEqual(
+      {
+        card: await browser.evaluate(`Boolean(${CARD})`),
+        focused: await browser.evaluate(FOCUSED),
+      },
+      { card: true, focused: 'Sign in to post' },
+      `${how} closes the sheet, not the card, and puts focus back on “Sign in to post”`,
+    )
+  }
+  // On to the handle and saved: focus on the line that says who is posting, never the text box.
+  await browser.evaluate(`${SIGN_IN}.focus(); true`)
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(SHEET))
+  await pressIn('Continue with Google')
+  await browser.press('Enter')
+  // The handle step takes focus on its heading, then the field is tapped.
+  assert.ok(await browser.waitFor(`document.activeElement?.id === 'ab-lab-signin-title'`))
+  await browser.evaluate(`document.querySelector('#ab-lab-handle').focus(); true`)
+  await browser.send('Input.insertText', { text: 'new_fan_1' })
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`!${SHEET}`), 'Save closed the sheet')
+  assert.ok(
+    await browser.waitFor(`document.activeElement?.id === 'ab-lab-who'`),
+    `Save puts focus on the line saying who, not ${await browser.evaluate(FOCUSED)}`,
+  )
+  assert.equal(
+    await browser.evaluate(`document.activeElement.textContent`),
+    'Signed in as new_fan_1',
+    'and it says the handle saved',
+  )
+})
+
 test('with the keyboard up, the handle picker keeps to the screen it leaves: its field, hint and Save', async () => {
   await openCard(BEBOP, PHONE, '&ep=5&state=handle')
   assert.ok(await browser.waitFor(`document.querySelector('.ab-lab-signin[open] #ab-lab-handle')`))
