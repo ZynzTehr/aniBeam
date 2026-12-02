@@ -631,6 +631,70 @@ test('with the keyboard up, the card fits the visual viewport: composer, picker 
   )
 })
 
+// Every target in the scene and the sign-in sheet that is under 44px either way (DESIGN.md's least
+// on a phone). A message's Report is 24px to see, so it counts by where a tap lands: 21px above
+// and below its middle must still reach it. Only Reports of messages well inside the list are
+// tried that way, as the list clips the rest, and none under the open sign-in sheet.
+const SMALL = `(() => {
+  const list = document.querySelector('dialog.ab-card .ab-lab-list')?.getBoundingClientRect()
+  const inside = (box) => list && box.top >= list.top + 12 && box.bottom <= list.bottom - 12
+  return [...document.querySelectorAll('dialog.ab-card .ab-lab-scene :is(button, select, input, textarea), .ab-lab-signin[open] :is(button, input)')]
+    .filter((target) => target.getBoundingClientRect().width > 0)
+    .flatMap((target) => {
+      const box = target.getBoundingClientRect()
+      let height = box.height
+      if (target.matches('.ab-lab-msg-head .ab-lab-msg-report')) {
+        if (!inside(target.closest('li').getBoundingClientRect()) || document.querySelector('.ab-lab-signin[open]')) return []
+        const x = box.left + box.width / 2, y = box.top + box.height / 2
+        if ([y - 21, y + 21].every((at) => target.contains(document.elementFromPoint(x, at)))) height = 44
+      }
+      return box.width < 44 || height < 44 ? [target.textContent.trim() + ' ' + Math.round(box.width) + 'x' + Math.round(height)] : []
+    })
+    .filter((target, i, all) => all.indexOf(target) === i)
+})()`
+
+test('on a phone, every target in the scene and the sheet is 44px to tap, with the keyboard up too', async () => {
+  for (const [id, query] of [
+    [BEBOP, '&ep=5'],
+    [BEBOP, '&ep=5&state=report'],
+    [BEBOP, '&ep=5&state=spoiler'],
+    [BEBOP, '&ep=5&state=spoiler&d11cover=bar'],
+    [BEBOP, '&ep=5&state=waking'],
+    [BEBOP, '&ep=5&state=offline'],
+    [BEBOP, '&ep=5&state=room-200'],
+    [BEBOP, '&ep=5&state=sheet'],
+    [BEBOP, '&ep=5&state=handle'],
+    [FRIEREN, '&ep=28'],
+    [ONE_PIECE, '&ep=5&d8=c'],
+  ] as const) {
+    await openCard(id, PHONE, query)
+    assert.ok(await browser.waitFor(SCENE), `title ${id}${query}: the scene shows`)
+    await browser.animationsDone()
+    assert.deepEqual(await browser.evaluate(SMALL), [], `title ${id}${query}: targets under 44px`)
+  }
+  // With the keyboard up, where the scene tightens: the chips and the long-series picker too.
+  for (const [id, ep] of [
+    [BEBOP, 5],
+    [FRIEREN, 28],
+  ] as const) {
+    await openCard(id, PHONE, `&ep=${ep}`)
+    assert.ok(await browser.waitFor(`document.querySelector('#ab-lab-say')`))
+    await browser.evaluate(STAND_IN)
+    await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
+    assert.ok(
+      await browser.waitFor(
+        `Math.round(document.querySelector('dialog.ab-card').getBoundingClientRect().height) === 508`,
+        5_000,
+      ),
+    )
+    assert.deepEqual(
+      await browser.evaluate(SMALL),
+      [],
+      `title ${id}, keyboard up: targets under 44px`,
+    )
+  }
+})
+
 test('Android’s keyboard fit (D11) is set only while chat shows, or always, or never', async () => {
   const WIDGET = `/interactive-widget=resizes-content/.test(document.querySelector('meta[name="viewport"]').content)`
   for (const [d11widget, page, chat, details] of [

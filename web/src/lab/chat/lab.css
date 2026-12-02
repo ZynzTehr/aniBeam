@@ -297,10 +297,11 @@
   outline-offset: 2px;
 }
 
-/* The picker's buttons, the chips among them, and Details. */
+/* The picker's buttons, the chips among them, and Details: 44px tall, the least a target may be
+   on a phone (DESIGN.md), with the keyboard up too. */
 .ab-lab-chip {
   display: inline-flex;
-  min-height: 40px;
+  min-height: 44px;
   flex: none;
   align-items: center;
   padding: 0 12px;
@@ -359,7 +360,7 @@
 
 .ab-lab-episode select,
 .ab-lab-episode input {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 8px;
   border: 3px solid var(--ink);
   border-radius: 10px;
@@ -513,10 +514,19 @@
   display: none;
 }
 
-.ab-card[data-ab-lab-keyboard] .ab-lab-chip,
-.ab-card[data-ab-lab-keyboard] .ab-lab-episode select,
-.ab-card[data-ab-lab-keyboard] .ab-lab-episode input {
-  min-height: 36px;
+/* The long-series picker keeps to one row, as the chips do, scrolling sideways: its targets stay
+   44px, and the row it saves goes to the messages. */
+.ab-card[data-ab-lab-keyboard] .ab-lab-picker {
+  flex-wrap: nowrap;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-picker > * {
+  flex: none;
 }
 
 .ab-card[data-ab-lab-keyboard] .ab-lab-composer {
@@ -732,8 +742,11 @@
   gap: 6px;
 }
 
-/* Report keeps the head one line tall: 24px, the least a target may be, reaching past the line. */
+/* Report keeps the head one line tall: 24px to see, and 44px to tap (DESIGN.md's least on a
+   phone), its target reaching 10px past it above and below (12px past its padding box, inside
+   its border), into the messages' padding and a little of their neighbours'. */
 .ab-lab-msg-report {
+  position: relative;
   min-height: 24px;
   margin: -4px 0 -4px auto;
   padding: 0 9px;
@@ -745,10 +758,22 @@
   cursor: pointer;
 }
 
+.ab-lab-msg-report::after {
+  position: absolute;
+  inset: -12px 0;
+  content: '';
+}
+
+/* In a row of their own, the reasons and the bar's Show are 44px to see as well. */
 .ab-lab-reasons .ab-lab-msg-report,
 .ab-lab-spoiler-bar .ab-lab-msg-report {
-  min-height: 32px;
+  min-height: 44px;
   margin: 0;
+}
+
+.ab-lab-reasons .ab-lab-msg-report::after,
+.ab-lab-spoiler-bar .ab-lab-msg-report::after {
+  content: none;
 }
 
 .ab-lab-msg-report:focus-visible,
@@ -761,7 +786,7 @@
 .ab-lab-cover {
   display: block;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   margin-top: 4px;
   border: 2px solid var(--ink);
   background-color: #fff;
