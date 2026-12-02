@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { TitleCard } from '../../components/TitleCard.tsx'
+import { followKeyboard } from './fit.ts'
 import type { LabTitle } from './titles.ts'
 
 /** Where the lab draws into the real card: beside its Soon button, in its sheet, and over it. */
@@ -26,6 +27,7 @@ export function ChatCard({
   title,
   from,
   chatting,
+  fit,
   scene,
   corner,
   onChat,
@@ -34,6 +36,8 @@ export function ChatCard({
   title: LabTitle
   from: DOMRect
   chatting: boolean
+  /** Whether the card follows the iPhone's keyboard while the composer has focus (see fit.ts). */
+  fit: boolean
   scene: ReactNode
   corner: ReactNode
   onChat: () => void
@@ -85,6 +89,16 @@ export function ChatCard({
     }
     wasChatting.current = chatting
   }, [chatting])
+
+  // The iPhone fit, while the scene shows: its composer is the text box, #ab-lab-say.
+  useEffect(() => {
+    const dialog = card.current
+    if (!dialog || !chatting || !fit) return
+    return followKeyboard(
+      dialog,
+      (target) => target instanceof HTMLElement && target.id === 'ab-lab-say',
+    )
+  }, [chatting, fit])
 
   return (
     <>

@@ -483,12 +483,44 @@
   }
 }
 
-/* The composer at the foot. */
+/* The composer at the foot, clear of an iPhone's home bar (the lab's viewport reaches under it,
+   see Lab), except while the keyboard is up and covers that edge (see fit.ts). */
 .ab-lab-composer {
+  --ab-lab-safe: env(safe-area-inset-bottom, 0px);
+
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 10px 0 12px;
+  padding: 10px 0 calc(12px + var(--ab-lab-safe));
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-composer {
+  --ab-lab-safe: 0px;
+}
+
+/* With the keyboard up, the scene tightens, so a phone keeps the picker, the composer and at
+   least four messages in the room the keyboard leaves (508px on an iPhone, the probe measured). */
+.ab-card[data-ab-lab-keyboard] .ab-lab-scene {
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-scene-bar {
+  min-height: 44px;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-scene-title small {
+  display: none;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-chip,
+.ab-card[data-ab-lab-keyboard] .ab-lab-episode select,
+.ab-card[data-ab-lab-keyboard] .ab-lab-episode input {
+  min-height: 36px;
+}
+
+.ab-card[data-ab-lab-keyboard] .ab-lab-composer {
+  padding-top: 6px;
 }
 
 .ab-lab-composer textarea {
@@ -516,7 +548,7 @@
   outline-offset: 2px;
 }
 
-/* Over the card, at its top left: the switches (and the readout, see Fit). */
+/* Over the card, at its top left: the switches, and the readout. */
 .ab-lab-corner {
   position: absolute;
   z-index: 3;
@@ -531,6 +563,12 @@
   background: #fff;
   font-size: 12px;
   font-weight: 800;
+}
+
+/* The readout, for the iPhone check (see Readout). */
+.ab-lab-readout {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ab-lab-corner-button {

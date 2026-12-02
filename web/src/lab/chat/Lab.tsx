@@ -3,6 +3,7 @@ import { titleOf } from '../../features/anime/format.ts'
 import { ChatCard } from './ChatCard.tsx'
 import css from './lab.css?inline'
 import { Panel } from './Panel.tsx'
+import { Readout } from './Readout.tsx'
 import { airedOf, messagesIn, pickerOf, replyTo, type Message, type Room } from './rooms.ts'
 import { useRequests } from './sandbox.ts'
 import { Scene, type Turn } from './Scene.tsx'
@@ -238,6 +239,21 @@ export function Lab() {
     else delete root.dataset.motion
   }, [options.motion])
 
+  // The page's viewport setting: the card reaches under an iPhone's home bar (viewport-fit), so the
+  // composer's safe-area padding has something to drop; and Android's keyboard fit, by D11.
+  const chatting = view.chatting
+  useLayoutEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+    if (!meta) return
+    const resizes = options.d11widget === 'always' || (options.d11widget === 'chat' && chatting)
+    meta.content = [
+      'width=device-width, initial-scale=1.0, viewport-fit=cover',
+      resizes && 'interactive-widget=resizes-content',
+    ]
+      .filter(Boolean)
+      .join(', ')
+  }, [options.d11widget, chatting])
+
   const panel = useRef<HTMLDialogElement>(null)
   const showSwitches = () => panel.current?.showModal()
   const choose = (key: keyof Options, value: string) =>
@@ -287,6 +303,7 @@ export function Lab() {
           title={view.card.title}
           from={view.card.from}
           chatting={view.chatting}
+          fit={options.fit === 'on'}
           onChat={openChat}
           onClose={closed}
           scene={
@@ -302,13 +319,16 @@ export function Lab() {
             />
           }
           corner={
-            <button
-              type="button"
-              className="ab-lab-button ab-lab-corner-button"
-              onClick={showSwitches}
-            >
-              Switches
-            </button>
+            <>
+              <button
+                type="button"
+                className="ab-lab-button ab-lab-corner-button"
+                onClick={showSwitches}
+              >
+                Switches
+              </button>
+              {options.readout === 'on' && <Readout />}
+            </>
           }
         />
       )}

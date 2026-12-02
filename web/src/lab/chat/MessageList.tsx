@@ -25,6 +25,17 @@ export function MessageList({ messages, label }: { messages: Message[]; label: s
     if (scroller && atFoot.current) scroller.scrollTop = scroller.scrollHeight
   }, [messages.length])
 
+  // And at the foot as the list grows shorter, as when an iPhone's keyboard comes up.
+  useLayoutEffect(() => {
+    const scroller = list.current
+    if (!scroller) return
+    const resized = new ResizeObserver(() => {
+      if (atFoot.current) scroller.scrollTop = scroller.scrollHeight
+    })
+    resized.observe(scroller)
+    return () => resized.disconnect()
+  }, [])
+
   const move = (event: KeyboardEvent<HTMLOListElement>) => {
     const scroller = list.current
     if (!scroller || !KEYS.includes(event.key)) return

@@ -490,3 +490,140 @@ test('Back from a room closes the card (D10 A), or goes to the details with D10 
     )
   }
 })
+
+// ---------- The iPhone fit (PR 0 item 3) ----------
+
+// A stand-in for the visual viewport an iPhone's keyboard leaves (Chromium can show no iPhone
+// keyboard): 508px tall, 24px down the page, as the probe measured. `resize` moves it, as the
+// keyboard does.
+const STAND_IN = `(() => {
+  const viewport = Object.assign(new EventTarget(), { width: innerWidth, height: 508, offsetTop: 24, offsetLeft: 0, pageTop: 24, pageLeft: 0, scale: 1 })
+  window.__standIn = viewport
+  window.__move = (height, offsetTop) => { Object.assign(viewport, { height, offsetTop, pageTop: offsetTop }); viewport.dispatchEvent(new Event('resize')) }
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport })
+  return true
+})()`
+
+// What the fit shows: the card's box, and, inside the stand-in's 508px from 24px down, the
+// composer, the picker and how many messages show whole.
+const FIT = `(() => {
+  const card = document.querySelector('dialog.ab-card')
+  const { top, height } = card.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const from = viewport.offsetTop, to = viewport.offsetTop + viewport.height
+  const inside = (box, within = { top: from, bottom: to }) => box.top >= Math.max(from, within.top) - 0.5 && box.bottom <= Math.min(to, within.bottom) + 0.5
+  const list = card.querySelector('.ab-lab-list').getBoundingClientRect()
+  const composer = card.querySelector('.ab-lab-composer')
+  return {
+    top: Math.round(top),
+    height: Math.round(height),
+    composer: inside(composer.getBoundingClientRect()),
+    picker: inside(card.querySelector('.ab-lab-picker').getBoundingClientRect()),
+    messages: [...card.querySelectorAll('.ab-lab-list > li')].filter((item) => inside(item.getBoundingClientRect(), list)).length >= 4,
+    locked: getComputedStyle(document.body).overflow === 'hidden' && scrollY === 0,
+    padding: getComputedStyle(composer).paddingBottom,
+  }
+})()`
+
+test('with the keyboard up, the card fits the visual viewport: composer, picker and 4 messages in view', async (t) => {
+  // An iPhone's home bar, 34px of safe area at the screen's foot, which the composer's padding
+  // keeps clear of: 12px and that, so 46px, until the keyboard covers that edge.
+  await browser.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { bottom: 34, bottomMax: 34 },
+  })
+  t.after(() => browser.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }))
+  for (const [id, room] of [
+    [BEBOP, 'Ep 5'],
+    [FRIEREN, 'Latest (Ep 28)'],
+  ] as const) {
+    await openCard(id)
+    await openChat()
+    await browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-chip')].find((chip) => chip.textContent === ${JSON.stringify(room)}).click(); true`,
+    )
+    assert.ok(await browser.waitFor(`document.querySelector('#ab-lab-say')`), `${room} opened`)
+    await browser.evaluate(STAND_IN)
+    await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
+    assert.ok(
+      await browser.waitFor(
+        `(({ top, height }) => Math.round(top) === 24 && Math.round(height) === 508)(document.querySelector('dialog.ab-card').getBoundingClientRect())`,
+        5_000,
+      ),
+      `title ${id}: the card takes the visual viewport’s offset and height, not ${JSON.stringify(await browser.evaluate(FIT))}`,
+    )
+    assert.deepEqual(
+      await browser.evaluate(FIT),
+      {
+        top: 24,
+        height: 508,
+        composer: true,
+        picker: true,
+        messages: true,
+        locked: true,
+        padding: '12px',
+      },
+      `title ${id}, ${room}: at 390x508, the composer, the picker and 4 messages are in view, the page stays locked, and the safe-area padding goes`,
+    )
+    assert.ok(
+      await browser.waitFor(
+        `/VV 508 @ 24 · card 508 · composer in view/.test(document.querySelector('[data-lab="readout"]')?.textContent)`,
+      ),
+      `the corner readout says so, not "${await browser.evaluate(`document.querySelector('[data-lab="readout"]')?.textContent`)}"`,
+    )
+    // The keyboard moves, as it does on a rotation: the card follows.
+    await browser.evaluate(`window.__move(400, 0); true`)
+    assert.ok(
+      await browser.waitFor(
+        `(({ top, height }) => Math.round(top) === 0 && Math.round(height) === 400)(document.querySelector('dialog.ab-card').getBoundingClientRect())`,
+        5_000,
+      ),
+      `title ${id}: the card follows the visual viewport as it resizes`,
+    )
+    // The composer loses focus: the card is the screen's again, and the padding is back.
+    await browser.evaluate(`document.querySelector('dialog.ab-card .ab-lab-list').focus(); true`)
+    assert.deepEqual(
+      await browser.evaluate(`(() => {
+        const card = document.querySelector('dialog.ab-card')
+        return { height: Math.round(card.getBoundingClientRect().height), inline: card.style.top + card.style.height, padding: getComputedStyle(card.querySelector('.ab-lab-composer')).paddingBottom }
+      })()`),
+      { height: 844, inline: '', padding: '46px' },
+      `title ${id}: with the composer left, the card fills the screen again`,
+    )
+  }
+  // With the fit off, to compare, the card keeps the screen's height.
+  await openCard(BEBOP, PHONE, '&fit=off&ep=5')
+  assert.ok(await browser.waitFor(`document.querySelector('#ab-lab-say')`))
+  await browser.evaluate(STAND_IN)
+  await browser.evaluate(`document.querySelector('#ab-lab-say').focus(); true`)
+  await browser.evaluate(
+    `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`,
+  )
+  assert.equal(
+    (await browser.evaluate<{ height: number }>(FIT)).height,
+    844,
+    'with the fit off, the card stays the screen’s height',
+  )
+})
+
+test('Android’s keyboard fit (D11) is set only while chat shows, or always, or never', async () => {
+  const WIDGET = `/interactive-widget=resizes-content/.test(document.querySelector('meta[name="viewport"]').content)`
+  for (const [d11widget, page, chat, details] of [
+    ['chat', false, true, false],
+    ['always', true, true, true],
+    ['never', false, false, false],
+  ] as const) {
+    await openLab(PHONE, { query: `&d11widget=${d11widget}` })
+    assert.equal(await browser.evaluate(WIDGET), page, `${d11widget}: on the lab's page`)
+    await browser.evaluate(
+      `[...document.querySelectorAll('.ab-lab-title')].find((button) => /Cowboy Bebop/.test(button.textContent)).click(); true`,
+    )
+    assert.ok(await browser.waitFor(CARD))
+    await openChat()
+    assert.equal(await browser.evaluate(WIDGET), chat, `${d11widget}: with chat open`)
+    await browser.evaluate(
+      `[...document.querySelectorAll('dialog.ab-card .ab-lab-scene button')].find((button) => /Details/.test(button.textContent)).click(); true`,
+    )
+    assert.ok(await browser.waitFor(`!${SCENE}`))
+    assert.equal(await browser.evaluate(WIDGET), details, `${d11widget}: back on the details`)
+  }
+})
