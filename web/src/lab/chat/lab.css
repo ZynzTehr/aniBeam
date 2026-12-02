@@ -226,6 +226,13 @@
   display: none;
 }
 
+/* The lab's page reaches under an iPhone's sensor housing, on its side in landscape
+   (viewport-fit=cover, see Lab), so the card keeps its sheet clear of it, and its corner too. */
+.ab-card[data-ab-lab] {
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
 .ab-card[data-ab-lab-scene='chat'] {
   overflow: hidden;
 }
@@ -563,7 +570,7 @@
   position: absolute;
   z-index: 3;
   top: 0;
-  left: 0;
+  left: env(safe-area-inset-left, 0px);
   display: flex;
   max-width: 100%;
   align-items: center;

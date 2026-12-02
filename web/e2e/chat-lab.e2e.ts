@@ -730,6 +730,33 @@ test('the corner readout is no live region, so its changes are never read out', 
   )
 })
 
+test('on its side, an iPhone’s sensor housing covers nothing of the card: sheet, close and corner', async (t) => {
+  // An iPhone in landscape: 47px of safe area at each side (the housing is on one; the page is
+  // padded alike on both), and 21px at the foot.
+  await browser.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { left: 47, leftMax: 47, right: 47, rightMax: 47, bottom: 21, bottomMax: 21 },
+  })
+  t.after(() => browser.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }))
+  const LANDSCAPE = { width: 844, height: 390, phone: true }
+  const CLEAR = `(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect()
+    const sides = (part) => ({ left: Math.round(part.left), right: Math.round(innerWidth - part.right) })
+    return { sheet: sides(box('dialog.ab-card .ab-sheet')), close: sides(box('dialog.ab-card .ab-close')), corner: sides(box('dialog.ab-card .ab-lab-corner')) }
+  })()`
+  for (const query of ['', '&ep=5']) {
+    await openCard(BEBOP, LANDSCAPE, query)
+    if (query) assert.ok(await browser.waitFor(SCENE), 'the scene shows')
+    const clear = await browser.evaluate<Record<string, { left: number; right: number }>>(CLEAR)
+    assert.deepEqual(
+      Object.entries(clear)
+        .filter(([part, { left, right }]) => left < 47 || (part !== 'corner' && right < 47))
+        .map(([part, sides]) => `${part} ${JSON.stringify(sides)}`),
+      [],
+      `${query ? 'chat' : 'details'}: the parts within 47px of a side`,
+    )
+  }
+})
+
 test('Android’s keyboard fit (D11) is set only while chat shows, or always, or never', async () => {
   const WIDGET = `/interactive-widget=resizes-content/.test(document.querySelector('meta[name="viewport"]').content)`
   for (const [d11widget, page, chat, details] of [
