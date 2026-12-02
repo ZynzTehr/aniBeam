@@ -31,8 +31,9 @@ export const ERROR_CODES = [
   // limit allows, per user or per IP address (server/src/moderation/rest-limits.ts): 429, with
   // retryAfterMs, and Retry-After in whole seconds.
   'rate-limited',
-  // A socket from an IP address with 10 connections open already gets it as its connect error.
-  // Each connection that closes frees its place.
+  // A socket from an IP address with 10 connections open already, or as many as the server's
+  // MAX_CONNECTIONS_PER_IP says, gets it as its connect error. Each connection that closes frees
+  // its place.
   'too-many-connections',
   // A message holding a word of the word filter's list, as a whole word, written plainly or
   // with the usual tricks (server/src/moderation/word-filter.ts). Nothing is posted.

@@ -1,18 +1,22 @@
-// At most 10 connections open at once from one IP address (D12), so that one computer can't
-// open thousands and tie the server up. The count is kept on the raw connection, Engine.IO's,
-// beneath Socket.IO's sockets (fixed choice 2): up when it opens, down when it closes, whatever
-// became of it. A connection refused for a bad token never becomes a socket, and so never
-// "disconnects": counted on Socket.IO's own events, each refusal would leave its count behind,
-// and a few bad tries would lock an honest user out. A connection past the 10th is closed by the
-// server itself, once its refusal has gone out, or after a short grace if it never asks for a
-// socket. And once an address has 10 more open, waiting for their refusals, its next requests are
-// refused before they become connections at all: a script that ignores refusals holds 20 at most.
+// At most 10 connections open at once from one IP address (D12), or as many as the host's
+// MAX_CONNECTIONS_PER_IP says (config.ts), so that one computer can't open thousands and tie the
+// server up. The count is kept on the raw connection, Engine.IO's, beneath Socket.IO's sockets
+// (fixed choice 2): up when it opens, down when it closes, whatever became of it. A connection
+// refused for a bad token never becomes a socket, and so never "disconnects": counted on
+// Socket.IO's own events, each refusal would leave its count behind, and a few bad tries would
+// lock an honest user out. A connection past the 10th is closed by the server itself, once its
+// refusal has gone out, or after a short grace if it never asks for a socket. And once an address
+// has 10 more open, waiting for their refusals, its next requests are refused before they become
+// connections at all: a script that ignores refusals holds 20 at most.
 import type { ErrorCode } from '@anibeam/shared'
 import type { IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 import type { ChatServer, ChatSocket } from '../sockets/sockets.ts'
 
-/** The most connections one IP address may have open at once (D12). */
+/**
+ * The most connections one IP address may have open at once (D12), unless MAX_CONNECTIONS_PER_IP
+ * sets another (config.ts).
+ */
 export const MAX_CONNECTIONS_PER_IP = 10
 
 /**

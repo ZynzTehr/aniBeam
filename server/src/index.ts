@@ -12,12 +12,14 @@ try {
   process.exit(1)
 }
 
-// The chat server's entry: builds the app and listens. The database is at DATABASE_URL; the pool
-// connects at the first query, so the server starts (and answers /health) without one.
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
+// The chat server's entry: builds the app and listens. The database is at DATABASE_URL, which
+// production requires (config.ts): the pool connects only at the first query, so the server would
+// otherwise start, and answer /health, without one.
+const pool = new pg.Pool({ connectionString: config.databaseUrl })
 const app = buildApp({
   corsOrigins: config.corsOrigins,
   logger: true,
+  maxConnectionsPerIp: config.maxConnectionsPerIp,
   pool,
   // Socket.IO's browser file is for the dev entry's page; the web app brings its own client.
   serveClient: false,

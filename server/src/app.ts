@@ -41,8 +41,9 @@ declare module 'fastify' {
 // entry's page loads. `logger` is true to log to stdout, or a stream for a test to read.
 // `trustProxy` is the proxies trusted to say each client's IP (TRUST_PROXY), none if unset.
 // `now` is the clock the limits read, in ms, for tests to set by hand. `maxConnectionsPerIp` is
-// the most sockets' connections one IP address may have open at once, 10 unless a test sets it,
-// and `refusalGraceMs` how long one past it stays open for its refusal, 2 s unless a test sets it.
+// the most sockets' connections one IP address may have open at once, 10 unless the entry (from
+// MAX_CONNECTIONS_PER_IP, config.ts) or a test sets it, and `refusalGraceMs` how long one past it
+// stays open for its refusal, 2 s unless a test sets it.
 // `timers` are the clock, in ms since 1970, and the timers that close a signed-in socket once its
 // token has ended (sockets/expiry.ts), the computer's unless a test sets them. `restLimits` are
 // the REST routes' limits (moderation/rest-limits.ts), each D18's unless set, so that the dev
