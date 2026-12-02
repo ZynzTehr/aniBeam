@@ -801,6 +801,59 @@ test('the scene fits at 280 px, in every state, and the width switch shows it on
   )
 })
 
+test('Waking up and Rate limited count down however they are opened: a link, the bare lab, or the details', async () => {
+  // What each state shows while its count runs: the waking line with its seconds, or the rate
+  // limit's band with Post held.
+  const SHOWS = {
+    waking: `(() => {
+      const count = document.querySelector('dialog.ab-card .ab-lab-count')?.textContent ?? ''
+      return ${SAYS}('Waking up the chat.') && parseInt(count) > 50
+    })()`,
+    'rate-limited': `${SAYS}('Slow down: you can post again in') && [...document.querySelectorAll('dialog.ab-card button')].find((button) => button.textContent.trim() === 'Post')?.disabled === true`,
+  }
+  const STATE = `document.querySelector('dialog.ab-card .ab-lab-scene')?.dataset.labState`
+  const ADDRESS = `new URLSearchParams(location.search).get('state')`
+  const said = () =>
+    browser.evaluate<string>(
+      `document.querySelector('dialog.ab-card .ab-lab-scene')?.innerText.replace(/\\s+/g, ' ').slice(0, 200) ?? 'no scene'`,
+    )
+  for (const [state, shows] of Object.entries(SHOWS)) {
+    const pick = () =>
+      browser.evaluate(`(() => {
+        const select = document.querySelector('.ab-lab-panel select[name="state"]')
+        select.value = ${JSON.stringify(state)}
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+      })()`)
+    const ways: [string, () => Promise<unknown>][] = [
+      ['from a link', () => openCard(BEBOP, PHONE, `&ep=5&state=${state}`)],
+      [
+        'picked on the bare lab',
+        async () => {
+          await openLab(PHONE)
+          assert.ok(await browser.waitFor(`/Chat lab/.test(${HEADING})`, 10_000))
+          await pick()
+        },
+      ],
+      [
+        'picked on a card’s details',
+        async () => {
+          await openCard(BEBOP)
+          await pick()
+        },
+      ],
+    ]
+    for (const [way, open] of ways) {
+      await open()
+      assert.ok(
+        await browser.waitFor(`${STATE} === ${JSON.stringify(state)} && ${shows}`, 5_000),
+        `${state}, ${way}: the scene shows it counting down, not state ${await browser.evaluate(STATE)}, "${await said()}"`,
+      )
+      assert.equal(await browser.evaluate(ADDRESS), state, `${state}, ${way}: the address keeps it`)
+    }
+  }
+})
+
 /** The Tab stops from the open room's chip to the text box, a message read as one. */
 async function stopsToComposer() {
   await browser.evaluate(

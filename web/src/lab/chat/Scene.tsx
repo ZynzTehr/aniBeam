@@ -92,8 +92,12 @@ export function Scene({
   const signInButton = useRef<HTMLButtonElement>(null)
   const who = useRef<HTMLParagraphElement>(null)
 
-  // A state's countdown, a second at a time: waking up ends at 0, and a rate limit's line goes.
-  const [tick, setTick] = useState<{ for: State; left: number }>({ for: state, left: 0 })
+  // A state's countdown, a second at a time: waking up ends at 0, and a rate limit's line goes. It
+  // starts full however the state came, from a link, a pick with no scene open, or a switch here.
+  const [tick, setTick] = useState<{ for: State; left: number }>(() => ({
+    for: state,
+    left: COUNTS[state] ?? 0,
+  }))
   const left = tick.for === state ? tick.left : (COUNTS[state] ?? 0)
   useEffect(() => {
     const from = COUNTS[state]
