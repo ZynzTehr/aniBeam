@@ -115,7 +115,7 @@ export const ERRORS = {
 
 /** Where each code's words show, and when, for the list at the lab's foot. */
 export const ERRORS_WHERE: Record<keyof typeof ERRORS, string> = {
-  invalid: 'A request chat couldn’t read: a bug of ours, so the page reloads',
+  invalid: 'A request chat couldn’t read: a bug of ours, so it asks for a reload',
   'not-found': 'Report on a message hidden or gone meanwhile',
   'sign-in-required': 'Posting or reporting once a sign-in is gone',
   'bad-token': 'A sign-in that expired, after one fresh try',
