@@ -696,6 +696,30 @@ test('on a phone, every target in the scene and the sheet is 44px to tap, with t
   }
 })
 
+test('the corner readout is no live region, so its changes are never read out', async () => {
+  await openCard(BEBOP, PHONE, '&ep=5')
+  assert.ok(await browser.waitFor(`document.querySelector('[data-lab="readout"]')?.textContent`))
+  const { result } = await browser.send('Runtime.evaluate', {
+    expression: `document.querySelector('[data-lab="readout"]')`,
+  })
+  const { nodes } = await browser.send('Accessibility.getPartialAXTree', {
+    objectId: result.objectId,
+    fetchRelatives: false,
+  })
+  const { role, properties = [] } = nodes[0] as {
+    role: { value: string }
+    properties?: { name: string; value: { value: unknown } }[]
+  }
+  assert.deepEqual(
+    {
+      status: role.value === 'status',
+      live: properties.find(({ name }) => name === 'live')?.value.value ?? 'off',
+    },
+    { status: false, live: 'off' },
+    'the readout, as Chrome’s accessibility tree has it',
+  )
+})
+
 test('Android’s keyboard fit (D11) is set only while chat shows, or always, or never', async () => {
   const WIDGET = `/interactive-widget=resizes-content/.test(document.querySelector('meta[name="viewport"]').content)`
   for (const [d11widget, page, chat, details] of [
