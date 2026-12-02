@@ -189,101 +189,115 @@ export function MessageList({
           </button>
         </li>
       )}
-      {shownMessages.map(({ id, handle, text, minutes, own, spoiler, hidden }) => (
-        <li
-          key={id}
-          className="ab-lab-msg"
-          data-id={id}
-          data-own={own ? '' : undefined}
-          tabIndex={tab(id)}
-          onFocus={() => setActive(id)}
-        >
-          {hidden ? (
-            <p className="ab-lab-msg-hidden">{WORDS.hidden}</p>
-          ) : (
-            <>
-              <p className="ab-lab-msg-head">
-                <b>{handle}</b> <Time minutes={minutes} />
-                {!own && (
-                  <button
-                    type="button"
-                    className="ab-lab-msg-report"
-                    tabIndex={tab(id)}
-                    aria-expanded={reporting === id}
-                    onClick={() => (reporting === id ? endReport(id, null) : startReport(id))}
-                  >
-                    {WORDS.report}
-                  </button>
-                )}
-              </p>
-              {spoiler && !revealed.has(id) ? (
-                cover === 'cover' ? (
-                  <button
-                    type="button"
-                    className="ab-lab-cover"
-                    tabIndex={tab(id)}
-                    onClick={() => reveal(id)}
-                  >
-                    {WORDS.spoilerCover}
-                  </button>
-                ) : (
-                  <p className="ab-lab-spoiler-bar">
-                    <span>{WORDS.spoilerBar}</span>
+      {shownMessages.map(({ id, handle, text, minutes, own, spoiler, hidden }) => {
+        // A spoiler until Show: heard as one line, "aki posted a spoiler", and its time.
+        const covered = spoiler && !revealed.has(id)
+        return (
+          <li
+            key={id}
+            className="ab-lab-msg"
+            data-id={id}
+            data-own={own ? '' : undefined}
+            tabIndex={tab(id)}
+            onFocus={() => setActive(id)}
+          >
+            {hidden ? (
+              <p className="ab-lab-msg-hidden">{WORDS.hidden}</p>
+            ) : (
+              <>
+                <p className="ab-lab-msg-head">
+                  {covered && (
+                    <span className="sr-only">
+                      {WORDS.spoilerPosted(handle, timeOf(minutes).heard)}
+                    </span>
+                  )}
+                  <b aria-hidden={covered || undefined}>{handle}</b>{' '}
+                  <Time minutes={minutes} hidden={covered} />
+                  {!own && (
                     <button
                       type="button"
                       className="ab-lab-msg-report"
+                      tabIndex={tab(id)}
+                      aria-expanded={reporting === id}
+                      onClick={() => (reporting === id ? endReport(id, null) : startReport(id))}
+                    >
+                      {WORDS.report}
+                    </button>
+                  )}
+                </p>
+                {covered ? (
+                  cover === 'cover' ? (
+                    <button
+                      type="button"
+                      className="ab-lab-cover"
                       tabIndex={tab(id)}
                       onClick={() => reveal(id)}
                     >
-                      {WORDS.show}
+                      {WORDS.spoilerCover}
                     </button>
+                  ) : (
+                    <p className="ab-lab-spoiler-bar">
+                      <span aria-hidden="true">{WORDS.spoilerBar}</span>
+                      <button
+                        type="button"
+                        className="ab-lab-msg-report"
+                        tabIndex={tab(id)}
+                        aria-label={WORDS.showSpoiler}
+                        onClick={() => reveal(id)}
+                      >
+                        {WORDS.show}
+                      </button>
+                    </p>
+                  )
+                ) : (
+                  <p className="ab-lab-msg-text" dir="auto">
+                    {spoiler && <small className="ab-lab-tag">{WORDS.spoilerBar}</small>}
+                    {text}
                   </p>
-                )
-              ) : (
-                <p className="ab-lab-msg-text" dir="auto">
-                  {spoiler && <small className="ab-lab-tag">{WORDS.spoilerBar}</small>}
-                  {text}
-                </p>
-              )}
-              {reporting === id && (
-                <div className="ab-lab-reasons" role="group" aria-label={WORDS.reportFor}>
-                  <span aria-hidden="true">{WORDS.reportFor}</span>
-                  {Object.entries(WORDS.reasons).map(([reason, name]) => (
+                )}
+                {reporting === id && (
+                  <div className="ab-lab-reasons" role="group" aria-label={WORDS.reportFor}>
+                    <span aria-hidden="true">{WORDS.reportFor}</span>
+                    {Object.entries(WORDS.reasons).map(([reason, name]) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        className="ab-lab-msg-report"
+                        data-reason={reason}
+                        tabIndex={tab(id)}
+                        onClick={() => endReport(id, reason)}
+                      >
+                        {name}
+                      </button>
+                    ))}
                     <button
-                      key={reason}
                       type="button"
                       className="ab-lab-msg-report"
-                      data-reason={reason}
                       tabIndex={tab(id)}
-                      onClick={() => endReport(id, reason)}
+                      onClick={() => endReport(id, null)}
                     >
-                      {name}
+                      {WORDS.cancel}
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="ab-lab-msg-report"
-                    tabIndex={tab(id)}
-                    onClick={() => endReport(id, null)}
-                  >
-                    {WORDS.cancel}
-                  </button>
-                </div>
-              )}
-              {reported.has(id) && <p className="ab-lab-reported">{WORDS.reported}</p>}
-            </>
-          )}
-        </li>
-      ))}
+                  </div>
+                )}
+                {reported.has(id) && <p className="ab-lab-reported">{WORDS.reported}</p>}
+              </>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
 
-/** A message's time as D18 writes it, and, for screen readers in its place, the full date and time. */
-function Time({ minutes }: { minutes: number }) {
+/**
+ * A message's time as D18 writes it, and, for screen readers in its place, the full date and time;
+ * or none of it heard, where the message's own line says it.
+ */
+function Time({ minutes, hidden = false }: { minutes: number; hidden?: boolean }) {
   const { shown, heard, iso } = timeOf(minutes)
   return (
-    <time dateTime={iso}>
+    <time dateTime={iso} aria-hidden={hidden || undefined}>
       <span aria-hidden="true">{shown}</span>
       <span className="sr-only">{heard}</span>
     </time>

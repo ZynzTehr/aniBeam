@@ -55,6 +55,9 @@ export const WORDS = {
   spoilerCover: 'Spoiler. Tap to show',
   spoilerBar: 'Spoiler',
   show: 'Show',
+  showSpoiler: 'Show spoiler',
+  // A covered spoiler's message, as screen readers hear it in place of its handle and time.
+  spoilerPosted: (handle: string, time: string) => `${handle} posted a spoiler, ${time}`,
   report: 'Report',
   reportFor: 'Report for:',
   reasons: { spoiler: 'Spoiler', abuse: 'Abuse', spam: 'Spam', other: 'Other' },

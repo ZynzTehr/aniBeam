@@ -1161,6 +1161,18 @@ test('in a room of 200, “Show earlier messages” walks back to the oldest, fo
   )
 })
 
+// What a screen reader hears of a part of the page, roughly: its text, but for what is
+// aria-hidden, and a part's aria-label in place of its own text.
+const HEARD = `((root) => {
+  const walk = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent
+    if (node.nodeType !== Node.ELEMENT_NODE || node.getAttribute('aria-hidden') === 'true') return ''
+    if (node.hasAttribute('aria-label')) return ' ' + node.getAttribute('aria-label') + ' '
+    return ' ' + [...node.childNodes].map(walk).join('') + ' '
+  }
+  return walk(root).replace(/\\s+/g, ' ').trim()
+})`
+
 // A spoiler's words, which the page holds only once Show is pressed (fixed choice 18).
 const SPOILER = 'The captain was the one sending the letters all along.'
 const HOLDS_SPOILER = `document.documentElement.outerHTML.includes(${JSON.stringify(SPOILER)})`
@@ -1182,6 +1194,22 @@ test('a spoiler’s words are not in the page until Show, under either look, and
         `[...document.querySelectorAll('dialog.ab-card .ab-lab-list button')].some((button) => button.textContent.trim() === ${JSON.stringify(show)})`,
       ),
       `D11 ${look}: the spoiler offers “${show}”`,
+    )
+    // Heard as one item (fixed choice 38): "aki posted a spoiler", its full time, then its buttons.
+    const heard = await browser.evaluate<string>(
+      `${HEARD}([...document.querySelectorAll('dialog.ab-card .ab-lab-list > li')].at(-1))`,
+    )
+    assert.match(
+      heard,
+      new RegExp(
+        `^aki posted a spoiler, .*\\d{4}.*\\d:\\d\\d.* Report ${look === 'cover' ? 'Spoiler\\. Tap to show' : 'Show spoiler'}$`,
+      ),
+      `D11 ${look}: the covered spoiler is heard as posted, with its time`,
+    )
+    assert.equal(
+      heard.match(/\baki\b/g)?.length,
+      1,
+      `D11 ${look}: its handle is heard once, not again as the head shows it: "${heard}"`,
     )
     await browser.evaluate(
       `[...document.querySelectorAll('dialog.ab-card .ab-lab-list button')].find((button) => button.textContent.trim() === ${JSON.stringify(show)}).click(); true`,

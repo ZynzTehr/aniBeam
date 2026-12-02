@@ -67,7 +67,14 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     title: 'A message',
     rows: [
       { text: WORDS.spoilerCover, where: 'A spoiler’s screentone cover (D11 A)' },
-      { text: `${WORDS.spoilerBar} ${WORDS.show}`, where: 'Or the plain bar (D11 B)' },
+      {
+        text: `${WORDS.spoilerBar} ${WORDS.show}`,
+        where: `Or the plain bar (D11 B), its button heard as “${WORDS.showSpoiler}”`,
+      },
+      {
+        text: WORDS.spoilerPosted('aki', DAYS_AGO.heard),
+        where: 'A covered spoiler’s message, as screen readers hear it (fixed choice 38)',
+      },
       { text: WORDS.spoilerBar, where: 'The tag on a spoiler once shown' },
       { text: WORDS.report, where: 'On each message but your own' },
       {
