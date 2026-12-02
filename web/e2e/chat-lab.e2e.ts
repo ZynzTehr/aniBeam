@@ -944,6 +944,43 @@ test('Waking up and Rate limited count down however they are opened: a link, the
   }
 })
 
+test('a rate limit’s band is heard once, as it starts, while its seconds tick on screen', async () => {
+  await openCard(BEBOP, PHONE, '&ep=5&state=rate-limited')
+  const BAND = `document.querySelector('dialog.ab-card .ab-lab-band[role="status"]')`
+  assert.ok(await browser.waitFor(BAND), 'the band shows')
+  // Each change inside the band, but for those inside a part screen readers never hear.
+  await browser.evaluate(`(() => {
+    window.__heardChanges = []
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const part = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement
+        if (!part.closest('[aria-hidden="true"]')) window.__heardChanges.push(part.outerHTML.slice(0, 120))
+      }
+    }).observe(${BAND}, { subtree: true, childList: true, characterData: true })
+    return true
+  })()`)
+  const read = `(() => {
+    const band = ${BAND}
+    const copy = band.cloneNode(true)
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((part) => part.remove())
+    return { heard: copy.textContent, shown: (band.querySelector('[aria-hidden="true"]') ?? band).textContent }
+  })()`
+  const first = await browser.evaluate<{ heard: string; shown: string }>(read)
+  assert.equal(first.heard, 'Slow down: you can post again in 4 s.', 'heard as the limit starts')
+  assert.ok(
+    await browser.waitFor(`${read}.shown.includes(' 2 s.')`, 5_000),
+    'the seconds tick on screen',
+  )
+  assert.deepEqual(
+    {
+      heard: (await browser.evaluate<{ heard: string }>(read)).heard,
+      changes: await browser.evaluate(`window.__heardChanges`),
+    },
+    { heard: first.heard, changes: [] },
+    'what screen readers hear stays as it began, so the status is read once',
+  )
+})
+
 test('the list at the foot words every code the server answers, and times read as D18 writes them', async () => {
   // The codes, from the one list the server answers with (shared/src/errors.ts), read as text: web/
   // imports nothing of shared/ yet.

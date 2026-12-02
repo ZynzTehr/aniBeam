@@ -193,7 +193,16 @@ export function Scene({
         )}
         {band && name !== null && (
           <p key={state} className="ab-lab-band" role="status">
-            {band}
+            {state === 'rate-limited' ? (
+              // Heard once, as the limit starts: the seconds tick on screen alone, so a refusal is
+              // one announcement, not one a second (fixed choice 19).
+              <>
+                <span className="sr-only">{WORDS.rateLimited(COUNTS[state] ?? 0)}</span>
+                <span aria-hidden="true">{band}</span>
+              </>
+            ) : (
+              band
+            )}
           </p>
         )}
         {state === 'emoji' && name !== null && filled !== state && (
