@@ -58,12 +58,14 @@ const roomFor = (title: LabTitle): Room =>
 
 /**
  * The view a state asks for: the title's chat, in the room open or its own, or, for the picker
- * alone, with no room yet. Signed in, as usual, asks for nothing.
+ * alone, with no room yet. A title with General only has no picker, and opens General, as D9 A has
+ * it. Signed in, as usual, asks for nothing.
  */
 function viewFor(state: State, view: View): View {
   if (state === 'ready') return view
   const card = view.card ?? { title: BEBOP, from: middle() }
-  const room = state === 'picker' ? null : (view.room ?? roomFor(card.title))
+  const alone = state === 'picker' && pickerOf(card.title, 'a') !== 'none'
+  const room = alone ? null : (view.room ?? roomFor(card.title))
   return { card, chatting: true, room }
 }
 

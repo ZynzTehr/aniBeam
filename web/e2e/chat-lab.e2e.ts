@@ -852,6 +852,21 @@ test('every state draws at 360, 390, 768 and 1440 px, with and without a banner,
     }
 })
 
+test('the picker alone (D9 A) on a title with General only opens General, as D9 A has it', async () => {
+  const GENERAL = `(${LIST_NAME}) === 'Messages in General' && !(${LINE}) && Boolean(document.querySelector('#ab-lab-say'))`
+  for (const id of [AKIRA, THE_ONE_PIECE]) {
+    // Picked on its card's details, and from a link.
+    await openCard(id)
+    await pickState('picker', 'Messages in General')
+    assert.ok(
+      await browser.waitFor(GENERAL),
+      `title ${id}, picked: General, with its messages and the composer, not "${await browser.evaluate(LINE)}"`,
+    )
+    await openCard(id, PHONE, '&state=picker')
+    assert.ok(await browser.waitFor(GENERAL), `title ${id}, from a link: General`)
+  }
+})
+
 test('the scene fits at 280 px, in every state, and the width switch shows it on a laptop', async () => {
   const NARROW = { width: 280, height: 640, phone: true }
   // The parts that must show, top to bottom, inside the card's height.
