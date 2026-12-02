@@ -39,9 +39,63 @@ The `.env.example` files list every variable with a comment explaining it. Real 
 
 ## Deploying
 
-The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs the workspaces, runs `npm run build`, and serves `dist`. No environment variables are needed yet. `web/vercel.json` sends every address that is no file to `index.html`, so a title's own address, such as `/anime/154587`, reaches the app instead of Vercel's 404 (see Title addresses). `npm run dev` and `vite preview` do that on their own, so only a unit check (`web/src/app/vercel.test.ts`) can catch the rule going missing.
+The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed yet. `web/vercel.json` sends every address that is no file to `index.html`, so a title's own address, such as `/anime/154587`, reaches the app instead of Vercel's 404 (see Title addresses). `npm run dev` and `vite preview` do that on their own, so only a unit check (`web/src/app/vercel.test.ts`) can catch the rule going missing.
 
-After that, every pull request gets a preview link, and merging into `main` updates the live site. The chat server will need a host that keeps WebSocket connections open, which waits for Phase 7, when the chat first needs a public address.
+After that, every pull request gets a preview link, and merging into `main` updates the live site. The chat server runs elsewhere, on a host that keeps WebSocket connections open (see below).
+
+### The chat server's host: Render and Neon
+
+The chat server is one Node process that stays running, with its rooms and limits in its memory, so it needs one instance of a host that keeps sockets open, running Node 22.18 or newer. Vercel's functions don't keep one (D13). It runs on Render's free web service (D13), with its database on Neon's free plan (D14), in the same region. Each step is done by you, in the provider's own website or your own terminal; no one else signs in for you.
+
+Facts marked **check** come from search results, not from the providers' own pages, so read them on those pages as you sign up:
+
+- Render's free web service sleeps after about 15 minutes with no requests and no socket messages, and the first request wakes it in about a minute (**check**). 750 free hours a month cover one service (**check**). So open `https://<your host>/health` 5 minutes before you need the chat.
+- Neon's free plan keeps the data with no end date, and its database sleeps after 5 minutes idle; the first query wakes it (the wake time is **unconfirmed**: time it, below). Its pooled addresses have `-pooler` in the host (**check**).
+- Render deploys on every push to `main` unless Auto-Deploy is off (**check**).
+
+**1. The database (Neon).** Make a project in a region near the one you will pick on Render (**check** both providers' region names, such as US East). Copy its **direct** address, the one whose host has no `-pooler`, whole, with its `?sslmode=require`, into your password manager. It holds the database's password, so it is the one secret: it goes only into Render's secret settings and your own `server/.env.migrate`, never into the repo, Vercel or a chat (a test, `server/src/secrets.test.ts`, fails if any file git tracks holds an address with a password). The server uses the direct address too: one server needs no pooler, and the migrations' lock needs one steady session (**guess**: the free plan's connections fit the server's pool of 10).
+
+**2. The tables, from your Mac.** Make `server/.env.migrate` with one line, `MIGRATE_DATABASE_URL=` and that address, then run `npm run migrate --workspace server` from the repo root. It prints the database's name and host, then `Ran 0001_init.sql`. Run it again: `Migrations: none needed`. Migrations run only this way (D15), never as the server starts, so a bad one can't stop the server (see [History](#history) for what the command refuses).
+
+**3. The web service (Render).** Sign up with GitHub (**check** whether a card is asked for), and make a Web Service from this repository:
+
+| Setting           | Value                                                      | Why                                                                                                                                                                                                                                                               |
+| ----------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root directory    | the repo's root (left empty), not `server/`                | The built server still loads `shared/`'s TypeScript through the workspace link, so the host needs the whole repo, and Node 22.18 or newer to run it                                                                                                               |
+| Build command     | `npm ci --include=dev && npm run build --workspace server` | With `NODE_ENV=production` set, `npm ci` leaves out dev dependencies, and TypeScript is one of the server's, so the build would fail without `--include=dev` (fixed choice 29)                                                                                    |
+| Start command     | `npm start --workspace server`                             | Runs `dist/index.js`. With no `server/.env` on the host, every setting comes from the host's settings                                                                                                                                                             |
+| Health check path | `/health`                                                  | It answers `{"ok":true}`. It doesn't touch the database, so step 5's history request is the real check of `DATABASE_URL`                                                                                                                                          |
+| Auto-Deploy       | off                                                        | Each deploy closes every open socket and forgets the limits' counts, so the server deploys only by your click, a step in "Your part" of a pull request that changes `server/` or `shared/` (fixed choice 28). Web-only merges then never drop the class's sockets |
+| Instances         | one, on the free plan                                      | Rooms and limits live in the process's memory, so a second instance would split them                                                                                                                                                                              |
+
+**4. The settings (Render's Environment page).** A missing or unsafe one stops the start, and the log names every problem at once (`server/src/config.ts`):
+
+- `NODE_ENV=production`, which turns those checks on.
+- `NODE_VERSION=24`, the version D13 picked (**check** which setting Render reads for Node's version). Any Node from 22.18 runs the server, which loads `shared/`'s TypeScript as it is.
+- `CORS_ORIGIN=https://ani-beam.vercel.app`, the only website whose pages may call it.
+- `FIREBASE_PROJECT_ID=<your project id>`, whose sign-ins it takes.
+- `DATABASE_URL=<Neon's direct address>`, as a secret setting.
+- `TRUST_PROXY=1`: Render puts one proxy in front of the service (**guess**), which writes each visitor's address at the end of `X-Forwarded-For`. Unset, every visitor has the proxy's address, so all of them share one address's 40 connections; too high, and a visitor can write an address of their own and dodge the limits. It is proven twice (fixed choice 31): first, Render's log must show your own public address for your `/health` request (a "what is my IP" page shows it), and if it shows one you don't recognize, there is one more proxy, so stop there; later, a script from your laptop has its 41st connection refused while your phone, on mobile data, still connects. On another host, it is the number of proxies in front of the server, proven the same way.
+- `MAX_CONNECTIONS_PER_IP=40`, so that a class of 30 on one Wi-Fi fits (D18).
+- Leave `PORT` unset (Render sets it) and `FIREBASE_AUTH_EMULATOR_HOST` unset (the server refuses to start with it).
+
+Then press Deploy.
+
+**5. Check it from your Mac.**
+
+```bash
+curl https://<your host>/health
+# {"ok":true}
+curl -i -H 'Origin: https://ani-beam.vercel.app' https://<your host>/rooms/anime:1:all/messages
+# 200, with access-control-allow-origin: https://ani-beam.vercel.app, and
+# {"messages":[],"nextBefore":null}: the database and its tables answer
+curl -i -H 'Origin: https://example.com' https://<your host>/rooms/anime:1:all/messages
+# no access-control-allow-origin line
+```
+
+Then wait 20 minutes, run the second line again, and time it: that is how long the server and the database take to wake together.
+
+**If it goes wrong.** Render keeps each deploy: roll back to the one before in its dashboard, or suspend the service. Nothing else on the site uses the chat server, so only the chat stops. The limits' counts start again at each deploy, which is fine for one instance.
 
 ## Project structure
 
