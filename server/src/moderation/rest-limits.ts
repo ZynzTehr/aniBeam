@@ -68,8 +68,10 @@ function limited(
  * (auth/sign-in.ts), which sets the user they count by. A request with no good token is answered
  * by the sign-in, and so counts toward no limit. A user's limit comes before the ceiling of their
  * address, so a user refused for their own requests uses up none of their classmates'. An address
- * is read by TRUST_PROXY's rule (app.clientIp, client-ip.ts), so a client can't buy more requests
- * by writing addresses into X-Forwarded-For, and an IPv6 one counts by its /64, as connections do.
+ * is read by app.clientIp (client-ip.ts): CLIENT_IP_HEADER's header if set, else TRUST_PROXY's
+ * rule. So a client can't buy more requests by writing addresses into X-Forwarded-For, nor, where
+ * Cloudflare is in front, into CF-Connecting-IP, and an IPv6 one counts by its /64, as connections
+ * do.
  * `refused`, if given, hears each refusal, for the dev entry's counts.
  */
 export function restLimits(

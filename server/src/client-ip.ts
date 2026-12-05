@@ -4,7 +4,9 @@
 // address it got the request from to the end of X-Forwarded-For. A client can write anything
 // into that header before it reaches the proxy, so only the entries the trusted proxies added
 // are read, from the right (fixed choice 3): the rightmost entry a trusted hop vouches for.
-// REST (Fastify's request.ip) and the sockets read the address by this one rule.
+// With CLIENT_IP_HEADER set, an edge's header comes first (CLIENT_IP_HEADERS, below). Every limit
+// reads the address through clientIp(), REST's and the sockets', and so does the request log;
+// Fastify's request.ip follows the trust rule alone, so with the header set nothing reads it.
 import type { IncomingHttpHeaders } from 'node:http'
 import { BlockList, isIP } from 'node:net'
 
@@ -36,25 +38,47 @@ export function proxyTrust(setting: TrustProxy): Trusts | undefined {
 const family = (address: string) => (isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
 /**
- * The address `request` comes from, by `trusts` (proxyTrust): from the connection leftward
- * through X-Forwarded-For, the first hop that isn't a trusted proxy, or the leftmost entry if
- * every hop is. With no trust, the connection's own address, and the header is never read. The
- * header is read as Fastify's request.ip reads it, so that the two always agree: entries split
- * at commas, spaces and tabs around each dropped, and empty entries skipped.
+ * The headers an edge in front of the server writes each client's address in (CLIENT_IP_HEADER):
+ * Cloudflare's CF-Connecting-IP alone. Cloudflare refuses a request that brings one with a value
+ * of its own (403, "error code: 1000", seen on Render on 2026-12-05) and fills in an empty one. Render puts Cloudflare and
+ * then a proxy of its own in front of every web service, so its X-Forwarded-For ends in
+ * Cloudflare's edge and Render's proxy, and no hop count reaches the client. X-Forwarded-For and
+ * X-Real-IP are whatever the client wrote, and True-Client-IP is on Cloudflare's Enterprise plan
+ * only, so none of them is in this list.
+ */
+export const CLIENT_IP_HEADERS = ['cf-connecting-ip'] as const
+export type ClientIpHeader = (typeof CLIENT_IP_HEADERS)[number]
+
+/**
+ * The address `request` comes from. With `header` (CLIENT_IP_HEADER), the address in it, if it
+ * holds one address and nothing else. Otherwise, as without it (a request that never passed the
+ * edge, such as the host's own health check), by `trusts` (proxyTrust): from the connection
+ * leftward through X-Forwarded-For, the first hop that isn't a trusted proxy, or the leftmost
+ * entry if every hop is. With no trust, the connection's own address, and the header is never
+ * read. X-Forwarded-For is read as Fastify's request.ip reads it, so that the two agree when
+ * there is no `header`: entries split at commas, spaces and tabs around each dropped, and empty
+ * entries skipped. Fastify's request.ip can't read `header`, so with one set, only this says.
  */
 export function clientIp(
   request: { socket: { remoteAddress?: string }; headers: IncomingHttpHeaders },
   trusts: Trusts | undefined,
+  header?: ClientIpHeader,
 ) {
+  if (header !== undefined) {
+    const value = request.headers[header]
+    // Node joins a header sent twice with ", ", so two addresses are no address.
+    const address = typeof value === 'string' ? value.trim() : ''
+    if (isIP(address) !== 0) return address
+  }
   const connection = request.socket.remoteAddress
   if (trusts === undefined) return connection
-  const header = request.headers['x-forwarded-for']
+  const forwarded = request.headers['x-forwarded-for']
   const entries =
-    typeof header !== 'string'
+    typeof forwarded !== 'string'
       ? []
-      : !header.includes(',')
-        ? [header.trim()]
-        : header.split(',').map((entry) => entry.replace(/^[ \t]+|[ \t]+$/g, ''))
+      : !forwarded.includes(',')
+        ? [forwarded.trim()]
+        : forwarded.split(',').map((entry) => entry.replace(/^[ \t]+|[ \t]+$/g, ''))
   const hops = [connection, ...entries.filter((entry) => entry !== '').reverse()]
   for (let hop = 0; hop < hops.length - 1; hop++)
     if (!trusts(hops[hop] ?? '', hop)) return hops[hop]

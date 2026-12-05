@@ -21,6 +21,7 @@ test('a production environment with every setting loads', () => {
       corsOrigins: ['https://anibeam.app', 'https://www.anibeam.app:8443'],
       databaseUrl: DATABASE,
       firebaseProjectId: 'anibeam',
+      clientIpHeader: undefined,
       maxConnectionsPerIp: 10,
       trustProxy: undefined,
     },
@@ -151,6 +152,7 @@ test('outside production, CORS_ORIGIN means the dev server, and no project is ne
     corsOrigins: [DEV_ORIGIN],
     databaseUrl: undefined,
     firebaseProjectId: undefined,
+    clientIpHeader: undefined,
     maxConnectionsPerIp: 10,
     trustProxy: undefined,
   }
@@ -210,5 +212,36 @@ test('a TRUST_PROXY that is neither 1 nor addresses stops the start', () => {
       value,
     )
     assert.throws(() => loadConfig({ TRUST_PROXY: value }), /neither 1 nor an IP address/, value)
+  }
+})
+
+test("CLIENT_IP_HEADER=cf-connecting-ip reads Cloudflare's header, written in any case", () => {
+  for (const value of ['cf-connecting-ip', 'CF-Connecting-IP', ' cf-connecting-ip '])
+    for (const env of [production({ CLIENT_IP_HEADER: value }), { CLIENT_IP_HEADER: value }])
+      assert.equal(loadConfig(env).clientIpHeader, 'cf-connecting-ip', value)
+  for (const value of [undefined, '', '  ']) {
+    assert.equal(loadConfig(production({ CLIENT_IP_HEADER: value })).clientIpHeader, undefined)
+    assert.equal(loadConfig({ CLIENT_IP_HEADER: value }).clientIpHeader, undefined)
+  }
+})
+
+test('any other CLIENT_IP_HEADER stops the start, in production or not, naming it', () => {
+  // X-Forwarded-For and X-Real-IP are written by whoever sends the request, and True-Client-IP
+  // is Cloudflare's on its Enterprise plan only, so none of them is a header to take on trust.
+  for (const value of [
+    'x-forwarded-for',
+    'x-real-ip',
+    'true-client-ip',
+    'cf-connecting-ipv6',
+    'cf_connecting_ip',
+    'cf-connecting-ip, x-real-ip',
+    '1',
+    'true',
+  ]) {
+    const named = new RegExp(
+      `CLIENT_IP_HEADER has "${value}", which isn't a header the server reads`,
+    )
+    assert.throws(() => loadConfig(production({ CLIENT_IP_HEADER: value })), named, value)
+    assert.throws(() => loadConfig({ CLIENT_IP_HEADER: value }), named, value)
   }
 })

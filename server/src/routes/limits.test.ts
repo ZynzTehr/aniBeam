@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test, type TestContext } from 'node:test'
 import { buildApp } from '../app.ts'
 import { BadToken, type Verify } from '../auth/verify.ts'
-import type { TrustProxy } from '../client-ip.ts'
+import type { ClientIpHeader, TrustProxy } from '../client-ip.ts'
 import type { RestLimits } from '../moderation/rest-limits.ts'
 import { testDatabase, type TestDatabase } from '../testing/database.ts'
 
@@ -27,7 +27,11 @@ after(() => db?.close())
 /** An app with a clock at `clock.now`, and the limits as D18 has them unless `restLimits` says. */
 function server(
   t: TestContext,
-  options: { restLimits?: Partial<RestLimits>; trustProxy?: TrustProxy } = {},
+  options: {
+    clientIpHeader?: ClientIpHeader
+    restLimits?: Partial<RestLimits>
+    trustProxy?: TrustProxy
+  } = {},
 ) {
   const clock = { now: 0 }
   const app = buildApp({
@@ -186,4 +190,36 @@ test('a faked leftmost X-Forwarded-For entry changes nothing: the address is the
     })
   for (let i = 0; i < 3; i++) assert.equal((await handle(`token-fake${i}`, i)).statusCode, 400)
   assert.equal((await handle('token-fake3', 3)).statusCode, 429)
+})
+
+test("on Render, with CLIENT_IP_HEADER, the limits count each visitor by Cloudflare's header, though all come through one proxy", async (t) => {
+  // Render's way in, as a captured request showed it: Cloudflare, then Render's own proxy, which
+  // connects from a private address and adds Cloudflare's address and its own to whatever the
+  // caller wrote in X-Forwarded-For. Cloudflare writes CF-Connecting-IP itself, every time.
+  const three = { limit: 3, windowMs: 60_000 }
+  const { app } = server(t, {
+    clientIpHeader: 'cf-connecting-ip',
+    restLimits: { history: three, handlePerIp: three },
+    trustProxy: 1,
+  })
+  const render = (visitor: string, i: number) => ({
+    'cf-connecting-ip': visitor,
+    'x-forwarded-for': `198.51.100.${i}, ${visitor}, 104.22.17.40, 10.21.157.68`,
+  })
+  for (let i = 0; i < 3; i++)
+    assert.equal((await get(app, HISTORY, '10.21.157.9', render('203.0.113.5', i))).statusCode, 200)
+  assert.equal((await get(app, HISTORY, '10.21.157.9', render('203.0.113.5', 9))).statusCode, 429)
+  // Another visitor, through the same Cloudflare edge and the same proxy, has a count of their own.
+  assert.equal((await get(app, HISTORY, '10.21.157.9', render('203.0.113.6', 9))).statusCode, 200)
+  // The handle route's ceiling reads the address by the same rule.
+  const handle = (token: string, i: number) =>
+    app.inject({
+      method: 'POST',
+      url: '/me/handle',
+      remoteAddress: '10.21.157.9',
+      headers: { authorization: `Bearer ${token}`, ...render('203.0.113.7', i) },
+      payload: { handle: 'x' },
+    })
+  for (let i = 0; i < 3; i++) assert.equal((await handle(`token-cf${i}`, i)).statusCode, 400)
+  assert.equal((await handle('token-cf3', 3)).statusCode, 429)
 })

@@ -3,7 +3,7 @@
 // every problem named at once: a server started without them would let the wrong websites call
 // it, or take sign-ins it has no project to check against.
 import { isIP } from 'node:net'
-import type { TrustProxy } from './client-ip.ts'
+import { CLIENT_IP_HEADERS, type ClientIpHeader, type TrustProxy } from './client-ip.ts'
 import { MAX_CONNECTIONS_PER_IP } from './moderation/connections.ts'
 
 /** The web dev server's origin, which an unset CORS_ORIGIN means outside production. */
@@ -13,6 +13,11 @@ export const DEV_ORIGIN = 'http://localhost:5173'
 export const MOST_CONNECTIONS_PER_IP = 1000
 
 export interface Config {
+  /**
+   * The header an edge in front of the server writes each client's IP address in
+   * (CLIENT_IP_HEADER, client-ip.ts), if one is set.
+   */
+  clientIpHeader: ClientIpHeader | undefined
   /** The web app's origins, allowed to call the server from a browser (CORS_ORIGIN). */
   corsOrigins: string[]
   /** The Postgres database's address (DATABASE_URL), if one is set. */
@@ -93,6 +98,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       )
   }
 
+  // Unset, no header is read. Set, it is the header Cloudflare writes each visitor's address in,
+  // refusing a request that brings one of its own, on a host where Cloudflare is in front of every request, as on
+  // Render. Anywhere else a visitor could write it, so it is opt-in, and only Cloudflare's is
+  // taken: a header any client can write would let each claim a new address. A wrong one stops
+  // the start in production or not, like TRUST_PROXY.
+  const header = env.CLIENT_IP_HEADER?.trim().toLowerCase()
+  let clientIpHeader: ClientIpHeader | undefined
+  if (header) {
+    clientIpHeader = CLIENT_IP_HEADERS.find((known) => known === header)
+    if (clientIpHeader === undefined)
+      problems.push(
+        `CLIENT_IP_HEADER has ${JSON.stringify(env.CLIENT_IP_HEADER?.trim())}, which isn't a header the server reads: set it to cf-connecting-ip on a host where Cloudflare is in front of every request, as on Render, or leave it unset.`,
+      )
+  }
+
   // The pool connects only at its first query, so without this a server with no database would
   // start, and answer /health as if all were well, and a host's health check would pass. Outside
   // production it may be unset: the dev entry makes a database of its own.
@@ -116,7 +136,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   if (problems.length > 0)
     throw new Error(`The chat server can't start:\n${problems.map((p) => `- ${p}`).join('\n')}`)
-  return { corsOrigins, databaseUrl, firebaseProjectId, maxConnectionsPerIp, trustProxy }
+  return {
+    corsOrigins,
+    databaseUrl,
+    firebaseProjectId,
+    clientIpHeader,
+    maxConnectionsPerIp,
+    trustProxy,
+  }
 }
 
 /** This computer's host names, as URL writes them. */
