@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } fr
 import { STATUS_CODES, type IncomingMessage } from 'node:http'
 import type pg from 'pg'
 import type { Verify } from './auth/verify.ts'
-import { clientIp, proxyTrust, type TrustProxy } from './client-ip.ts'
+import { clientIp, proxyTrust, type ClientIpHeader, type TrustProxy } from './client-ip.ts'
 import { cors } from './cors.ts'
 import { logFailure } from './failure.ts'
 import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connections.ts'
@@ -24,8 +24,10 @@ export const REDACT = ['headers.authorization', '*.headers.authorization']
 declare module 'fastify' {
   interface FastifyInstance {
     /**
-     * The IP address `request` comes from, by the app's trustProxy (client-ip.ts): what
-     * request.ip says on REST, for a request Fastify never sees, as a socket's.
+     * The IP address `request` comes from, by the app's clientIpHeader and trustProxy
+     * (client-ip.ts), for every limit that counts per address and for the request log: a REST
+     * request's raw request, or a socket's, which Fastify never sees. Without clientIpHeader it
+     * is what request.ip says; with it, request.ip can't read the header, so nothing reads that.
      */
     clientIp(request: IncomingMessage): string | undefined
   }
@@ -39,7 +41,9 @@ declare module 'fastify' {
 // app's origins, whose pages may read the answers (CORS_ORIGIN, cors.ts), and open sockets; with
 // none, no website's may. `serveClient` serves Socket.IO's browser file, which only the dev
 // entry's page loads. `logger` is true to log to stdout, or a stream for a test to read.
-// `trustProxy` is the proxies trusted to say each client's IP (TRUST_PROXY), none if unset.
+// `trustProxy` is the proxies trusted to say each client's IP (TRUST_PROXY), none if unset, and
+// `clientIpHeader` the header an edge in front of the server writes it in (CLIENT_IP_HEADER),
+// read first when set.
 // `now` is the clock the limits read, in ms, for tests to set by hand. `maxConnectionsPerIp` is
 // the most sockets' connections one IP address may have open at once, 10 unless the entry (from
 // MAX_CONNECTIONS_PER_IP, config.ts) or a test sets it, and `refusalGraceMs` how long one past it
@@ -53,6 +57,7 @@ declare module 'fastify' {
 // of Socket.IO's unless the dev entry keeps to polling.
 export function buildApp(
   options: {
+    clientIpHeader?: ClientIpHeader
     corsOrigins?: readonly string[]
     logger?: boolean | { stream: { write(line: string): void } }
     maxConnectionsPerIp?: number
@@ -68,13 +73,30 @@ export function buildApp(
     verify?: Verify
   } = {},
 ) {
-  const { logger = false, onRefused } = options
+  const { clientIpHeader, logger = false, onRefused } = options
   const trusts = proxyTrust(options.trustProxy)
+  const addressOf = (request: IncomingMessage) => clientIp(request, trusts, clientIpHeader)
   const { allows, headers, hook } = cors(options.corsOrigins ?? [])
   // 4 KB holds any request the chat makes (a message is at most 500 code points), and a body
   // larger than that is refused with 413 before it is read.
   const app = Fastify({
-    logger: logger && { ...(logger === true ? {} : logger), redact: REDACT },
+    logger: logger && {
+      ...(logger === true ? {} : logger),
+      redact: REDACT,
+      // Fastify's own fields for each request, but its remoteAddress is the address the limits
+      // count, not request.ip, which can't read clientIpHeader: so a host's log shows each
+      // visitor's, and the README's IP check reads it there.
+      serializers: {
+        req: (request: FastifyRequest) => ({
+          method: request.method,
+          url: request.url,
+          version: [request.headers['accept-version']].flat()[0],
+          host: request.host,
+          remoteAddress: addressOf(request.raw),
+          remotePort: request.socket?.remotePort,
+        }),
+      },
+    },
     bodyLimit: 4096,
     // request.ip by the same check of each hop as clientIp() (client-ip.ts), or the connection's
     // address with no proxy trusted. Never true, which takes the leftmost forwarded address, and
@@ -110,7 +132,7 @@ export function buildApp(
     },
   })
 
-  app.decorate('clientIp', (request: IncomingMessage) => clientIp(request, trusts))
+  app.decorate('clientIp', addressOf)
 
   // First, before any route: the CORS headers on every answer, and the preflight's answer.
   app.addHook('onRequest', hook)

@@ -99,6 +99,34 @@ test('MAX_CONNECTIONS_PER_IP=3: the 4th connection from one address is refused t
   })
 })
 
+test("CLIENT_IP_HEADER=cf-connecting-ip: the server's log gives the address in Cloudflare's header, as on Render", async (t) => {
+  const { address, output } = await start(t, {
+    CLIENT_IP_HEADER: 'cf-connecting-ip',
+    TRUST_PROXY: '1',
+  })
+  // As Render's proxy passes it on: Cloudflare's header, and X-Forwarded-For ending in
+  // Cloudflare's edge and the proxy itself.
+  const url = '/health?ip-check=matcha'
+  await fetch(`${address}${url}`, {
+    headers: {
+      'cf-connecting-ip': '203.0.113.5',
+      'x-forwarded-for': '203.0.113.5, 104.22.17.40, 10.21.157.68',
+    },
+  })
+  const line = await new Promise<{ remoteAddress?: string }>((resolve) => {
+    const find = () => {
+      for (const text of output().split('\n')) {
+        if (!text.includes(url)) continue
+        const { req } = JSON.parse(text) as { req?: { url?: string; remoteAddress?: string } }
+        if (req?.url === url) return resolve(req)
+      }
+      setTimeout(find, 20)
+    }
+    find()
+  })
+  assert.equal(line.remoteAddress, '203.0.113.5', output())
+})
+
 test('a MAX_CONNECTIONS_PER_IP that is not 1 to 1,000 stops the start, naming it', async (t) => {
   const output = await refusedStart(t, { ...process.env, PORT: '0', MAX_CONNECTIONS_PER_IP: '0' })
   assert.match(output, /MAX_CONNECTIONS_PER_IP has "0", which isn't a whole number from 1 to 1,000/)
