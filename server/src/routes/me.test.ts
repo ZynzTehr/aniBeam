@@ -31,7 +31,10 @@ let db: TestDatabase
 let app: ReturnType<typeof buildApp>
 before(async () => {
   db = await testDatabase()
-  app = buildApp({ pool: db.pool, verify })
+  // This file sends a user far more handles in a minute than the limit lets through, and limits
+  // are limits.test.ts's to check, so here they are out of the way.
+  const loose = { limit: 1_000, windowMs: 60_000 }
+  app = buildApp({ pool: db.pool, restLimits: { handle: loose, handlePerIp: loose }, verify })
   await db.pool.query(
     `insert into users (auth_uid, handle, banned_at) values
        ('uid-rei', 'Rei', null), ('uid-banned', 'banned1', timestamptz '2026-11-01 12:00:00Z')`,

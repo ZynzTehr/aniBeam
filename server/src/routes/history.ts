@@ -10,6 +10,7 @@ import { and, desc, eq, isNull, lt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance } from 'fastify'
 import { messages, users } from '../db/schema.ts'
+import type { RestLimitHooks } from '../moderation/rest-limits.ts'
 
 /** Messages a page holds. */
 export const PAGE = 50
@@ -21,9 +22,15 @@ function cursor(value: unknown) {
   return Number.isSafeInteger(id) ? id : undefined
 }
 
-export function historyRoutes(app: FastifyInstance, db: NodePgDatabase) {
+/** The route, with `limits` keeping each address to its limit before anything else is read. */
+export function historyRoutes(
+  app: FastifyInstance,
+  db: NodePgDatabase,
+  limits: Pick<RestLimitHooks, 'history'>,
+) {
   app.get<{ Params: { roomKey: string }; Querystring: { before?: unknown } }>(
     '/rooms/:roomKey/messages',
+    { onRequest: limits.history },
     async (request, reply) => {
       const room = roomKeySchema.safeParse(request.params.roomKey)
       const { before } = request.query

@@ -2,10 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEV_ORIGIN, loadConfig } from './config.ts'
 
+/** A database's address, with no password, as a test's must be (fixed choice 35). */
+const DATABASE = 'postgres://anibeam@db.example.com:5432/anibeam'
+
 /** A production environment with every setting it needs, and `change` on top. */
 const production = (change: Record<string, string | undefined> = {}) => ({
   NODE_ENV: 'production',
   CORS_ORIGIN: 'https://anibeam.app',
+  DATABASE_URL: DATABASE,
   FIREBASE_PROJECT_ID: 'anibeam',
   ...change,
 })
@@ -15,7 +19,9 @@ test('a production environment with every setting loads', () => {
     loadConfig(production({ CORS_ORIGIN: 'https://anibeam.app, https://www.anibeam.app:8443' })),
     {
       corsOrigins: ['https://anibeam.app', 'https://www.anibeam.app:8443'],
+      databaseUrl: DATABASE,
       firebaseProjectId: 'anibeam',
+      maxConnectionsPerIp: 10,
       trustProxy: undefined,
     },
   )
@@ -93,16 +99,59 @@ test('every problem is named at once, one per line', () => {
   assert.throws(
     () => loadConfig({ NODE_ENV: 'production', FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099' }),
     (err: Error) => {
-      assert.equal(err.message.split('\n').length, 4, err.message)
+      assert.equal(err.message.split('\n').length, 5, err.message)
       return true
     },
   )
 })
 
+test('in production, a missing DATABASE_URL stops the start, named beside a missing CORS_ORIGIN', () => {
+  for (const value of [undefined, '', '  '])
+    assert.throws(
+      () => loadConfig(production({ DATABASE_URL: value, CORS_ORIGIN: undefined })),
+      (err: Error) => {
+        assert.match(err.message, /^- CORS_ORIGIN is missing/m)
+        assert.match(err.message, /^- DATABASE_URL is missing/m)
+        return true
+      },
+      JSON.stringify(value),
+    )
+})
+
+test('outside production, DATABASE_URL is not needed, and is kept when it is set', () => {
+  assert.equal(loadConfig({}).databaseUrl, undefined)
+  assert.equal(loadConfig({ DATABASE_URL: ` ${DATABASE} ` }).databaseUrl, DATABASE)
+})
+
+test('MAX_CONNECTIONS_PER_IP is a whole number from 1 to 1,000, and 10 when unset', () => {
+  for (const [value, max] of [
+    [undefined, 10],
+    ['', 10],
+    ['  ', 10],
+    ['1', 1],
+    ['40', 40],
+    [' 40 ', 40],
+    ['1000', 1000],
+  ] as const) {
+    assert.equal(loadConfig(production({ MAX_CONNECTIONS_PER_IP: value })).maxConnectionsPerIp, max)
+    assert.equal(loadConfig({ MAX_CONNECTIONS_PER_IP: value }).maxConnectionsPerIp, max)
+  }
+})
+
+test('any other MAX_CONNECTIONS_PER_IP stops the start, in production or not, naming it', () => {
+  for (const value of ['0', '-1', '1.5', 'abc', '1001', '1e3', '40 connections']) {
+    const named = new RegExp(`MAX_CONNECTIONS_PER_IP has "${value}", which isn't a whole number`)
+    assert.throws(() => loadConfig(production({ MAX_CONNECTIONS_PER_IP: value })), named, value)
+    assert.throws(() => loadConfig({ MAX_CONNECTIONS_PER_IP: value }), named, value)
+  }
+})
+
 test('outside production, CORS_ORIGIN means the dev server, and no project is needed', () => {
   const devServer = {
     corsOrigins: [DEV_ORIGIN],
+    databaseUrl: undefined,
     firebaseProjectId: undefined,
+    maxConnectionsPerIp: 10,
     trustProxy: undefined,
   }
   assert.deepEqual(loadConfig({}), devServer)

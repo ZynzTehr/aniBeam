@@ -2,15 +2,16 @@
 // (verify.ts), where the token dev:<name> signs in as that name. Its database is a throwaway
 // Postgres of its own (src/db/cluster.ts), deleted when it stops, or DATABASE_URL's if one is
 // given; either way it runs the migrations first. It serves the two-tab demo's page at /demo
-// (page.ts). Since anyone can sign in as anyone, it listens on 127.0.0.1 only, which no other
-// computer reaches, refuses NODE_ENV=production, and is left out of dist/. Ctrl-C (SIGINT),
-// SIGTERM or closing its terminal (SIGHUP) stops it.
+// (page.ts), and the web app's browser checks' routes under /demo/test/ (test-routes.ts), and
+// takes its own settings, DEMO_WEB_ORIGIN, DEMO_MAX_CONNECTIONS and DEMO_TRANSPORTS (settings.ts).
+// Since anyone can sign in as anyone, it listens on 127.0.0.1 only, which no other computer
+// reaches, refuses NODE_ENV=production, and is left out of dist/. Ctrl-C (SIGINT), SIGTERM or
+// closing its terminal (SIGHUP) stops it.
 import pg from 'pg'
-import { buildApp } from '../app.ts'
 import { startCluster } from '../db/cluster.ts'
 import { migrate } from '../db/migrate.ts'
-import { demoPage } from './page.ts'
-import { devVerifier } from './verify.ts'
+import { devApp } from './dev-app.ts'
+import { demoSettings, type DemoSettings } from './settings.ts'
 
 if (process.env.NODE_ENV === 'production') {
   console.error(
@@ -19,8 +20,17 @@ if (process.env.NODE_ENV === 'production') {
   process.exit(1)
 }
 
+// Before its Postgres starts, so that a bad setting costs no wait.
+let settings: DemoSettings
+try {
+  settings = demoSettings()
+} catch (err) {
+  console.error((err as Error).message)
+  process.exit(1)
+}
+
 // Set before anything starts, so that a Ctrl-C while Postgres starts is heard too.
-let app: ReturnType<typeof buildApp> | undefined
+let app: ReturnType<typeof devApp> | undefined
 let stopping: Promise<void> | undefined
 /** Stops taking requests and closes the pool, then exits, which deletes the throwaway Postgres. */
 function stop(code: number) {
@@ -49,19 +59,7 @@ try {
   const pool = new pg.Pool({ connectionString: given || cluster?.url })
   // PORT is for the tests, which ask for a free one with 0. The host is fixed.
   const port = Number(process.env.PORT ?? 3001)
-  // Its own pages, under either name of this computer, may open sockets and read its answers, and
-  // no other website's. With port 0 the port isn't known until it listens, so no page's may.
-  const origins = port === 0 ? [] : [`http://127.0.0.1:${port}`, `http://localhost:${port}`]
-  // Its pages load Socket.IO's browser file from it.
-  app = buildApp({
-    corsOrigins: origins,
-    logger: true,
-    pool,
-    serveClient: true,
-    verify: devVerifier,
-  })
-  // The two-tab demo's page, at /demo.
-  demoPage(app)
+  app = devApp({ pool, port, settings, logger: true })
   app.addHook('onClose', () => pool.end())
   // As in src/index.ts: an idle connection Postgres ends must not end the process.
   const log = app.log
@@ -83,6 +81,9 @@ try {
   await app.listen({ port, host: '127.0.0.1' })
   log.info(
     `The two-tab demo: http://127.0.0.1:${port}/demo. Dev sign-in: send Authorization: Bearer dev:<name>. Ctrl-C stops the server.`,
+  )
+  log.info(
+    `Also allowed: ${settings.webOrigin}'s pages. Connections per address: ${settings.maxConnectionsPerIp}. Sockets: ${settings.transports ? 'polling alone, WebSockets refused' : 'polling and WebSocket'}.`,
   )
 } catch (err) {
   console.error(err)

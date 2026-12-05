@@ -44,6 +44,9 @@ after(() => server?.close())
 
 const now = () => Math.floor(Date.now() / 1000)
 
+/** The uid `verify` gives for `token`. */
+const uid = async (verify: Verify, token: string) => (await verify(token)).uid
+
 /** A Firebase ID token's claims, as Google writes them for a Google sign-in, with `change`. */
 function claims(change: Record<string, unknown> = {}): JWTPayload {
   const claims: JWTPayload = {
@@ -86,8 +89,9 @@ async function refused(token: string | Promise<string>, why: string) {
   assert.doesNotMatch(inspect(err, { depth: Infinity, showHidden: true }), /aki@example\.com/)
 }
 
-test('a token as Google signs one gives its uid, and nothing else from its claims', async () => {
-  assert.deepEqual(await verify(await token()), { uid: 'uid-aki' })
+test('a token as Google signs one gives its uid and when it ends, and nothing else from its claims', async () => {
+  const exp = now() + 3600
+  assert.deepEqual(await verify(await token({ exp })), { uid: 'uid-aki', exp })
 })
 
 test('a token for another project is refused: wrong audience, or wrong issuer', async () => {
@@ -118,10 +122,8 @@ test('a token issued in the future, or signed in in the future, is refused', asy
 
 test(`times up to ${CLOCK_TOLERANCE} s ahead of this clock pass, for clocks a little off`, async () => {
   const ahead = now() + CLOCK_TOLERANCE - 2
-  assert.deepEqual(await verify(await token({ iat: ahead, auth_time: ahead })), { uid: 'uid-aki' })
-  assert.deepEqual(await verify(await token({ exp: now() - CLOCK_TOLERANCE + 2 })), {
-    uid: 'uid-aki',
-  })
+  assert.equal(await uid(verify, await token({ iat: ahead, auth_time: ahead })), 'uid-aki')
+  assert.equal(await uid(verify, await token({ exp: now() - CLOCK_TOLERANCE + 2 })), 'uid-aki')
 })
 
 test('a token with no sub, an empty one, or one over 128 characters is refused', async () => {
@@ -130,7 +132,7 @@ test('a token with no sub, an empty one, or one over 128 characters is refused',
   await refused(token({ sub: 'a'.repeat(129) }), 'sub')
   await refused(token({ sub: 42 }), 'sub')
   const longest = 'a'.repeat(128)
-  assert.deepEqual(await verify(await token({ sub: longest })), { uid: longest })
+  assert.equal(await uid(verify, await token({ sub: longest })), longest)
 })
 
 test('HS256 is refused, even signed with the public key as its secret', async () => {
@@ -171,7 +173,7 @@ test('a token with a changed claim, or no token at all, is refused', async () =>
 test("Google's keys are fetched once and kept, even for tokens naming key ids they don't have", async () => {
   const verifier = firebaseVerifier(PROJECT, keysUrl)
   const before = fetches
-  for (let i = 0; i < 3; i++) assert.deepEqual(await verifier(await token()), { uid: 'uid-aki' })
+  for (let i = 0; i < 3; i++) assert.equal(await uid(verifier, await token()), 'uid-aki')
   // A key id the keys don't have asks for them again, as for a key Google has just added, but not
   // within 30 s of the last fetch, so that forged key ids can't make the server fetch them on
   // every request.
@@ -185,16 +187,16 @@ test("the keys are kept for 6 hours, so that Google's key server failing for les
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const verifier = firebaseVerifier(PROJECT, keysUrl)
   const before = fetches
-  assert.deepEqual(await verifier(await token()), { uid: 'uid-aki' })
+  assert.equal(await uid(verifier, await token()), 'uid-aki')
   t.mock.timers.tick(6 * 3_600_000 - 60_000)
   keysFail = true
   t.after(() => (keysFail = false))
-  assert.deepEqual(await verifier(await token()), { uid: 'uid-aki' })
+  assert.equal(await uid(verifier, await token()), 'uid-aki')
   assert.equal(fetches - before, 1)
   // Kept no longer than that, so that a key Google drops stops being taken.
   keysFail = false
   t.mock.timers.tick(2 * 60_000)
-  assert.deepEqual(await verifier(await token()), { uid: 'uid-aki' })
+  assert.equal(await uid(verifier, await token()), 'uid-aki')
   assert.equal(fetches - before, 2)
 })
 
