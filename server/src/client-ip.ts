@@ -4,7 +4,9 @@
 // address it got the request from to the end of X-Forwarded-For. A client can write anything
 // into that header before it reaches the proxy, so only the entries the trusted proxies added
 // are read, from the right (fixed choice 3): the rightmost entry a trusted hop vouches for.
-// REST (Fastify's request.ip) and the sockets read the address by this one rule.
+// With CLIENT_IP_HEADER set, an edge's header comes first (CLIENT_IP_HEADERS, below). Every limit
+// reads the address through clientIp(), REST's and the sockets', and so does the request log;
+// Fastify's request.ip follows the trust rule alone, so with the header set nothing reads it.
 import type { IncomingHttpHeaders } from 'node:http'
 import { BlockList, isIP } from 'node:net'
 
@@ -36,8 +38,9 @@ export function proxyTrust(setting: TrustProxy): Trusts | undefined {
 const family = (address: string) => (isIP(address) === 6 ? 'ipv6' : 'ipv4')
 
 /**
- * The headers an edge in front of the server writes each client's address in, over whatever the
- * client sent (CLIENT_IP_HEADER): Cloudflare's CF-Connecting-IP alone. Render puts Cloudflare and
+ * The headers an edge in front of the server writes each client's address in (CLIENT_IP_HEADER):
+ * Cloudflare's CF-Connecting-IP alone. Cloudflare refuses a request that brings one with a value
+ * of its own (403, "error code: 1000", seen on Render on 2026-12-05) and fills in an empty one. Render puts Cloudflare and
  * then a proxy of its own in front of every web service, so its X-Forwarded-For ends in
  * Cloudflare's edge and Render's proxy, and no hop count reaches the client. X-Forwarded-For and
  * X-Real-IP are whatever the client wrote, and True-Client-IP is on Cloudflare's Enterprise plan

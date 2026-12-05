@@ -145,7 +145,7 @@ test("a socket's address is read from its request by the same rule as REST's", a
 // was given, so the list reads "<whatever the caller wrote>, <client>, <Cloudflare's edge>,
 // <Render's proxy>", and no hop count reaches the client: 1 gives Render's proxy, 2 Cloudflare's
 // edge, which many visitors share. Cloudflare writes the client's address in CF-Connecting-IP on
-// every request, over whatever the caller sent (one sent by the caller is refused at the edge).
+// every request, and refuses one that brings its own with a value (403, seen on 2026-12-05).
 
 /** A Render visitor's address, Cloudflare's edge, and Render's proxy as it connects and as it adds. */
 const VISITOR = '203.0.113.5'

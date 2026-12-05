@@ -99,7 +99,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   // Unset, no header is read. Set, it is the header Cloudflare writes each visitor's address in,
-  // over whatever the visitor sent, on a host where Cloudflare is in front of every request, as on
+  // refusing a request that brings one of its own, on a host where Cloudflare is in front of every request, as on
   // Render. Anywhere else a visitor could write it, so it is opt-in, and only Cloudflare's is
   // taken: a header any client can write would let each claim a new address. A wrong one stops
   // the start in production or not, like TRUST_PROXY.
