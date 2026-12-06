@@ -259,6 +259,7 @@
   flex: 1;
   flex-direction: column;
   margin: 0;
+  position: relative;
   padding: 16px 12px 8px;
   overflow-y: auto;
   list-style: none;
@@ -349,6 +350,13 @@
   border-radius: 12px;
   background: #fff;
   box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* The message the keyboard is on, and "Show earlier messages" as an item (see RoomHistory). */
+.ab-chat-msg:focus-visible,
+.ab-chat-earlier:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: 2px;
 }
 
 /* A second message in a row from the same sender: no tag, and closer to the one before. */

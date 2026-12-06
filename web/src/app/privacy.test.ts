@@ -592,6 +592,8 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // room's history (chat's own store, its panels and its lines): 95,037 B, its code all in the
 // chat's file but its name; over eight names, 95,033 to 95,178 B, 95,091 B on average, so a new
 // name for the chat's file alone can take it past its budget. The chat 4,403 B, its CSS 1,396 B.
+// Then the room's list as one Tab stop, its keys moving among its messages: 95,018 B; over eight
+// names, 95,055 to 95,110 B, 95,083 B on average. The chat 4,859 B, its CSS 1,410 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,

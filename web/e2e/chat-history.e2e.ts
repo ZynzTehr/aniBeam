@@ -57,10 +57,14 @@ const LINE = `(() => {
   const line = document.querySelector('.ab-chat-room .ab-chat-line')
   return line && [...line.children].map((part) => part.textContent.trim()).join(' ')
 })()`
-// What has focus, by its name.
+// What has focus, by its name: its label, or its text, less any part hidden from screen readers.
 const FOCUS = `(() => {
   const part = document.activeElement
-  return part.getAttribute('aria-label') ?? part.textContent.replace(/\\s+/g, ' ').trim()
+  if (part === document.body) return 'the page'
+  if (part.labels?.length) return part.labels[0].firstElementChild.textContent.trim()
+  const copy = part.cloneNode(true)
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+  return part.getAttribute('aria-label') ?? copy.textContent.replace(/\\s+/g, ' ').trim()
 })()`
 
 /** Loads Frieren's room for episode `episode` afresh, at `size`, and waits for its scene. */
@@ -256,6 +260,72 @@ test('once a room has loaded, none of its messages is kept in the browser’s st
     false,
     "the room's messages are in localStorage",
   )
+})
+
+test('the list is one Tab stop in a room of 3 and of 120; Up and Down move between messages, Home to the oldest shown and End to the newest, and the message the keyboard is on becomes the stop', async () => {
+  // The stops from the close button to Sign in to post, the list's name the same for each room.
+  const walk = async () => {
+    await browser.evaluate(`document.querySelector('dialog[open] .ab-close').focus(); true`)
+    const stops = [await browser.evaluate<string>(FOCUS)]
+    while (stops.length < 20 && stops.at(-1) !== 'Sign in to post') {
+      await browser.press('Tab')
+      stops.push(await browser.evaluate<string>(FOCUS))
+    }
+    return stops.map((stop) => stop.replace(/Episode \d+/, 'Episode N'))
+  }
+  await open(3)
+  assert.ok(await browser.waitFor(LIST, 10_000))
+  const three = await walk()
+  await open(5)
+  assert.ok(await browser.waitFor(LIST, 10_000))
+  assert.deepEqual(await walk(), three, 'a room of 120 has other stops than a room of 3')
+  assert.deepEqual(three.slice(-2), ['Messages in Episode N', 'Sign in to post'])
+
+  // On the list, the keys: which message has focus, by its number, and whether it shows whole.
+  const at = `(() => {
+    const part = document.activeElement
+    const list = ${LIST}.getBoundingClientRect(), box = part.getBoundingClientRect()
+    const name = part.matches('.ab-chat-msg') ? Number(part.textContent.match(/(\\d+)$/)[1]) : part.matches('.ab-chat-earlier') ? 'earlier' : ${FOCUS}
+    return { name, whole: box.top >= list.top - 1 && box.bottom <= list.bottom + 1 }
+  })()`
+  await browser.evaluate(`${LIST}.focus(); true`)
+  const seen: unknown[] = []
+  for (const key of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'Home', 'ArrowUp', 'End'] as const) {
+    await browser.press(key)
+    seen.push(await browser.evaluate(at))
+  }
+  assert.deepEqual(seen, [
+    { name: 120, whole: true },
+    { name: 119, whole: true },
+    { name: 120, whole: true },
+    { name: 71, whole: true },
+    { name: 'earlier', whole: true },
+    { name: 120, whole: true },
+  ])
+  await browser.press('PageUp')
+  const page = await browser.evaluate<{ name: number; whole: boolean }>(at)
+  assert.ok(page.whole && page.name < 117, `Page Up went to ${JSON.stringify(page)}`)
+  // The message the keyboard is on is the list's one stop now, both ways.
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUS), 'Sign in to post')
+  await browser.press('Tab', true)
+  assert.deepEqual(await browser.evaluate(at), page)
+  await browser.press('Tab', true)
+  assert.equal(await browser.evaluate(FOCUS), three.at(-3))
+
+  // Show earlier messages by the keyboard: its button keeps focus while more wait, and once the
+  // last have come and it goes, focus goes to the newest of them, just above where it was.
+  await browser.evaluate(`${LIST}.focus(); true`)
+  await browser.press('Home')
+  await browser.press('ArrowUp')
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUS), 'Show earlier messages')
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`document.querySelectorAll('.ab-chat-msg').length === 100`))
+  assert.equal(await browser.evaluate(FOCUS), 'Show earlier messages')
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`document.querySelectorAll('.ab-chat-msg').length === 120`))
+  assert.deepEqual(await browser.evaluate(at), { name: 20, whole: true })
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
