@@ -214,6 +214,25 @@ test('Forward from a page that threw, on the crash screen, loads My List afresh'
   )
 })
 
+// The tab, the history entry and a screen reader's name for the page say what the crash screen
+// does, not the page that threw: index.html's title, or a title card's own.
+const CRASHED = 'Something broke · AniBeam'
+const PAGE = "AniBeam · What's hot in anime"
+
+test('the crash screen names the page “Something broke · AniBeam”, on a visit that starts there and over a title card’s name', async () => {
+  await load('/?crash', DESKTOP)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-crash h1')`, 10_000), 'no crash')
+  assert.equal(await browser.evaluate(`document.title`), CRASHED, 'on a visit that starts there')
+  await load('/', DESKTOP)
+  assert.ok(await browser.titlesShown())
+  await browser.evaluate(`document.querySelector('.ab-grid .ab-link').click(); true`)
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`, 5000))
+  assert.ok(await browser.waitFor(`document.title !== ${JSON.stringify(PAGE)}`, 5000))
+  await browser.evaluate(CRASH_HERE)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-crash h1')`, 10_000), 'no crash')
+  assert.equal(await browser.evaluate(`document.title`), CRASHED, 'over a title card’s name')
+})
+
 // With JavaScript off, index.html's <noscript> says so (the user's pick 3, 2026-12-06), in place of
 // an empty page. The dev server's page brings its stylesheet in by JavaScript, so here the words
 // show unstyled; a built page links the site's stylesheet, whose rules for them privacy.test.ts
