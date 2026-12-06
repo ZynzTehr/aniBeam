@@ -39,6 +39,10 @@ async function load(path: string, size: object) {
 // What has focus: its text, or its tag where it has none.
 const FOCUS = `(document.activeElement.textContent.trim() || document.activeElement.tagName)`
 
+// The three error screens set an apostrophe curly (’), as the app's own words do, so they read as
+// one family: a straight one (') in a screen's words fails its check.
+const STRAIGHT = "'"
+
 // "rgb(201, 0, 58)" as "#c9003a", for contrast().
 const HEX = `((rgb) => '#' + rgb.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join(''))`
 
@@ -51,6 +55,7 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
     )
     const screen = await browser.evaluate<{
       heading: string
+      words: string
       focus: string
       app: boolean
       actions: { text: string; tag: string; href: string | null }[]
@@ -70,6 +75,7 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
       const reload = document.querySelector('.ab-crash .ab-btn-ink')
       return {
         heading: document.querySelector('.ab-crash h1').textContent,
+        words: card.innerText,
         focus: ${FOCUS},
         app: Boolean(document.querySelector('.ab-app')),
         actions: [...card.querySelectorAll('button, a')].map((part) => ({
@@ -96,6 +102,7 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
     const { colors } = screen
     const at = `at ${size.width}px`
     assert.equal(screen.heading, 'Whoa. Something broke.', at)
+    assert.ok(!screen.words.includes(STRAIGHT), `a straight apostrophe in ${screen.words} ${at}`)
     assert.equal(screen.focus, 'Whoa. Something broke.', `the heading takes focus ${at}`)
     assert.equal(screen.app, false, `the app's page is gone ${at}`)
     assert.deepEqual(
@@ -248,7 +255,7 @@ test('the crash screen names the page “Something broke · AniBeam”, on a vis
 // show unstyled; a built page links the site's stylesheet, whose rules for them privacy.test.ts
 // checks.
 const NEEDS = 'AniBeam needs JavaScript.'
-const TURN_ON = "Turn JavaScript on in your browser's settings, then reload this page."
+const TURN_ON = 'Turn JavaScript on in your browser’s settings, then reload this page.'
 
 test('with JavaScript off, the page says AniBeam needs it and how to turn it on; with it on, never, at 390 and 1440 px', async () => {
   for (const size of [PHONE, DESKTOP]) {
@@ -278,6 +285,10 @@ test('with JavaScript off, the page says AniBeam needs it and how to turn it on;
         page.text.includes(TURN_ON),
         `with JavaScript off at ${size.width}px, the page doesn't say how to turn it on: ${JSON.stringify(page.text)}`,
       )
+      assert.ok(
+        !page.text.includes(STRAIGHT),
+        `a straight apostrophe in ${page.text} at ${size.width}px`,
+      )
     } finally {
       await browser.send('Emulation.setScriptExecutionDisabled', { value: false })
     }
@@ -289,6 +300,8 @@ test('with JavaScript off, the page says AniBeam needs it and how to turn it on;
 // the app's addresses by vercel.test.ts). The dev server sends every address to the app, so here
 // it is loaded at its own address, as Vite serves public files as they are. Its <main> is #main,
 // as the crash screen's is, so load() can wait for it.
+const WRONG_ADDRESS =
+  'That address isn’t part of AniBeam. It may have been mistyped, or the link may be old.'
 const FONTS = [
   'dela-gothic-one-400.woff2',
   'm-plus-rounded-1c-700.woff2',
@@ -307,6 +320,7 @@ test('the page not found shows its card, whole in the window, with Go to Discove
     )
     const page = await browser.evaluate<{
       scripts: number
+      words: string
       links: { text: string; href: string | null; height: number }[]
       card: { left: number; right: number; top: number; bottom: number }
       wide: boolean
@@ -321,6 +335,7 @@ test('the page not found shows its card, whole in the window, with Go to Discove
       const [ink, plain] = card.querySelectorAll('a')
       return {
         scripts: document.scripts.length,
+        words: card.innerText,
         links: [...document.querySelectorAll('a')].map((link) => ({
           text: link.textContent.trim(),
           href: link.getAttribute('href'),
@@ -348,6 +363,8 @@ test('the page not found shows its card, whole in the window, with Go to Discove
     const { colors } = page
     const at = `at ${size.width}px`
     assert.equal(page.scripts, 0, `the page not found runs no script ${at}`)
+    assert.ok(page.words.includes(WRONG_ADDRESS), `the page not found says ${page.words} ${at}`)
+    assert.ok(!page.words.includes(STRAIGHT), `a straight apostrophe in ${page.words} ${at}`)
     assert.deepEqual(
       page.links.map(({ text, href }) => ({ text, href })),
       [
