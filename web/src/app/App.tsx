@@ -178,10 +178,13 @@ export default function App() {
   // A visit that starts at a title's address opens its card over the page as AniList's answer
   // arrives, or a note in its place if AniList can't give it (see titleNote). Closing either goes
   // Back to the address it was opened over, or, opened at its address, puts / in its place. An
-  // address the app doesn't know becomes /, before the browser draws the page. /mood, the spec's
-  // address for the mood sliders, becomes /#pull, as they live on Discover's pull machine (the
-  // plan's D6), and the page, drawn by then, jumps there as the header's Pull does: a new address
-  // alone neither scrolls nor moves focus. Replaced, so Back never returns to /mood.
+  // address the app doesn't know becomes /, before the browser draws the page. On Vercel, only one
+  // that differs from a known one in case, as /LIST, comes this far: it answers the rest with the
+  // page not found (vercel.json, public/404.html); npm run dev and vite preview send all of them
+  // here. /mood, the spec's address for the mood sliders, becomes /#pull, as they live on
+  // Discover's pull machine (the plan's D6), and the page, drawn by then, jumps there as the
+  // header's Pull does: a new address alone neither scrolls nor moves focus. Replaced, so Back
+  // never returns to /mood.
   useLayoutEffect(() => {
     if (isMoodPath(path)) {
       replace(`/${location.search}#pull`)

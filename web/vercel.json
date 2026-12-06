@@ -1,3 +1,10 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/anime/([1-9]\\d{0,8})", "destination": "/index.html" },
+    { "source": "/anime/([1-9]\\d{0,8})/", "destination": "/index.html" },
+    { "source": "/list", "destination": "/index.html" },
+    { "source": "/list/", "destination": "/index.html" },
+    { "source": "/mood", "destination": "/index.html" },
+    { "source": "/mood/", "destination": "/index.html" }
+  ]
 }

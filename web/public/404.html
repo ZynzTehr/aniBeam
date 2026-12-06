@@ -1,0 +1,197 @@
+<!doctype html>
+<!--
+  The page for an address AniBeam doesn't have (the user's pick 2B, 2026-12-06): a page of its own,
+  so Vercel answers it with a real 404. Vercel serves this file for any address that is no file
+  and that no rewrite in web/vercel.json sends to the app. It runs no JavaScript and needs no
+  build: Vite copies web/public as it is, so everything it draws is here, the site's fonts, colors,
+  paper, card and buttons copied from web/src/styles/index.css and web/src/components/components.css
+  (the crash screen's card and .ab-btn). web/src/app/vercel.test.ts holds its colors and fonts to
+  the site's; web/e2e/error-screens.e2e.ts checks it in a browser. npm run dev and vite preview
+  send every address to the app instead, so there it shows only at /404.html.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Preloaded, as index.html does, so the fonts come before the page first draws its text. -->
+    <link
+      rel="preload"
+      href="/fonts/dela-gothic-one-400.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/m-plus-rounded-1c-700.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/m-plus-rounded-1c-800.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#f6f1e6" />
+    <title>Page not found · AniBeam</title>
+    <style>
+      /* The site's fonts as index.css declares them: optional, as there, so a font that comes after
+         the text has drawn is left out until the next visit rather than moving the card; the
+         preloads above bring them in time on nearly every visit. */
+      @font-face {
+        font-family: 'Dela Gothic One';
+        font-style: normal;
+        font-weight: 400;
+        font-display: optional;
+        src: url('/fonts/dela-gothic-one-400.woff2') format('woff2');
+      }
+
+      @font-face {
+        font-family: 'M PLUS Rounded 1c';
+        font-style: normal;
+        font-weight: 700;
+        font-display: optional;
+        src: url('/fonts/m-plus-rounded-1c-700.woff2') format('woff2');
+      }
+
+      @font-face {
+        font-family: 'M PLUS Rounded 1c';
+        font-style: normal;
+        font-weight: 800;
+        font-display: optional;
+        src: url('/fonts/m-plus-rounded-1c-800.woff2') format('woff2');
+      }
+
+      /* index.css's tokens, the same values. */
+      :root {
+        color-scheme: light;
+        --paper: #f6f1e6;
+        --ink: #141414;
+        --hot: #ff2d55;
+        --hot-text: #c9003a;
+        --border: 4px;
+        --display: 'Dela Gothic One', 'Hiragino Sans', system-ui, sans-serif;
+        --body: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', system-ui, sans-serif;
+      }
+
+      /* What Tailwind's base gives the site's pages. */
+      *,
+      ::before,
+      ::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        line-height: 1.5;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      /* The site's paper, with its faint screentone dot. */
+      body {
+        min-height: 100svh;
+        margin: 0;
+        background-color: var(--paper);
+        background-image: radial-gradient(rgb(0 0 0 / 0.07) 1px, transparent 1.3px);
+        background-size: 6px 6px;
+        color: var(--ink);
+        font-family: var(--body);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* The crash screen's card, on the plain paper, as the page for JavaScript off has it. */
+      .ab-crash {
+        display: grid;
+        min-height: 100svh;
+        place-items: center;
+        padding: 40px 16px 24px;
+      }
+
+      .ab-crash-card {
+        width: min(100%, 460px);
+        padding: 28px 24px 26px;
+        border: var(--border) solid var(--ink);
+        border-radius: 18px;
+        background: #fff;
+        box-shadow: 8px 8px 0 var(--ink);
+        font-size: 16px;
+        line-height: 1.5;
+      }
+
+      .ab-crash-card h1 {
+        margin: 0 0 12px;
+        font: 400 clamp(28px, 7vw, 36px) / 1.15 var(--display);
+      }
+
+      .ab-crash-card p {
+        margin: 0;
+      }
+
+      .ab-crash-card .ab-crash-label {
+        margin-bottom: 6px;
+        color: var(--hot-text);
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      /* The site's buttons (.ab-btn), here as links. */
+      .ab-row-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 22px;
+      }
+
+      .ab-btn {
+        display: inline-flex;
+        min-height: 48px;
+        align-items: center;
+        padding: 0 18px;
+        border: 3px solid var(--ink);
+        border-radius: 999px;
+        background: #fff;
+        box-shadow: 3px 3px 0 var(--ink);
+        color: var(--ink);
+        font: 800 15px var(--body);
+        text-decoration: none;
+        cursor: pointer;
+        transition: box-shadow 0.15s;
+      }
+
+      .ab-btn:hover {
+        box-shadow: 6px 6px 0 var(--ink);
+      }
+
+      .ab-btn-ink {
+        background: var(--ink);
+        color: #fff;
+      }
+
+      .ab-btn:focus-visible {
+        outline: 4px solid var(--hot);
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="main" class="ab-crash">
+      <div class="ab-crash-card">
+        <p class="ab-crash-label">AniBeam</p>
+        <h1>Page not found.</h1>
+        <p>
+          That address isn't part of AniBeam. It may have been mistyped, or the link may be old.
+        </p>
+        <div class="ab-row-actions">
+          <a class="ab-btn ab-btn-ink" href="/">Go to Discover</a>
+          <a class="ab-btn" href="/list">My List</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

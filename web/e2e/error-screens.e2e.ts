@@ -1,7 +1,7 @@
 // The error screens (the error-screens PR, the user's picks of 2026-12-06): the crash screen, in
-// the page's place should a bug throw while the app draws, and the message for a browser with
-// JavaScript off. In development the address ?crash throws on purpose (see main.tsx), which a
-// production build leaves out (privacy.test.ts).
+// the page's place should a bug throw while the app draws, the message for a browser with
+// JavaScript off, and the page not found. In development the address ?crash throws on purpose
+// (see main.tsx), which a production build leaves out (privacy.test.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { contrast } from '../src/lib/color.ts'
@@ -197,4 +197,124 @@ test('with JavaScript off, the page says AniBeam needs it and how to turn it on;
       await browser.send('Emulation.setScriptExecutionDisabled', { value: false })
     }
   }
+})
+
+// The page not found (the user's pick 2B, 2026-12-06): public/404.html, a page of its own with no
+// script, which Vercel serves with a 404 for any address the app doesn't know (vercel.json, held to
+// the app's addresses by vercel.test.ts). The dev server sends every address to the app, so here
+// it is loaded at its own address, as Vite serves public files as they are. Its <main> is #main,
+// as the crash screen's is, so load() can wait for it.
+const FONTS = [
+  'dela-gothic-one-400.woff2',
+  'm-plus-rounded-1c-700.woff2',
+  'm-plus-rounded-1c-800.woff2',
+]
+
+test('the page not found shows its card, whole in the window, with Go to Discover and My List, in the site’s fonts, at 390 and 1440 px', async () => {
+  for (const size of [PHONE, DESKTOP]) {
+    await load('/404.html', size)
+    assert.equal(
+      await browser.evaluate(
+        `document.querySelector('#main .ab-crash-card h1')?.textContent ?? null`,
+      ),
+      'Page not found.',
+      `no page not found at /404.html at ${size.width}px`,
+    )
+    const page = await browser.evaluate<{
+      scripts: number
+      links: { text: string; href: string | null; height: number }[]
+      card: { left: number; right: number; top: number; bottom: number }
+      wide: boolean
+      colors: Record<'label' | 'text' | 'card' | 'ink' | 'inkBack' | 'plain' | 'plainBack', string>
+      asked: string[]
+      fonts: string[]
+    }>(`(() => {
+      const card = document.querySelector('.ab-crash-card')
+      const { left, right, top, bottom } = card.getBoundingClientRect()
+      const color = (part, property) => ${HEX}(getComputedStyle(part)[property])
+      const [ink, plain] = card.querySelectorAll('a')
+      return {
+        scripts: document.scripts.length,
+        links: [...document.querySelectorAll('a')].map((link) => ({
+          text: link.textContent.trim(),
+          href: link.getAttribute('href'),
+          height: link.getBoundingClientRect().height,
+        })),
+        card: { left, right, top, bottom },
+        wide: document.documentElement.scrollWidth > innerWidth,
+        colors: {
+          label: color(card.querySelector('.ab-crash-label'), 'color'),
+          text: color(card.querySelector('p:not(.ab-crash-label)'), 'color'),
+          card: color(card, 'backgroundColor'),
+          ink: color(ink, 'color'),
+          inkBack: color(ink, 'backgroundColor'),
+          plain: color(plain, 'color'),
+          plainBack: color(plain, 'backgroundColor'),
+        },
+        asked: performance.getEntriesByType('resource').map((entry) => entry.name.split('/').pop()),
+        fonts: [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family.replaceAll('"', '') + ' ' + font.weight),
+      }
+    })()`)
+    const { colors } = page
+    const at = `at ${size.width}px`
+    assert.equal(page.scripts, 0, `the page not found runs no script ${at}`)
+    assert.deepEqual(
+      page.links.map(({ text, href }) => ({ text, href })),
+      [
+        { text: 'Go to Discover', href: '/' },
+        { text: 'My List', href: '/list' },
+      ],
+      at,
+    )
+    for (const link of page.links)
+      assert.ok(link.height >= 48, `${link.text} is ${link.height}px tall, under 48px, ${at}`)
+    const { card } = page
+    assert.ok(
+      card.left >= 0 && card.top >= 0 && card.right <= size.width && card.bottom <= size.height,
+      `the card isn't whole in the window ${at}: ${JSON.stringify(card)}`,
+    )
+    assert.equal(page.wide, false, `the page scrolls sideways ${at}`)
+    for (const [name, fore, back] of [
+      ['label', colors.label, colors.card],
+      ['text', colors.text, colors.card],
+      ['Go to Discover', colors.ink, colors.inkBack],
+      ['My List', colors.plain, colors.plainBack],
+    ])
+      assert.ok(
+        contrast(fore, back) >= 4.5,
+        `the ${name}, ${fore} on ${back}, is ${contrast(fore, back).toFixed(2)}:1 ${at}`,
+      )
+    // The site's fonts, asked for and loaded.
+    for (const file of FONTS) assert.ok(page.asked.includes(file), `${file} wasn't asked for ${at}`)
+    assert.deepEqual(
+      page.fonts.sort(),
+      ['Dela Gothic One 400', 'M PLUS Rounded 1c 700', 'M PLUS Rounded 1c 800'],
+      `the fonts loaded ${at}`,
+    )
+  }
+})
+
+test('on the page not found, Tab goes to Go to Discover, then My List, each with the site’s 4px ring; a pointer over one deepens its shadow', async () => {
+  await load('/404.html', DESKTOP)
+  const ring = `(() => {
+    const style = getComputedStyle(document.activeElement)
+    return [document.activeElement.textContent.trim(), document.activeElement.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.outlineColor, style.outlineOffset].join(' ')
+  })()`
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(ring), 'Go to Discover true solid 4px rgb(255, 45, 85) 3px')
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(ring), 'My List true solid 4px rgb(255, 45, 85) 3px')
+  // As the site's buttons do: 3px of ink shadow, 6px under a pointer.
+  const shadow = `getComputedStyle(document.querySelector('a[href="/list"]')).boxShadow`
+  assert.equal(await browser.evaluate(shadow), 'rgb(20, 20, 20) 3px 3px 0px 0px')
+  const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+    const { left, top, width, height } = document.querySelector('a[href="/list"]').getBoundingClientRect()
+    return { x: left + width / 2, y: top + height / 2 }
+  })()`)
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at })
+  assert.ok(
+    await browser.waitFor(`${shadow} === 'rgb(20, 20, 20) 6px 6px 0px 0px'`, 5_000),
+    `under a pointer, My List's shadow is ${await browser.evaluate(shadow)}`,
+  )
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
 })
