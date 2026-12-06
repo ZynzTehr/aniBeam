@@ -649,9 +649,14 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // a touch screen, all in the chat's file and its CSS: 95,140 B by the file's new name alone, 10 B
 // under the line, and 95,067 B still with both names written alike. The chat 5,001 B, its CSS
 // 1,420 B.
+// So the user chose (2026-12-06) to weigh the code every visit loads with each hashed file name
+// in it written alike (see namesAlike): 95,067 B, which only a change to that code moves, and its
+// budget set by it, as D17 says, at 95,100 B, 50 B under D17's most. The build with no chat address
+// weighs 94,875 B the same way. A file as it ships can weigh about 120 B more or less than this
+// says, by its names alone, which no change to the code can help.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_150,
+  'the JS every visit loads': 95_100,
   'the CSS': 13_050,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
@@ -687,6 +692,20 @@ function everyVisit(built: Rolldown.RolldownOutput['output']) {
   }
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => load(chunk.fileName))
   return chunks.filter((chunk) => loaded.has(chunk.fileName))
+}
+
+// The code with each hashed name the build gave a file written with zeros for its hash, as
+// chat-00000000.js. The code every visit loads names two files it loads later, the chat's and My
+// List's page (whose name follows the entry's own), and brotli packs one name better than another:
+// over twelve names for the chat's file the same code weighed 94,956 to 95,187 B, and 95,067 B each
+// time written this way. So that line is weighed this way, and moves only as its code does.
+function namesAlike(code: string, built: Rolldown.RolldownOutput['output']) {
+  let alike = code
+  for (const { fileName } of built) {
+    const name = fileName.slice(fileName.lastIndexOf('/') + 1)
+    alike = alike.replaceAll(name, name.replace(/-[\w-]{8}(\.\w+)$/, '-00000000$1'))
+  }
+  return alike
 }
 
 test('the production bundle stays within its byte budget', () => {
@@ -754,7 +773,7 @@ test('the production bundle stays within its byte budget', () => {
               : chat.includes(file)
                 ? 'the chat'
                 : 'the JS loaded only when needed'
-      ] += brotli(file.code)
+      ] += brotli(loaded.has(file.fileName) ? namesAlike(file.code, output) : file.code)
     else
       sizes[
         chatCss.includes(file.fileName)
@@ -774,9 +793,26 @@ test('the production bundle stays within its byte budget', () => {
       sizes['the chat’s CSS'] > 200,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
+  // And the names it writes alike must be found: the code every visit loads names the chat's file
+  // and My List's page as the build named them, and neither once written alike, which changes
+  // letters only, never the code's length.
+  const later = [...chat, ...page].map((chunk) => chunk.fileName.replace(/^.*\//, ''))
+  const visit = everyVisit(output).map((chunk) => chunk.code)
+  assert.deepEqual(
+    {
+      named: later.map((name) => visit.some((code) => code.includes(name))),
+      alike: later.map((name) => visit.some((code) => namesAlike(code, output).includes(name))),
+      sameLength: visit.every((code) => namesAlike(code, output).length === code.length),
+    },
+    { named: [true, true], alike: [false, false], sameLength: true },
+    `the code every visit loads should name ${later.join(' and ')}, and not once written alike`,
+  )
   // The build with no chat address, as the site ships until chat is live, is held to the same
   // budget for what every visit loads: it is what production serves meanwhile.
-  const off = everyVisit(chatOff).reduce((sum, chunk) => sum + brotli(chunk.code), 0)
+  const off = everyVisit(chatOff).reduce(
+    (sum, chunk) => sum + brotli(namesAlike(chunk.code, chatOff)),
+    0,
+  )
   const most = BUDGET['the JS every visit loads']
   const over = Object.entries(BUDGET)
     .filter(([part, budget]) => sizes[part as keyof typeof BUDGET] > budget)
