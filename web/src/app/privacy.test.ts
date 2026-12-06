@@ -645,6 +645,10 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // b148781) weighed 94,956 to 95,187 B, two of the twelve past 95,150 B; with both names written
 // alike, 95,067 B each time. So a change to the chat's file alone can take this line past 95,150 B
 // with no real growth, which needs the user's word, as any raise does.
+// Then the picker keeping the open room's chip in view as its row's width changes, and no arrows on
+// a touch screen, all in the chat's file and its CSS: 95,140 B by the file's new name alone, 10 B
+// under the line, and 95,067 B still with both names written alike. The chat 5,001 B, its CSS
+// 1,420 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,

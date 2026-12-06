@@ -180,7 +180,7 @@ const box = (selector: string) => `(() => {
 })()`
 type Box = { left: number; right: number; top: number; bottom: number; shows: boolean } | null
 
-test('on a phone General stays pinned while the chips scroll beside it; › pages the row on, ‹ back, and the open room’s chip is in view as it opens', async () => {
+test('on a narrow card General stays pinned while the chips scroll beside it; with a mouse › pages the row on, ‹ back, and the open room’s chip is in view as it opens', async () => {
   await room('/anime/1?ep=20', PHONE)
   const ROW = `document.querySelector('.ab-chat-chips')`
   const state = () =>
@@ -227,6 +227,83 @@ test('on a phone General stays pinned while the chips scroll beside it; › page
   assert.ok(await browser.waitFor(`document.querySelector('.ab-chat-page[data-way="back"]')`, 5000))
   await browser.evaluate(`document.querySelector('.ab-chat-page[data-way="back"]').click(); true`)
   assert.ok(await browser.waitFor(`${ROW}.scrollLeft === 0`, 5000), "‹ didn't page the row back")
+})
+
+// The row and the open room's chip, and whether each arrow is drawn (a touch screen hides them).
+const ROW_STATE = `(() => {
+  const drawn = (way) => {
+    const arrow = document.querySelector('.ab-chat-page[data-way="' + way + '"]')
+    return Boolean(arrow) && getComputedStyle(arrow).display !== 'none'
+  }
+  const row = document.querySelector('.ab-chat-chips')
+  return {
+    chip: ${box('.ab-chat-chip[aria-pressed="true"]')},
+    row: ${box('.ab-chat-chips')},
+    back: drawn('back'),
+    on: drawn('on'),
+    fades: getComputedStyle(row).maskImage !== 'none',
+    scrolled: row.scrollLeft,
+  }
+})()`
+type RowState = {
+  chip: Box
+  row: Box
+  back: boolean
+  on: boolean
+  fades: boolean
+  scrolled: number
+}
+// The open room's chip whole inside the row, clear of the fades at its edges (56px).
+const chipInView = ({ chip, row }: RowState) =>
+  Boolean(chip && row && chip.left >= row.left + 56 - 1 && chip.right <= row.right - 56 + 1)
+
+test('on a touch screen the row has no arrows, as a finger swipes it: it fades at each edge with more beyond it, and the open room’s chip is in view', async () => {
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  try {
+    await room('/anime/1?ep=20', PHONE)
+    const touch = await browser.evaluate<RowState>(ROW_STATE)
+    assert.deepEqual(
+      { back: touch.back, on: touch.on, fades: touch.fades, chip: chipInView(touch) },
+      { back: false, on: false, fades: true, chip: true },
+      `on a touch screen: ${JSON.stringify(touch)}`,
+    )
+    // The row still scrolls, as a swipe scrolls it, with more each way from Episode 20.
+    assert.ok(touch.scrolled > 0, 'the row is not scrolled to Episode 20')
+  } finally {
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  }
+  // With a mouse, at the same width, both arrows are drawn.
+  await room('/anime/1?ep=20', PHONE)
+  const mouse = await browser.evaluate<RowState>(ROW_STATE)
+  assert.deepEqual([mouse.back, mouse.on], [true, true], `with a mouse: ${JSON.stringify(mouse)}`)
+})
+
+test('the open room’s chip stays in view as the card narrows and widens, as a phone turned or a window resized does', async () => {
+  const size = (width: number) =>
+    browser.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height: 875,
+      deviceScaleFactor: 2,
+      mobile: true,
+    })
+  const inView = `(() => {
+    const chip = document.querySelector('.ab-chat-chip[aria-pressed="true"]').getBoundingClientRect()
+    const row = document.querySelector('.ab-chat-chips').getBoundingClientRect()
+    return chip.left >= row.left + 56 - 1 && chip.right <= row.right - 56 + 1
+  })()`
+  // Episode 5 shows without scrolling at 768px, and is past the row's end at 375px.
+  await room('/anime/1?ep=5', { width: 768, height: 875, phone: true })
+  const wide = await browser.evaluate<RowState>(ROW_STATE)
+  assert.ok(chipInView(wide), `Ep 5's chip isn't in view at 768px: ${JSON.stringify(wide)}`)
+  for (const width of [375, 768, 425]) {
+    await size(width)
+    assert.ok(
+      await browser.waitFor(inView, 5000),
+      `Ep 5's chip isn't in view once the card is ${width}px wide: ${JSON.stringify(
+        await browser.evaluate<RowState>(ROW_STATE),
+      )}`,
+    )
+  }
 })
 
 test('on a wide card Cowboy Bebop’s 26 chips all show, wrapped beside General, with no scrolling', async () => {

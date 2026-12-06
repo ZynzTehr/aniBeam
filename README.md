@@ -309,18 +309,18 @@ The browser checks run only in headless Chrome. These are still open for Phase 5
 
 ## Byte budgets now
 
-Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings (the address as long as the real one), as the site ships once chat is live; the chat server's address is in the chat's file alone, so the code every visit loads weighs the same whatever it is; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. The JS every visit loads moves with the hashed names of the chat's file and My List's page, which it names: over twelve names for the chat's file, the same code weighed 95,084 to 95,191 B, so its budget sits at D17's most, 95,150 B, above the 95,062 B it weighs now, and a new name for the chat's file alone can take it past. The build with chat off, as the site ships until chat is live, is held to the same line, at 94,789 B. The site's own stylesheet is byte for byte what main built before chat, checked by its SHA-256. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
+Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings (the address as long as the real one), as the site ships once chat is live; the chat server's address is in the chat's file alone, so the code every visit loads weighs the same whatever it is; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. The JS every visit loads moves with the hashed names of the chat's file and My List's page, which it names: over twelve names for the chat's file, the same code weighed 94,956 to 95,187 B (95,067 B each time with both names written alike), so its budget sits at D17's most, 95,150 B, above the 95,140 B it weighs now, and a new name for the chat's file alone can take it past. The build with chat off, as the site ships until chat is live, is held to the same line, at 94,789 B. The site's own stylesheet is byte for byte what main built before chat, checked by its SHA-256. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,062 of 95,150 B |
+| The JS every visit loads                     | 95,140 of 95,150 B |
 | The CSS                                      | 13,013 of 13,050 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,343 of 2,500 B   |
+| My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 5,006 of 21,000 B  |
-| The chat's CSS, a file of its own            | 1,403 of 3,000 B   |
-| Every other file                             | 358 of 500 B       |
+| The chat, a file of its own                  | 5,001 of 21,000 B  |
+| The chat's CSS, a file of its own            | 1,420 of 3,000 B   |
+| Every other file                             | 357 of 500 B       |
 
 ## Notes
 
@@ -581,7 +581,7 @@ A production build leaves the switch out (`web/src/app/privacy.test.ts` checks).
 **Rooms and addresses.** Each room has its own address: `/anime/1?ep=5` is Cowboy Bebop's Episode 5 room, and `/anime/1?ep=all` its General room. Opened there, as from a shared link or a reload, the card goes straight into that room. Picking a room changes the address in place, with no new history entry, so Back still closes the card. An `?ep` the title has no room for (`0`, `05`, an episode not aired yet) is taken out, and the picker shows. Which rooms a title has (`web/src/features/chat/rooms.ts`):
 
 - Movies, OVAs, specials, music videos, a title with one episode or no format, and one with no episode aired yet: General only, opened at once.
-- TV, TV short and ONA titles with up to 26 aired episodes: General and a chip for each aired episode. On a wide card the chips wrap onto rows. On a phone they are one row that swipes sideways, with General pinned at its left, a fade at an edge with more beyond it, and ‹ and › to page it.
+- TV, TV short and ONA titles with up to 26 aired episodes: General and a chip for each aired episode. On a wide card the chips wrap onto rows. On a narrow card, as a phone's, they are one row that swipes sideways, with General pinned at its left and a fade at an edge with more beyond it; with a mouse, ‹ and › page it, and a touch screen shows no arrows. The open room's chip stays in view as the card's width changes.
 - More than 26 aired: General, Latest (Ep N), Previous, Next and an Episode list.
 - "Aired" never reads the clock. An airing title has aired up to its next episode, less one; a finished or cancelled one, all its episodes; any other, General only. A card opened from a list doesn't know the title's status, so chat asks for the title on its own; until it answers, General is the one room.
 

@@ -117,7 +117,9 @@
 
 /* On a narrow card, General stands pinned at the start, and the chips are one row of their own
    beside it, which scrolls sideways, with room inside it for a chip's focus ring. An edge with
-   more beyond it fades, under its arrow, which pages the row on or back. */
+   more beyond it fades, under its arrow, which pages the row on or back for a mouse. A touch
+   screen draws no arrows (the user's pick, 2026-12-05): a finger swipes the row, the fade says
+   there is more, and the arrows covered the chips they stood over. */
 @media (max-width: 820px) {
   .ab-chat-picker:has(.ab-chat-row) {
     display: grid;
@@ -184,6 +186,12 @@
 
   .ab-chat-page[data-way='on'] {
     right: 0;
+  }
+
+  @media (pointer: coarse) {
+    .ab-chat-page {
+      display: none;
+    }
   }
 }
 

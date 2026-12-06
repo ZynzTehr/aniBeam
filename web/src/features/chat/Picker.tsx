@@ -83,11 +83,12 @@ const EDGE = 56
  * General, then one chip per aired episode (the user's pick after the lab, 2026-12-05). General is
  * pinned at the start, and never scrolls away. On a narrow card, as a phone's, the chips are one
  * row of their own beside it, which a finger swipes sideways: it fades at an edge with more beyond
- * it, where an arrow pages it on, ‹ back and › on, for a mouse, and the open room's chip is
- * brought into view as the room opens. On a wide card the chips wrap onto rows beside General
+ * it, where an arrow pages it on, ‹ back and › on, for a mouse alone (a touch screen draws none,
+ * chat.css). The open room's chip is brought into view as the room opens, and again as the row's
+ * width changes, as a phone turned does. On a wide card the chips wrap onto rows beside General
  * (chat.css), so 26 episodes show whole, with no scrolling. They are one Tab stop, the arrow keys,
- * Home and End moving among them, so 26 chips cost a keyboard one press, not 26; the arrows are for
- * pointers only, as the keys do what they do.
+ * Home and End moving among them, so 26 chips cost a keyboard one press, not 26; the arrows are
+ * for pointers only, as the keys do what they do.
  */
 function Chips({
   aired,
@@ -111,15 +112,6 @@ function Chips({
     const on = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
     setMore((now) => (now.back === back && now.on === on ? now : { back, on }))
   }
-  useLayoutEffect(() => {
-    const strip = row.current
-    if (!strip) return
-    measure()
-    const resized = new ResizeObserver(measure)
-    resized.observe(strip)
-    return () => resized.disconnect()
-  }, [aired])
-
   // A chip in view, by scrolling the row alone, never the card: clear of the fades at its edges.
   const show = (chip: HTMLElement) => {
     const strip = row.current
@@ -129,11 +121,25 @@ function Chips({
     else if (left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth - EDGE)
       strip.scrollLeft = left + chip.offsetWidth - strip.clientWidth + EDGE
   }
-  // The open room's chip, as the room opens.
-  useLayoutEffect(() => {
+  const showOpen = () => {
     const chip = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
     if (chip) show(chip)
-  }, [room, aired])
+  }
+  // The open room's chip, as the room opens.
+  useLayoutEffect(showOpen, [room, aired])
+  // And as the row's width changes, as a phone turned or a window resized does: a narrower row
+  // would leave the chip past its end. A swipe changes no width, so it never moves the row back.
+  useLayoutEffect(() => {
+    const strip = row.current
+    if (!strip) return
+    measure()
+    const resized = new ResizeObserver(() => {
+      showOpen()
+      measure()
+    })
+    resized.observe(strip)
+    return () => resized.disconnect()
+  }, [aired])
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const chips = [...event.currentTarget.querySelectorAll<HTMLElement>('.ab-chat-chip')]
