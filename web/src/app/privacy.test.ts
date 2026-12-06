@@ -616,13 +616,16 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // name for the chat's file alone can take it past its budget. The chat 4,403 B, its CSS 1,396 B.
 // Then the room's list as one Tab stop, its keys moving among its messages: 95,018 B; over eight
 // names, 95,055 to 95,110 B, 95,083 B on average. The chat 4,859 B, its CSS 1,410 B.
-// That is PR 2's measure, which D17 sets the budget at: 95,018 B, the build with no chat address
-// 94,998 B. The budget stays 95,150 B, the most D17 allows, rather than the measure, as the measure
-// moves with two hashed names in the code every visit loads: the chat's file's, and My List's
-// page's, which follows the entry's own. Over twelve names for the chat's file, the same code
-// weighed 95,053 to 95,166 B; over seven, with both names written alike, 95,020 B each time. So a
-// change to the chat's file alone can take this line past 95,150 B by a few bytes, which needs the
-// user's word, as any raise does.
+// Then Try again reloading the page when the chat's file fails again while the browser is online,
+// as in a tab opened before a new version of the site (fixed choice 40, see TitleCard): 95,099 B,
+// 40 B more with both names written alike (95,020 to 95,060 B).
+// That is PR 2's measure, which D17 sets the budget at: 95,099 B, the build with no chat address
+// 95,169 B (94,976 B with My List's page's name written alike). The budget stays 95,150 B, the most
+// D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
+// visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve
+// names for the chat's file, the same code weighed 95,084 to 95,191 B, three of the twelve past
+// 95,150 B; with both names written alike, 95,060 B each time. So a change to the chat's file alone
+// can take this line past 95,150 B by a few bytes, which needs the user's word, as any raise does.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,

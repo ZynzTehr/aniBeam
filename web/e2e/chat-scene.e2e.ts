@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
-import { BASE_URL, Browser, type Answer } from './browser.ts'
+import { BASE_URL, Browser, poll, type Answer } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
 import { copyIn } from './recordings.ts'
 
@@ -317,6 +317,50 @@ test('a chat file that fails to load says so under Chat about it, which keeps fo
       })`),
       { line: false, styled: '3px' },
     )
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+})
+
+test('a chat file still missing as Try again asks for it again reloads the page at its own address, room and all, but not offline', async () => {
+  // As after a new version of the site, where the chat's old file is gone for good: what comes in
+  // its place (on Vercel, the site's page) fails as the file, every time it is asked for.
+  await browser.forget()
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.failRequests(CHAT_FILE)
+  try {
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
+    const line = `document.querySelector('dialog.ab-card [role="alert"] .ab-retry')`
+    const how = `performance.getEntriesByType('navigation')[0].type`
+    assert.ok(await browser.waitFor(line, 10_000), 'no line as the room’s address opened')
+    // The first failure only says so: the page reloads for Try again, never on its own.
+    assert.equal(await browser.evaluate(how), 'navigate')
+    await browser.evaluate(`window.abSamePage = true; ${line}.focus(); true`)
+    await browser.press('Enter')
+    assert.ok(
+      await browser.waitFor(`!window.abSamePage && ${how} === 'reload' && ${line}`, 10_000),
+      'Try again didn’t reload the page',
+    )
+    assert.equal(
+      await browser.evaluate('location.pathname + location.search'),
+      '/anime/154587?ep=5',
+    )
+
+    // Offline, a reload would bring only the browser's own error page, so the line stays.
+    await browser.evaluate(
+      `Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); window.abSamePage = true; ${line}.focus(); true`,
+    )
+    const failed = () => requests.filter(({ url, error }) => CHAT_FILE.test(url) && error).length
+    const before = failed()
+    await browser.press('Enter')
+    assert.ok(await poll(async () => failed() > before, 10_000), 'Try again asked for nothing')
+    // Back online, the next Try again loads it, in the same page.
+    await browser.failRequests(null)
+    await browser.evaluate(`delete navigator.onLine; ${line}.focus(); true`)
+    await browser.press('Enter')
+    assert.ok(await browser.waitFor(SCENE, 10_000), 'Try again opened no scene once online')
+    assert.equal(await browser.evaluate('window.abSamePage'), true, 'the page reloaded offline')
+  } finally {
+    await browser.failRequests(null)
     await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
 })

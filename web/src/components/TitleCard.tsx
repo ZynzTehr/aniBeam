@@ -202,13 +202,17 @@ export function TitleCard({
   // pressed, and the scene shows in the details' place until its Details is pressed. A file that
   // fails to come, as offline, or after a new version of the site took its name away, says so
   // under the button, which keeps focus, with Try again (the plan's fixed choice 40): Chat is false
-  // then.
+  // then. Try again asks for it again. If that fails too while the browser is online, the file is
+  // gone for good (a new version of the site, whose page Vercel sends in its place), or the browser
+  // kept the first failure, so the page reloads at its own address, which reopens the card, and its
+  // room where the address names one. Offline, a reload would bring only the browser's own error
+  // page, so the line stays.
   const [Chat, setChat] = useState<ChatScene | null | false>(null)
   const chatButton = useRef<HTMLButtonElement>(null)
-  const openChat = () =>
+  const openChat = (again?: boolean) =>
     void loadChat?.().then(
       (scene) => setChat(() => scene),
-      () => setChat(false),
+      () => (again && navigator.onLine ? location.reload() : setChat(false)),
     )
   // Opened at a chat room's address (?ep=, see lib/route.ts), as from a shared link or a reload
   // there, the card goes straight into chat, as a press would: there is no button with chat off.
@@ -359,7 +363,7 @@ export function TitleCard({
               Open on AniList
             </a>
             {chatAddress ? (
-              <button ref={chatButton} type="button" className="ab-btn" onClick={openChat}>
+              <button ref={chatButton} type="button" className="ab-btn" onClick={() => openChat()}>
                 Chat about it
               </button>
             ) : (
@@ -386,7 +390,8 @@ export function TitleCard({
           </div>
           {Chat === false && (
             <p role="alert">
-              Chat couldn’t load. <RetryButton headingId="ab-card-title" onRetry={openChat} />
+              Chat couldn’t load.{' '}
+              <RetryButton headingId="ab-card-title" onRetry={() => openChat(true)} />
             </p>
           )}
           <TitleDetails media={media} />
