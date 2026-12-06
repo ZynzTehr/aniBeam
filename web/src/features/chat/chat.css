@@ -4,17 +4,21 @@
 
 /* The scene takes the whole sheet, in the details' place: the banner band and the cover go while
    it shows, as the details do (see TitleCard). And the card fits the window (the user's pick after
-   the lab, 2026-12-05): the sheet is the window's height, less its margins, and only the room's
-   messages scroll, so the bar, the picker and the composer's place at the foot are always in
-   view. The card scrolls no more meanwhile (ChatScene takes it to its top as the scene opens). */
+   the lab, 2026-12-05): the sheet takes the window's height, less its margins and the card's
+   AniList line under it while that shows (see .ab-card-status), and only the room's messages
+   scroll, so the bar, the picker and the composer's place at the foot are always in view, never
+   under the line. The card scrolls no more meanwhile (ChatScene takes it to its top as the scene
+   opens), so a part the keyboard focuses never scrolls the bar away. */
 .ab-card:has(.ab-chat-scene) {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
 .ab-sheet:has(> .ab-chat-scene) {
   display: flex;
-  height: calc(100% - 48px);
   min-height: 0;
+  flex: 1;
   flex-direction: column;
   /* Each of its parts as wide as it is: a long title cuts short in the bar, rather than widening
      the scene past the card's edge. */
@@ -28,7 +32,6 @@
 
 @media (max-width: 820px) {
   .ab-sheet:has(> .ab-chat-scene) {
-    height: calc(100% - 20px);
     padding: 0 12px;
   }
 }

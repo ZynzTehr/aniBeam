@@ -3,7 +3,8 @@
 // and the picker and the composer's place inside the card; every color it paints with what it
 // stands on, for Frieren's color and the lightest and darkest cover colors in the recordings,
 // the title's own color only as deriveAccent gives it; and the layout shift on a title's page
-// while chat opens and a room's history comes, under 0.1. Cowboy Bebop (26 episodes, chips) and
+// while chat opens and a room's history comes, under 0.1; and with the card's AniList line at its
+// foot, the bar and the composer's place still whole, the card never scrolling. Cowboy Bebop (26 episodes, chips) and
 // Frieren (28, the long-series picker) both, and the page's chat is the file's own chat server
 // (see chatServer.ts).
 import assert from 'node:assert/strict'
@@ -34,6 +35,13 @@ before(async () => {
   // copy, with the status the room rules need.
   await browser.rewriteAniList(({ request, body }: Answer) => {
     if (request.query !== QUERIES.title) return null
+    if (look.busy && request.variables.id === FRIEREN)
+      return {
+        status: 429,
+        body: { data: null, errors: [{ message: 'Too Many Requests.', status: 429 }] },
+        // A second away, so the app tries again in a second, not a minute.
+        headers: { 'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 1) },
+      }
     const media =
       request.variables.id === BEBOP.id
         ? { ...BEBOP, status: 'FINISHED' }
@@ -47,6 +55,10 @@ before(async () => {
         data: {
           Media: {
             ...media,
+            ...(look.airing && {
+              status: 'RELEASING',
+              nextAiringEpisode: { episode: 29, airingAt: 2_000_000_000 },
+            }),
             bannerImage: look.banner ? media.bannerImage : null,
             coverImage: { ...media.coverImage, color: look.color ?? media.coverImage.color },
           },
@@ -75,8 +87,9 @@ afterEach(() => {
 
 const BEBOP: Media = copyIn('list-12', 1)!
 const FRIEREN = 154587
-// How the title's answer comes (see before): with its banner or not, in its own color or this one.
-const look: { banner: boolean; color: string | null } = { banner: true, color: null }
+// How the title's answer comes (see before): with its banner or not, in its own color or this one;
+// and Frieren's, airing up to its episode 28, or AniList's 429 in its place.
+const look = { banner: true, color: null as string | null, airing: false, busy: false }
 const SIZES = [
   { width: 360, height: 640, phone: true },
   { width: 768, height: 1024 },
@@ -285,6 +298,79 @@ test('the scene paints only its own colors and the title’s accents as deriveAc
   assert.deepEqual(wrong, [], 'colors in the chat scene out of their pairs, or too faint')
   // So that a reading that misses can't pass: the title's own color, its text, is among them.
   assert.ok(checked.has('accent text'), `no text in the title's color: ${[...checked].join(', ')}`)
+})
+
+// Whether the chat's bar (its heading), Sign in to post and the card's AniList line are each whole
+// on the screen and in reach of a click at their middle; whether the card is scrolled, or could be;
+// and what has focus.
+const PLACES = `(() => {
+  const card = document.querySelector('dialog.ab-card[open]')
+  const reach = (selector) => {
+    const part = document.querySelector(selector)
+    if (!part) return 'none'
+    const { left, right, top, bottom } = part.getBoundingClientRect()
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+    return top >= 0 && bottom <= innerHeight && Boolean(hit && part.contains(hit))
+  }
+  return {
+    bar: reach('.ab-chat-title'),
+    signIn: reach('.ab-chat-sign-in'),
+    line: reach('.ab-card-status.is-shown'),
+    cardScrolled: card.scrollTop,
+    cardScrolls: card.scrollHeight > card.clientHeight,
+    focus: document.activeElement.textContent.trim(),
+  }
+})()`
+
+test('with the card’s AniList line at its foot, a room’s bar, its Sign in to post and the line are all whole and in reach, and Tab to Sign in to post scrolls nothing', async () => {
+  // The card's line (see TitleCard's status) shows while AniList answers 429 for a title opened at
+  // its address whose saved answer is out of date, as an airing title's is 6 hours on: Frieren,
+  // staged as airing, saved 7 hours ago, opened at its room for episode 5. The scene makes room
+  // for the line, as the card fits the window (the user's pick after the lab): the card never
+  // scrolls, and the composer's place is always in view.
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  const whole = { bar: true, signIn: true, line: true, cardScrolled: 0, cardScrolls: false }
+  try {
+    for (const size of [{ width: 390, height: 844, phone: true }, SIZES[2]]) {
+      const where = `at ${size.width} × ${size.height}`
+      look.airing = true
+      await load(`/anime/${FRIEREN}`, size)
+      const saved = `JSON.parse(localStorage.getItem('anibeam:cache') ?? 'null')?.clientState.queries.find((query) => query.queryKey[2]?.id === ${FRIEREN})`
+      assert.ok(await browser.waitFor(saved, 5000), `${where}: Frieren's answer was never saved`)
+      await browser.evaluate(`(() => {
+        const copy = JSON.parse(localStorage.getItem('anibeam:cache'))
+        copy.clientState.queries.find((query) => query.queryKey[2]?.id === ${FRIEREN}).state.dataUpdatedAt -= 7 * 60 * 60_000
+        localStorage.setItem('anibeam:cache', JSON.stringify(copy))
+        return true
+      })()`)
+      look.busy = true
+      await browser.load({ ...size, reduceMotion: true, url: at(`/anime/${FRIEREN}?ep=5`) })
+      assert.ok(
+        await browser.waitFor(
+          `document.querySelector('dialog.ab-card[open] .ab-card-status.is-shown') && ${SCENE}?.dataset.room === 'anime:${FRIEREN}:ep:5' && document.querySelector('.ab-chat-msg')`,
+          10_000,
+        ),
+        `${where}: no room with the card's line at its foot`,
+      )
+      await browser.animationsDone()
+      const opened = await browser.evaluate<Record<string, unknown>>(PLACES)
+      await browser.evaluate(`document.querySelector('.ab-chat-list').focus(); true`)
+      await browser.press('Tab')
+      seen[where] = {
+        opened: { ...opened, focus: undefined },
+        tabbed: await browser.evaluate(PLACES),
+      }
+      want[where] = {
+        opened: { ...whole, focus: undefined },
+        tabbed: { ...whole, focus: 'Sign in to post' },
+      }
+      look.busy = false
+    }
+  } finally {
+    look.airing = look.busy = false
+  }
+  assert.deepEqual(seen, want)
 })
 
 test('on a title’s page, the layout shift while chat opens, a room is picked and its history comes is under 0.1', async () => {

@@ -631,7 +631,9 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // (its failure line, the scene's place, the ?ep effect), which nothing there could show. Each asks
 // the chat's address first now, which the build folds: 94,789 B with chat off, and with chat on
 // byte for byte as it was.
-// That is PR 2's measure, which D17 sets the budget at: 95,149 B, the build with no chat address
+// Then the scene making room for the card's AniList line (chat.css), a new name for the chat's
+// file and its CSS: 95,063 B, 95,070 B with both names written alike. The chat's CSS 1,399 B.
+// That is PR 2's measure, which D17 sets the budget at: 95,063 B, the build with no chat address
 // 94,789 B. The budget stays 95,150 B, the most
 // D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
 // visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve
