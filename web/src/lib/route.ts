@@ -19,6 +19,30 @@ export function titleIdFrom(pathname: string): number | null {
 /** A title's address, which titleIdFrom reads back: /anime/154587 for 154587. */
 export const titlePath = (id: number) => `/anime/${id}`
 
+// A chat room in a title's address (the Phase 7 plan's fixed choice 11): ?ep=all, its General
+// room, or ?ep= an episode's number, from 1, with no leading zero, of at most 5 digits, as the chat
+// server's room key has it (shared/src/room-key.ts). Which episodes have rooms is the chat's to say
+// (features/chat/rooms.ts), as it alone knows which have aired.
+
+/**
+ * The room an address's query names in its ep: 'all' for ?ep=all, 5 for ?ep=5; null for an ep in
+ * no room's form, such as 0, 05, abc or 1e3, which the chat corrects to its picker; undefined with
+ * no ep, as on every address but a chat room's.
+ */
+export function episodeFrom(search: string): 'all' | number | null | undefined {
+  const ep = new URLSearchParams(search).get('ep')
+  if (ep === null || ep === 'all') return ep ?? undefined
+  return /^[1-9]\d{0,4}$/.test(ep) ? Number(ep) : null
+}
+
+/** An address's query without its ep (see episodeFrom), '' if nothing else is left of it. */
+export function withoutEpisode(search: string) {
+  const params = new URLSearchParams(search)
+  params.delete('ep')
+  const rest = `${params}`
+  return rest && `?${rest}`
+}
+
 /** Whether an address's path is My List's: /list, or /list/. */
 export const isListPath = (pathname: string) => /^\/list\/?$/.test(pathname)
 

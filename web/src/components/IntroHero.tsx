@@ -1,6 +1,7 @@
 import type { MouseEvent as ClickEvent, Ref } from 'react'
 import type { Media } from '../features/anime/queries.ts'
 import { accentVars } from '../features/theming/deriveAccent.ts'
+import { chatAddress } from '../lib/chat.ts'
 import { markBroken, markLoaded } from './cover.ts'
 import { coverFan } from './coverFan.ts'
 import { cssVars } from './cssVars.ts'
@@ -70,9 +71,12 @@ export function IntroHero({
         </span>{' '}
         <span>What&rsquo;s new.</span> <span>Talk about it.</span>
       </h1>
+      {/* Chat's line follows chat's switch, as the title card's button does (see lib/chat.ts): each
+          way one string, which a build keeps alone, as the switch is set as it builds. */}
       <p className="ab-intro-lede">
-        See what&rsquo;s trending this week, pull a random pick for your mood, or dig through past
-        decades. Coming soon: chat with other fans about the shows, movies and OVAs you love.
+        {chatAddress
+          ? 'See what’s trending this week, pull a random pick for your mood, or dig through past decades. Then chat with other fans about the shows, movies and OVAs you love.'
+          : 'See what’s trending this week, pull a random pick for your mood, or dig through past decades. Coming soon: chat with other fans about the shows, movies and OVAs you love.'}
       </p>
       {/* "Sections": the page's section links, and My List's, as the header's "Site" has them. */}
       <nav ref={actionsRef} className="ab-intro-actions" aria-label="Sections">

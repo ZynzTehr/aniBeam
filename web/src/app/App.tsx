@@ -44,6 +44,7 @@ import {
   titleIdFrom,
   titlePath,
   usePathname,
+  withoutEpisode,
 } from '../lib/route.ts'
 import { LIST_HREF, startSectionNav } from '../lib/sectionNav.ts'
 import { useSteadyList } from '../lib/steadyList.ts'
@@ -162,13 +163,14 @@ export default function App() {
     // the address with its query, as My List's holds its view (?tab=want), which the page under
     // the card shows. Opened while a shared title still loads at its address, before its card
     // shows, the new title takes that address's place, so closing it returns to the page under it,
-    // not to the shared title's card.
+    // not to the shared title's card, nor to its chat room (?ep=, a card's own), as the page under
+    // a card has no chat.
     const over =
       addressed === null
         ? `${path}${location.search}`
         : isOver(history.state)
           ? history.state.over
-          : `/${location.search}`
+          : `/${withoutEpisode(location.search)}`
     if (addressed !== null || location.hash) replace(over)
     push(titlePath(media.id), { over })
   }

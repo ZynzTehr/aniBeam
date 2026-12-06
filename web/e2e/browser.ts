@@ -187,6 +187,9 @@ const ANSWER_HEADERS = [
 // against that: some look at the page while a request is out. So a recorded answer comes as late.
 const ANSWER_MS = 200
 
+// AniList's API, which a recorded browser answers itself.
+const ANILIST = 'https://graphql.anilist.co/'
+
 // Where the app's own web fonts are (see Browser.holdFonts).
 const FONTS = new URL('/fonts/', BASE_URL).href
 
@@ -306,6 +309,11 @@ export class Browser {
   // What each request on hold does once let go: go on to AniList, or get its recorded answer.
   #held = new Map<string, () => Promise<unknown>>()
   #rewrite: Rewrite | null = null
+  // The addresses of the page's own requests to fail, and to hold, each held one with what lets it
+  // go on (see failRequests and holdRequests).
+  #failing: RegExp | null = null
+  #holding: RegExp | null = null
+  #heldOwn = new Map<string, () => Promise<unknown>>()
   #answering = new Set<Promise<unknown>>()
   // Requests a recorded browser had no recording for, until waitFor() or close() throws them.
   #misses = new Set<string>()
@@ -707,6 +715,31 @@ export class Browser {
   }
 
   /**
+   * Makes every request of the page's own, not AniList's nor the fonts', whose address `matches`,
+   * fail from now on, as a dropped connection does, until `null` undoes it: to stage a file of the
+   * app's that doesn't come, as when the visitor is offline. Every other request goes on as usual.
+   */
+  async failRequests(matches: RegExp | null) {
+    this.#failing = matches
+    return this.#intercept()
+  }
+
+  /**
+   * Holds every request of the page's own, not AniList's nor the fonts', whose address `matches`,
+   * from now on, unanswered, as a server that is slow to wake leaves it, until `null` lets each go
+   * on its way: to look at what the page shows meanwhile.
+   */
+  async holdRequests(matches: RegExp | null) {
+    this.#holding = matches
+    if (!matches) {
+      const held = [...this.#heldOwn.values()]
+      this.#heldOwn.clear()
+      await Promise.all(held.map((release) => release()))
+    }
+    return this.#intercept()
+  }
+
+  /**
    * Changes AniList's answers before the page sees them, to stage what AniList rarely does.
    * `rewrite` gets each answer and returns a new status and body, or null to pass it on as
    * it is. It may return headers too, sent in place of the answer's own of the same name or
@@ -726,6 +759,19 @@ export class Browser {
   #paused(params: any) {
     const { requestId, request, responseStatusCode, responseErrorReason } = params
     const go = () => this.send('Fetch.continueRequest', { requestId }).catch(() => {})
+    if (
+      (this.#failing || this.#holding) &&
+      !request.url.startsWith(ANILIST) &&
+      !request.url.startsWith(FONTS)
+    ) {
+      if (this.#failing?.test(request.url))
+        void this.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' }).catch(
+          () => {},
+        )
+      else if (this.#holding?.test(request.url)) this.#heldOwn.set(requestId, go)
+      else void go()
+      return
+    }
     if (request.url.startsWith(FONTS)) {
       if (this.#fontsHeld) this.#fontsHeld.set(requestId, go)
       else void go()
@@ -895,7 +941,7 @@ export class Browser {
   }
 
   async #intercept() {
-    const urlPattern = 'https://graphql.anilist.co/*'
+    const urlPattern = `${ANILIST}*`
     const recorded = this.aniList === 'recorded'
     const patterns = [
       // A recorded browser answers every request itself, as it is made.
@@ -905,6 +951,8 @@ export class Browser {
       ...(!recorded && this.#rewrite ? [{ urlPattern, requestStage: 'Response' }] : []),
     ]
     if (this.#fontsHeld) patterns.push({ urlPattern: `${FONTS}*`, requestStage: 'Request' })
+    // Every request of the page's own, which #paused fails, holds or lets go.
+    if (this.#failing || this.#holding) patterns.push({ urlPattern: '*', requestStage: 'Request' })
     // Answers still being rewritten go through first: switching interception off drops them.
     await Promise.all(this.#answering)
     return patterns.length ? this.send('Fetch.enable', { patterns }) : this.send('Fetch.disable')

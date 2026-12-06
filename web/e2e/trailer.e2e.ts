@@ -130,11 +130,7 @@ test('a card offers “Watch trailer” last of its actions only when its title 
     }
   }
   const expected = (trailer: boolean) => ({
-    actions: [
-      'Open on AniList',
-      'Chat about it Soon (disabled)',
-      ...(trailer ? ['Watch trailer'] : []),
-    ],
+    actions: ['Open on AniList', 'Chat about it', ...(trailer ? ['Watch trailer'] : [])],
     'from YouTube or Google': [],
     frames: 0,
   })
@@ -176,7 +172,7 @@ test('a title whose trailer AniBeam can’t play, on another site or with an id 
     await browser.rewriteAniList(null)
   }
   const none = {
-    actions: ['Open on AniList', 'Chat about it Soon (disabled)'],
+    actions: ['Open on AniList', 'Chat about it'],
     'from YouTube or Google': [],
     frames: 0,
   }

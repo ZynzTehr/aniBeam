@@ -1506,15 +1506,16 @@ test('the clamp is as tall in a fallback font as in the page’s own, and Read m
 test('Tab reaches the details’ buttons after the card’s own, each showing its focus, and Shift+Tab goes back', async () => {
   // Every interactive part is reachable by Tab, with visible focus (the acceptance checks). The
   // card's stops, from its close button: the My List row's Save, Want to try and Favorite, Open on
-  // AniList (the Soon button is disabled), Watch trailer (Frieren has one), then the details'
-  // buttons in reading order, Read more and Show spoiler tags, each with the card's focus ring,
-  // 4px in brand hot.
+  // AniList, Chat about it (live in development, where chat is on), Watch trailer (Frieren has
+  // one), then the details' buttons in reading order, Read more and Show spoiler tags, each with
+  // the card's focus ring, 4px in brand hot.
   const STOPS = [
     'Close title card',
     'Save',
     'Want to try',
     'Favorite',
     'Open on AniList',
+    'Chat about it',
     'Watch trailer',
     'Read more',
     'Show spoiler tags',
@@ -2710,6 +2711,7 @@ test('a card opened at its address keeps its title while AniList answers 429, sa
           'Want to try',
           'Favorite',
           'Open on AniList',
+          'Chat about it',
           'Watch trailer',
           'Read more',
           'Show spoiler tags',
@@ -2733,6 +2735,7 @@ test('a card opened at its address keeps its title while AniList answers 429, sa
           'Want to try',
           'Favorite',
           'Open on AniList',
+          'Chat about it',
           'Watch trailer',
           'Read more',
           'Show spoiler tags',

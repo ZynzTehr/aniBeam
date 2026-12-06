@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
-import { before, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, constants } from 'node:zlib'
 import ts from 'typescript'
@@ -13,30 +15,83 @@ const fromWeb = (path: string) => relative(web, resolve(web, path))
 // In upper case too: macOS finds '../E2E/…', and Vite keeps the case it was asked for.
 const inE2e = (path: string) => /^e2e\//i.test(fromWeb(path))
 
-// The production bundle, built in memory once for the checks below, fresh each run (web/dist can
-// be missing or out of date).
+// Stand-ins for the chat's settings (see scripts/chat-env.ts): an https:// address and the four
+// Firebase settings, as a build with chat on has them. The address is no shorter than the chat
+// server's real one, so that a build weighed here is no lighter than Vercel's.
+const CHAT_ADDRESS = 'https://stand-in-chat.example.test'
+const CHAT_ON = {
+  VITE_CHAT_API_URL: CHAT_ADDRESS,
+  VITE_FIREBASE_API_KEY: 'stand-in-api-key',
+  VITE_FIREBASE_AUTH_DOMAIN: 'stand-in.example.test',
+  VITE_FIREBASE_PROJECT_ID: 'stand-in-project',
+  VITE_FIREBASE_APP_ID: 'stand-in-app-id',
+}
+
+// The production bundle, built in memory for the checks below, fresh each run (web/dist can be
+// missing or out of date): twice (the plan's fixed choice 3). Chat is in a build only with its
+// address set as it builds (see lib/chat.ts), so `output` is built with the stand-ins above, as
+// the site ships once chat is live: it is the build weighed, and read for development-only code.
+// `chatOff` is built with no chat settings, as the site ships until then. Each build reads its
+// settings from a folder of its own, and none from this process, never from web/.env, .env.local
+// or .env.production.local, which Vite would otherwise read: what is weighed is what Vercel ships,
+// whatever a developer keeps there.
 let output: Rolldown.RolldownOutput['output']
+let chatOff: Rolldown.RolldownOutput['output']
+const settings: string[] = []
 before(async () => {
   // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
   // "production". Under NODE_ENV=test or development, import.meta.env.DEV would be true and
   // main.tsx would let the prototype in, so the font check would fail for a font load that
   // never ships.
   process.env.NODE_ENV = 'production'
-  const built = (await build({
-    root: web,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
-      // keeps no trace of where it came from, and some recordings are that small. Here a file
-      // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
-      // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
-      // are inlined as Vite does by default.
-      assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
-    },
-  })) as Rolldown.RolldownOutput
-  output = built.output
+  for (const name of Object.keys(process.env))
+    if (name.startsWith('VITE_')) delete process.env[name]
+  const builtWith = async (chat: Record<string, string>) => {
+    const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
+    settings.push(folder)
+    writeFileSync(
+      join(folder, '.env'),
+      Object.entries(chat)
+        .map(([name, value]) => `${name}=${value}`)
+        .join('\n'),
+    )
+    const built = (await build({
+      root: web,
+      envDir: folder,
+      logLevel: 'silent',
+      build: {
+        write: false,
+        // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
+        // keeps no trace of where it came from, and some recordings are that small. Here a file
+        // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
+        // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
+        // are inlined as Vite does by default.
+        assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
+      },
+    })) as Rolldown.RolldownOutput
+    return built.output
+  }
+  output = await builtWith(CHAT_ON)
+  chatOff = await builtWith({})
 })
+after(() => {
+  for (const folder of settings) rmSync(folder, { recursive: true, force: true })
+})
+
+// The chat's own files: its code, loaded only as "Chat about it" is pressed (see lib/chat.ts),
+// and its stylesheet, which comes with it (features/chat/chat.css).
+const CHAT = 'src/features/chat/'
+const fromChat = (id: string) => fromWeb(id).startsWith(CHAT)
+const chatChunks = (built: Rolldown.RolldownOutput['output']) =>
+  built.filter(
+    (file): file is Rolldown.OutputChunk => file.type === 'chunk' && file.moduleIds.some(fromChat),
+  )
+// A stylesheet a chunk brings in, which Vite notes on the chunk: as Vite brings one in, or by its
+// name, as the chat's file does its own (see features/chat/chat.ts).
+const cssOf = (chunk: Rolldown.OutputChunk) => [
+  ...(chunk.viteMetadata?.importedCss ?? []),
+  ...[...(chunk.viteMetadata?.importedAssets ?? [])].filter((name) => name.endsWith('.css')),
+]
 
 // The fonts are self-hosted so visitors' browsers never contact Google. This checks every file
 // in the build, whatever folder its code came from. The development-only prototypes do load
@@ -83,12 +138,14 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 })
 
 // Development-only code: the Phase 2 design prototypes in src/prototype, the component gallery in
-// src/gallery, and GSAP's ScrollTrigger, which only the draft scroll prototype used. main.tsx
-// opens the prototypes and the gallery by address, inside import.meta.env.DEV, which a production
-// build reads as false, so the pages, their files and the address checks are all left out. This
-// reads the build for any trace of them: a file made from their folders (a stylesheet of theirs
-// would join the app's own, under its name), a file named like one, the prototypes' switcher
-// label, the gallery's heading, ScrollTrigger's name, or a check of the address for one: the word
+// src/gallery, GSAP's ScrollTrigger, which only the draft scroll prototype used, and chat's dev
+// switch (see lib/chat.ts). main.tsx opens the prototypes and the gallery by address, inside
+// import.meta.env.DEV, which a production build reads as false, so the pages, their files and the
+// address checks are all left out, as is the dev switch. This reads the build, with chat on, for
+// any trace of them: a file made from their folders (a stylesheet of theirs would join the app's
+// own, under its name), a file named like one, the prototypes' switcher label, the gallery's
+// heading, ScrollTrigger's name, the dev switch's key in storage or its address for the dev entry
+// (npm run demo:chat), or a check of the address for one: the word
 // gallery anywhere (nothing that ships holds it), or variant as a word of its own, quoted or in
 // ?variant=, as a check names it (React DOM's font-variant and fontVariant hold it inside a word).
 // A stylesheet of theirs brought in by a CSS @import leaves no trace among the files the build was
@@ -97,7 +154,13 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 const DEVELOPMENT_ONLY = {
   folders: /^src\/(gallery|prototype)\//i,
   names: /gallery|prototype|variant/i,
-  markers: ['Design prototype switcher', 'AniBeam component gallery', 'ScrollTrigger'],
+  markers: [
+    'Design prototype switcher',
+    'AniBeam component gallery',
+    'ScrollTrigger',
+    'anibeam:chat:dev',
+    '127.0.0.1:3001',
+  ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
 }
 
@@ -190,23 +253,29 @@ test('nothing in web/public is named like a development-only page', () => {
 // Tailwind makes a utility of any word that names one in the files it reads, even in a comment, so
 // styles/index.css has it read only the app's own code. These are canaries: utilities named only
 // in files it mustn't read, in the tests (such as this comment's italic and underline), the
-// prototypes, the gallery and the scripts. A rule for any of them in the production stylesheet
-// means Tailwind read where it shouldn't. Its rule for sr-only, which the app uses, shows it still
-// reads the app.
+// prototypes, the gallery, the scripts and the chat's code, which has a stylesheet of its own, so
+// the site's stays as it is whatever the chat's code says. A rule for any of them in the
+// production stylesheet means Tailwind read where it shouldn't. Its rule for sr-only, which the
+// app uses, shows it still reads the app.
 const CANARIES = {
   italic: 'src/app/privacy.test.ts',
   underline: 'src/app/privacy.test.ts',
   overline: 'src/prototype/Prototype.tsx',
   capitalize: 'src/gallery/Gallery.tsx',
   'line-through': 'scripts/refresh-samples.ts',
+  grayscale: 'src/features/chat/ChatScene.tsx',
 }
 
-// The production stylesheet, as text.
-const productionCss = () =>
-  output
+// The production stylesheet, as text: the site's own, which every visit loads, without the chat's,
+// which comes with the chat's code (see chatChunks).
+const productionCss = () => {
+  const chats = new Set(chatChunks(output).flatMap(cssOf))
+  return output
     .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
+    .filter((file) => !chats.has(file.fileName))
     .map((file) => (file.type === 'asset' ? Buffer.from(file.source).toString('utf8') : ''))
     .join('\n')
+}
 
 test("the production stylesheet is made from the app's own code, not its tests or development pages", () => {
   const css = productionCss()
@@ -224,6 +293,27 @@ test("the production stylesheet is made from the app's own code, not its tests o
       .map(([utility, file]) => `.${utility}, named in ${file}`),
     [],
     "the production stylesheet has rules for words found only in files Tailwind mustn't read",
+  )
+})
+
+// The site's own stylesheet, which every visit loads, byte for byte as main built it before chat
+// (b433f3b), by its SHA-256 (the plan's fixed choice 6): chat's look lives in chat's own
+// stylesheet, and Tailwind never reads chat's code, so no chat PR of Phase 7 changes a byte of it,
+// whether the build has chat or not. A later change to the site's own look puts the new file's
+// SHA-256 here, with its reason.
+const SITE_CSS = '6138863984b302a1d70adb30901c16416bd713e120a3c3b2eb8e5d81d36089dc'
+
+test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
+  const sha256 = (built: Rolldown.RolldownOutput['output']) =>
+    built
+      .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
+      .filter((file) => !chatChunks(built).flatMap(cssOf).includes(file.fileName))
+      .map((file) =>
+        file.type === 'asset' ? createHash('sha256').update(file.source).digest('hex') : '',
+      )
+  assert.deepEqual(
+    { on: sha256(output), off: sha256(chatOff) },
+    { on: [SITE_CSS], off: [SITE_CSS] },
   )
 })
 
@@ -497,13 +587,82 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // covers' stamps, which leave out what it says: the JS 94,805 B, 93 B more, within its budget.
 // Then a match's rarity, its stamp's words and its period in one span, so no period stands alone
 // in its name: the JS 94,868 B, 63 B more, within its budget.
+// Then Phase 7's chat (its plan's D17, which the user agreed to: the JS every visit loads may rise
+// to 95,150 B at most, in measured steps, and chat's own files get lines of their own). From here
+// the bundle weighed is the one with chat on, built with stand-ins for its settings, as the site
+// ships once chat is live (see before() above). Chat's code is a file of its own, loaded as "Chat
+// about it" is pressed, with its stylesheet beside it, so neither counts with what every visit
+// loads: the chat, 21,000 B (socket.io-client alone, 11,669 B as the lab measured it, plus the
+// scene, its list, the picker and the session, about 5,500 to 8,000 B, a guess), and the chat's
+// CSS, 3,000 B (the scene, the list, the page turn and the sign-in sheet, 1,800 to 2,600 B, a
+// guess), while the site's own CSS stays byte for byte as it was. Then 95,050 B for the JS every
+// visit loads with chat's switch (lib/chat.ts), the title card's live "Chat about it", the import()
+// of the chat's file with its stylesheet's name, and the scene in the details' place, the intro's
+// line following the switch: 95,037 B, 169 B more (the build with no chat address, as the site
+// ships until chat is live, is 95,034 B, with the switch's other side); the chat 455 B, and its
+// CSS 380 B. A change to the chat's file alone renames it, and in trials the new name in the
+// import moved the JS every visit loads by as much as 150 B, its bytes uncompressed the same.
+// Then 95,150 B, the most D17 allows, with the address's chat room (?ep=, episodeFrom and
+// withoutEpisode in lib/route.ts), the card opening straight into chat at one, and a title opened
+// under it leaving the room behind (App's open), and the intro's line one string each way:
+// 95,098 B, 61 B more (the build with no chat address 95,016 B); in trials of eight names for the
+// chat's file, 94,985 to 95,239 B, 95,101 B on average. The chat 1,690 B with the room rules and
+// the picker, and its CSS 507 B. Then the scene's frame (the room, the composer's place, the
+// picker's pinned General and its row of chips), its stylesheet brought in by the chat's own file,
+// no longer by a list of Vite's in the code every visit loads (see features/chat/chat.ts), and the
+// line under Chat about it when chat fails to load: 95,126 B (the build with no chat address 94,998
+// B); in trials of eight names for the chat's file, 94,984 to 95,150 B, 95,080 B on average, where
+// Vite's list put them at 95,112 to 95,266 B. The chat 2,218 B, and its CSS 1,038 B. Then a
+// room's history (chat's own store, its panels and its lines): 95,037 B, its code all in the
+// chat's file but its name; over eight names, 95,033 to 95,178 B, 95,091 B on average, so a new
+// name for the chat's file alone can take it past its budget. The chat 4,403 B, its CSS 1,396 B.
+// Then the room's list as one Tab stop, its keys moving among its messages: 95,018 B; over eight
+// names, 95,055 to 95,110 B, 95,083 B on average. The chat 4,859 B, its CSS 1,410 B.
+// Then Try again reloading the page when the chat's file fails again while the browser is online,
+// as in a tab opened before a new version of the site (fixed choice 40, see TitleCard): 95,099 B,
+// 40 B more with both names written alike (95,020 to 95,060 B).
+// Then the chat server's address read in the chat's own file alone (features/chat/address.ts),
+// where the code every visit loads kept it too, weighing its length on every visit: with the real
+// address's length it weighed 95,162 B, 95,128 B with both names written alike, more than this
+// check saw with a shorter stand-in. The stand-in is now as long as the real address, and neither
+// is in that code: 95,149 B, 95,070 B with both names written alike, whatever the address.
+// Then the build with no chat address, as the site ships until chat is live, weighed here too,
+// against the same line: it weighed 95,169 B, over it, with the title card's parts for chat in it
+// (its failure line, the scene's place, the ?ep effect), which nothing there could show. Each asks
+// the chat's address first now, which the build folds: 94,789 B with chat off, and with chat on
+// byte for byte as it was.
+// Then the scene making room for the card's AniList line (chat.css), a new name for the chat's
+// file and its CSS: 95,063 B, 95,070 B with both names written alike. The chat's CSS 1,399 B.
+// Then the room's Try again handing focus on, never to the page: 95,090 B, 95,070 B with both
+// names written alike. The chat 4,967 B, its CSS 1,403 B.
+// Then Forward to a closed trailer's entry going Back again while the chat scene shows, so no
+// trailer opens over it, isTrailer now one of lib/route.ts's names the chat's file imports:
+// 95,062 B, 95,067 B with both names written alike. The chat 5,006 B.
+// That is PR 2's measure, which D17 sets the budget at: 95,062 B, the build with no chat address
+// 94,789 B. The budget stays 95,150 B, the most D17 allows, rather than the measure, as the measure
+// moves with two hashed names in the code every visit loads: the chat's file's, and My List's
+// page's, which follows the entry's own. Over twelve names for the chat's file, this code (as at
+// b148781) weighed 94,956 to 95,187 B, two of the twelve past 95,150 B; with both names written
+// alike, 95,067 B each time. So a change to the chat's file alone can take this line past 95,150 B
+// with no real growth, which needs the user's word, as any raise does.
+// Then the picker keeping the open room's chip in view as its row's width changes, and no arrows on
+// a touch screen, all in the chat's file and its CSS: 95,140 B by the file's new name alone, 10 B
+// under the line, and 95,067 B still with both names written alike. The chat 5,001 B, its CSS
+// 1,420 B.
+// So the user chose (2026-12-06) to weigh the code every visit loads with each hashed file name
+// in it written alike (see namesAlike): 95,067 B, which only a change to that code moves, and its
+// budget set by it, as D17 says, at 95,100 B, 50 B under D17's most. The build with no chat address
+// weighs 94,875 B the same way. A file as it ships can weigh about 120 B more or less than this
+// says, by its names alone, which no change to the code can help.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 94_900,
+  'the JS every visit loads': 95_100,
   'the CSS': 13_050,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
+  'the chat': 21_000,
+  'the chat’s CSS': 3_000,
   'every other file': 500,
 }
 
@@ -521,10 +680,10 @@ const MOOD_SCORING = [
 const brotli = (content: string | Uint8Array) =>
   brotliCompressSync(content, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length
 
-test('the production bundle stays within its byte budget', () => {
-  // Every visit loads the entry and what it imports, but not what it imports only when asked to
-  // (import()), as it does the samples.
-  const chunks = output.filter((file) => file.type === 'chunk')
+// Every visit loads the entry and what it imports, but not what it imports only when asked to
+// (import()), as it does the samples: these chunks.
+function everyVisit(built: Rolldown.RolldownOutput['output']) {
+  const chunks = built.filter((file) => file.type === 'chunk')
   const loaded = new Set<string>()
   const load = (name: string) => {
     if (loaded.has(name)) return
@@ -532,12 +691,34 @@ test('the production bundle stays within its byte budget', () => {
     chunks.find((chunk) => chunk.fileName === name)?.imports.forEach(load)
   }
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => load(chunk.fileName))
+  return chunks.filter((chunk) => loaded.has(chunk.fileName))
+}
+
+// The code with each hashed name the build gave a file written with zeros for its hash, as
+// chat-00000000.js. The code every visit loads names two files it loads later, the chat's and My
+// List's page (whose name follows the entry's own), and brotli packs one name better than another:
+// over twelve names for the chat's file the same code weighed 94,956 to 95,187 B, and 95,067 B each
+// time written this way. So that line is weighed this way, and moves only as its code does.
+function namesAlike(code: string, built: Rolldown.RolldownOutput['output']) {
+  let alike = code
+  for (const { fileName } of built) {
+    const name = fileName.slice(fileName.lastIndexOf('/') + 1)
+    alike = alike.replaceAll(name, name.replace(/-[\w-]{8}(\.\w+)$/, '-00000000$1'))
+  }
+  return alike
+}
+
+test('the production bundle stays within its byte budget', () => {
+  const chunks = output.filter((file) => file.type === 'chunk')
+  const loaded = new Set(everyVisit(output).map((chunk) => chunk.fileName))
   const sizes: Record<keyof typeof BUDGET, number> = {
     'the JS every visit loads': 0,
     'the CSS': 0,
     'the JS loaded only when needed': 0,
     'My List’s page': 0,
     'the mood scoring': 0,
+    'the chat': 0,
+    'the chat’s CSS': 0,
     'every other file': 0,
   }
   // My List's page is loaded only when needed, or once the browser is idle after the list holds a
@@ -566,6 +747,20 @@ test('the production bundle stays within its byte budget', () => {
     [{ everyVisit: false, samples: false, holds: MOOD_SCORING }],
     `the mood scoring must be one file of its own, loaded only when needed: ${MOOD_SCORING}`,
   )
+  // The chat is loaded only as "Chat about it" is pressed, never with every visit, and in a file
+  // of its own, which holds none of the samples, with its own stylesheet, apart from the site's:
+  // a static import of the scene from code every visit loads would split it, or bring it in.
+  const chat = chatChunks(output)
+  assert.deepEqual(
+    chat.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+    })),
+    [{ everyVisit: false, samples: false, css: 1 }],
+    `the chat must be one file of its own, loaded only when needed, with its stylesheet: ${CHAT}`,
+  )
+  const chatCss = cssOf(chat[0])
   for (const file of output) {
     if (file.type === 'chunk')
       sizes[
@@ -575,25 +770,99 @@ test('the production bundle stays within its byte budget', () => {
             ? 'My List’s page'
             : scoring.includes(file)
               ? 'the mood scoring'
-              : 'the JS loaded only when needed'
-      ] += brotli(file.code)
+              : chat.includes(file)
+                ? 'the chat'
+                : 'the JS loaded only when needed'
+      ] += brotli(loaded.has(file.fileName) ? namesAlike(file.code, output) : file.code)
     else
-      sizes[file.fileName.endsWith('.css') ? 'the CSS' : 'every other file'] += brotli(file.source)
+      sizes[
+        chatCss.includes(file.fileName)
+          ? 'the chat’s CSS'
+          : file.fileName.endsWith('.css')
+            ? 'the CSS'
+            : 'every other file'
+      ] += brotli(file.source)
   }
   // So that a reading that misses can't pass, it must find the app's code, its stylesheet and its
-  // page.
+  // page, and the chat's code and stylesheet.
   assert.ok(
     sizes['the JS every visit loads'] > 50_000 &&
       sizes['the CSS'] > 5_000 &&
-      sizes['every other file'] > 200,
+      sizes['every other file'] > 200 &&
+      sizes['the chat'] > 200 &&
+      sizes['the chat’s CSS'] > 200,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
+  // And the names it writes alike must be found: the code every visit loads names the chat's file
+  // and My List's page as the build named them, and neither once written alike, which changes
+  // letters only, never the code's length.
+  const later = [...chat, ...page].map((chunk) => chunk.fileName.replace(/^.*\//, ''))
+  const visit = everyVisit(output).map((chunk) => chunk.code)
+  assert.deepEqual(
+    {
+      named: later.map((name) => visit.some((code) => code.includes(name))),
+      alike: later.map((name) => visit.some((code) => namesAlike(code, output).includes(name))),
+      sameLength: visit.every((code) => namesAlike(code, output).length === code.length),
+    },
+    { named: [true, true], alike: [false, false], sameLength: true },
+    `the code every visit loads should name ${later.join(' and ')}, and not once written alike`,
+  )
+  // The build with no chat address, as the site ships until chat is live, is held to the same
+  // budget for what every visit loads: it is what production serves meanwhile.
+  const off = everyVisit(chatOff).reduce(
+    (sum, chunk) => sum + brotli(namesAlike(chunk.code, chatOff)),
+    0,
+  )
+  const most = BUDGET['the JS every visit loads']
   const over = Object.entries(BUDGET)
     .filter(([part, budget]) => sizes[part as keyof typeof BUDGET] > budget)
     .map(([part, budget]) => `${part}: ${sizes[part as keyof typeof BUDGET]} B, over ${budget} B`)
+    .concat(off > most ? [`the JS every visit loads with chat off: ${off} B, over ${most} B`] : [])
   assert.deepEqual(
     over,
     [],
     'over budget (brotli, quality 11): if the bytes are worth it, raise its budget and say why',
   )
+})
+
+// The chat server's address is chat's own file's alone (see features/chat/address.ts): the code
+// every visit loads needs only whether chat is on, so the address there would weigh on every
+// visit, by its length, for nothing, and the stand-in's length would decide what is weighed.
+test("the code every visit loads holds no part of the chat server's address, which chat's own file holds", () => {
+  const host = new URL(CHAT_ADDRESS).host
+  const holding = (chunks: Rolldown.OutputChunk[]) =>
+    chunks.filter((chunk) => chunk.code.includes(host)).map((chunk) => chunk.fileName)
+  assert.deepEqual(
+    { 'every visit': holding(everyVisit(output)), chat: holding(chatChunks(output)).length },
+    { 'every visit': [], chat: 1 },
+  )
+})
+
+// Chat's switch (the plan's fixed choices 1 and 3): a build has chat only with its address set as
+// it builds. Without one, as the site ships until chat goes live, it holds no file of chat's, no
+// stylesheet but the site's own, and the title card says "Chat about it Soon" as the intro says
+// chat is coming soon; with the stand-in address, the chat's file and its stylesheet are there,
+// and neither Soon. Read from the code itself, in either quote the minifier may write.
+test('built with no chat address there is no chat file and the card says “Chat about it Soon”; with the stand-in address, the chat file is there', () => {
+  const read = (built: Rolldown.RolldownOutput['output']) => {
+    const code = built.map((file) => (file.type === 'chunk' ? file.code : '')).join('\n')
+    return {
+      'chat files': chatChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
+      stylesheets: built.filter((file) => file.fileName.endsWith('.css')).length,
+      'Chat about it Soon': /Chat about it ["'`][^]{0,40}["'`]Soon["'`]/.test(code),
+      'Coming soon: chat': code.includes('Coming soon: chat'),
+    }
+  }
+  assert.deepEqual(read(chatOff), {
+    'chat files': [],
+    stylesheets: 1,
+    'Chat about it Soon': true,
+    'Coming soon: chat': true,
+  })
+  assert.deepEqual(read(output), {
+    'chat files': ['src/features/chat/chat.ts'],
+    stylesheets: 2,
+    'Chat about it Soon': false,
+    'Coming soon: chat': false,
+  })
 })
