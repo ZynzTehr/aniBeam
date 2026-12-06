@@ -4,9 +4,9 @@
 // stands on, for Frieren's color and the lightest and darkest cover colors in the recordings,
 // the title's own color only as deriveAccent gives it; and the layout shift on a title's page
 // while chat opens and a room's history comes, under 0.1; and with the card's AniList line at its
-// foot, the bar and the composer's place still whole, the card never scrolling. Cowboy Bebop (26 episodes, chips) and
-// Frieren (28, the long-series picker) both, and the page's chat is the file's own chat server
-// (see chatServer.ts).
+// foot, the bar and the composer's place still whole, the card never scrolling. Cowboy Bebop (26
+// episodes, chips) and Frieren (28, the long-series picker) both, and the page's chat is the
+// file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { luminance } from '../src/lib/color.ts'

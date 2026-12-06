@@ -639,12 +639,12 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // trailer opens over it, isTrailer now one of lib/route.ts's names the chat's file imports:
 // 95,062 B, 95,067 B with both names written alike. The chat 5,006 B.
 // That is PR 2's measure, which D17 sets the budget at: 95,062 B, the build with no chat address
-// 94,789 B. The budget stays 95,150 B, the most
-// D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
-// visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve
-// names for the chat's file, the same code weighed 95,084 to 95,191 B, three of the twelve past
-// 95,150 B; with both names written alike, 95,060 B each time. So a change to the chat's file alone
-// can take this line past 95,150 B by a few bytes, which needs the user's word, as any raise does.
+// 94,789 B. The budget stays 95,150 B, the most D17 allows, rather than the measure, as the measure
+// moves with two hashed names in the code every visit loads: the chat's file's, and My List's
+// page's, which follows the entry's own. Over twelve names for the chat's file, this code (as at
+// b148781) weighed 94,956 to 95,187 B, two of the twelve past 95,150 B; with both names written
+// alike, 95,067 B each time. So a change to the chat's file alone can take this line past 95,150 B
+// with no real growth, which needs the user's word, as any raise does.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,
