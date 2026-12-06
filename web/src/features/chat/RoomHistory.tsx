@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import { chatServer } from './address.ts'
 import { roomStore, timeOf, type Failure, type Message, type RoomState } from './history.ts'
 import { REFUSALS, WORDS } from './words.ts'
@@ -16,7 +23,11 @@ const EARLIER = 'earlier'
  * spinner alone), and the line says the chat may be waking after 3 s; it says the chat can't be
  * reached, with Try again, after 75 s or a failure. An empty room says so, with the way to post
  * first, which takes focus to Sign in to post (`onFirst`). The room's box keeps its size through
- * every state, so nothing outside it moves as history comes.
+ * every state, so nothing outside it moves as history comes. Try again, pressed while it has focus,
+ * hands focus on as it goes, as the site's RetryButton does, never to the page, which would lose a
+ * keyboard user's place: to the line while history is asked for again, then to Try again if that
+ * fails too, or to the list, or the empty room's line, as history comes. Focus moved elsewhere
+ * meanwhile stays where it went.
  */
 export function RoomHistory({
   roomKey,
@@ -36,6 +47,18 @@ export function RoomHistory({
     store.current = room
     return () => room.stop()
   }, [roomKey])
+  // Where focus goes next while Try again hands it on: the part of the room that takes it.
+  const spot = useRef<HTMLElement>(null)
+  const toSpot = useCallback((part: HTMLElement | null) => {
+    spot.current = part
+  }, [])
+  const handing = useRef(false)
+  const phase = state?.phase
+  useLayoutEffect(() => {
+    if (!handing.current) return
+    if (document.activeElement === document.body) spot.current?.focus({ preventScroll: true })
+    if (phase === 'ready') handing.current = false
+  }, [phase])
   if (!state || state.phase === 'loading' || state.phase === 'waking')
     return (
       <>
@@ -45,7 +68,9 @@ export function RoomHistory({
           ))}
         </ol>
         <div className="ab-chat-line">
-          <p role="status">{state?.phase === 'waking' ? WORDS.waking : WORDS.loading}</p>
+          <p ref={toSpot} role="status" tabIndex={-1}>
+            {state?.phase === 'waking' ? WORDS.waking : WORDS.loading}
+          </p>
         </div>
       </>
     )
@@ -53,7 +78,15 @@ export function RoomHistory({
     return (
       <div className="ab-chat-line">
         <p role="status">{lineOf(state.failure)}</p>
-        <button type="button" className="ab-chat-chip" onClick={() => store.current?.retry()}>
+        <button
+          ref={toSpot}
+          type="button"
+          className="ab-chat-chip"
+          onClick={(event) => {
+            handing.current = event.currentTarget === document.activeElement
+            store.current?.retry()
+          }}
+        >
           {WORDS.tryAgain}
         </button>
       </div>
@@ -61,13 +94,22 @@ export function RoomHistory({
   if (state.messages.length === 0)
     return (
       <div className="ab-chat-line">
-        <p role="status">{WORDS.empty(name)}</p>
+        <p ref={toSpot} role="status" tabIndex={-1}>
+          {WORDS.empty(name)}
+        </p>
         <button type="button" className="ab-chat-chip" onClick={onFirst}>
           {WORDS.first}
         </button>
       </div>
     )
-  return <MessageList name={name} state={state} onEarlier={() => void store.current?.earlier()} />
+  return (
+    <MessageList
+      name={name}
+      state={state}
+      onSpot={toSpot}
+      onEarlier={() => void store.current?.earlier()}
+    />
+  )
 }
 
 /** What a failure says: the chat out of reach, the visitor offline, or a refusal in its words. */
@@ -94,27 +136,32 @@ const lineOf = (failure: Failure | null) =>
 function MessageList({
   name,
   state,
+  onSpot,
   onEarlier,
 }: {
   name: string
   state: RoomState
+  /** Given the list, where focus goes as Try again hands it on (see RoomHistory). */
+  onSpot: (list: HTMLElement) => void
   onEarlier: () => void
 }) {
   const list = useRef<HTMLOListElement>(null)
   const { messages, nextBefore, earlier } = state
 
-  // At the foot as it opens, and as the list grows shorter, unless scrolled up to read.
+  // At the foot as it opens, and as the list grows shorter, unless scrolled up to read. And the list
+  // is where Try again hands focus once history has come (see RoomHistory).
   const atFoot = useRef(true)
   useLayoutEffect(() => {
     const scroller = list.current
     if (!scroller) return
+    onSpot(scroller)
     scroller.scrollTop = scroller.scrollHeight
     const resized = new ResizeObserver(() => {
       if (atFoot.current) scroller.scrollTop = scroller.scrollHeight
     })
     resized.observe(scroller)
     return () => resized.disconnect()
-  }, [])
+  }, [onSpot])
 
   // The item the keyboard is on, by its id: the list's one Tab stop once there is one.
   const [active, setActive] = useState<string | null>(null)

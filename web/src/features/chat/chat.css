@@ -355,9 +355,11 @@
   box-shadow: 2px 2px 0 var(--ink);
 }
 
-/* The message the keyboard is on, and "Show earlier messages" as an item (see RoomHistory). */
+/* The message the keyboard is on, "Show earlier messages" as an item, and the room's line as Try
+   again hands it focus (see RoomHistory). */
 .ab-chat-msg:focus-visible,
-.ab-chat-earlier:focus-visible {
+.ab-chat-earlier:focus-visible,
+.ab-chat-line p:focus-visible {
   outline: 3px solid var(--hot);
   outline-offset: 2px;
 }

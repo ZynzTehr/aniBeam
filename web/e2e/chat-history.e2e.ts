@@ -218,19 +218,41 @@ test('the room’s panels: a second message in a row from one sender has no name
   }
 })
 
-test('with the chat server out of reach, or stopped, the room says it can’t be reached, with Try again, which reads the room once it answers', async () => {
-  await browser.failRequests(new RegExp(`^${server.address}/`))
+test('with the chat server out of reach, or stopped, the room says it can’t be reached, with Try again, which reads the room once it answers, focus staying in the room throughout', async () => {
+  // Try again, pressed, goes as the room asks again, and hands focus on, never to the page: to the
+  // line while history is on its way, to the new Try again when the chat fails again, and to the
+  // list once its messages come.
+  const chat = new RegExp(`^${server.address}/`)
+  const press = `[...document.querySelectorAll('.ab-chat-line button')].find((button) => button.textContent === 'Try again')`
+  await browser.failRequests(chat)
   try {
     await open(3)
     assert.ok(await browser.waitFor(`${LINE}?.startsWith('Chat can’t')`, 10_000), 'no line')
     assert.equal(await browser.evaluate(LINE), 'Chat can’t be reached right now. Try again')
+    await browser.evaluate(`(window.pressed = ${press}).focus(); true`)
+    await browser.press('Enter')
+    assert.ok(
+      await browser.waitFor(`${press} && ${press} !== window.pressed`, 10_000),
+      'no new Try again once the chat failed again',
+    )
+    assert.equal(await browser.evaluate(FOCUS), 'Try again', 'focus once the chat failed again')
   } finally {
     await browser.failRequests(null)
   }
-  await browser.evaluate(`document.querySelector('.ab-chat-line button').focus(); true`)
-  await browser.press('Enter')
+  await browser.holdRequests(chat)
+  try {
+    await browser.press('Enter')
+    assert.ok(
+      await browser.waitFor(`${LINE} === 'Loading messages…'`, 10_000),
+      'no line while the room was asked for again',
+    )
+    assert.equal(await browser.evaluate(FOCUS), 'Loading messages…', 'focus while asked again')
+  } finally {
+    await browser.holdRequests(null)
+  }
   assert.ok(await browser.waitFor(LIST, 10_000), 'Try again showed no messages')
   assert.equal((await browser.evaluate<string[]>(BODIES)).length, 3)
+  assert.equal(await browser.evaluate(FOCUS), 'Messages in Episode 3', 'focus once messages came')
 
   // A chat server that has stopped, as a page pointed at it finds it.
   const stopped = await ChatServer.start()
