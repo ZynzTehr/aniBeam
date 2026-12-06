@@ -57,6 +57,7 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
       card: { left: number; right: number; top: number; bottom: number }
       burst: { left: number; right: number; top: number; bottom: number }
       wide: boolean
+      starts: { words: number; buttons: number }
       colors: Record<'label' | 'text' | 'card' | 'reload' | 'reloadBack', string>
     }>(`(() => {
       const card = document.querySelector('.ab-crash-card')
@@ -79,6 +80,10 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
         card: box(card),
         burst: box(document.querySelector('.ab-crash-burst')),
         wide: document.documentElement.scrollWidth > innerWidth,
+        starts: {
+          words: card.querySelector('p:not(.ab-crash-label)').getBoundingClientRect().left,
+          buttons: reload.getBoundingClientRect().left,
+        },
         colors: {
           label: color(label, 'color'),
           text: color(card.querySelector('p:not(.ab-crash-label)'), 'color'),
@@ -111,6 +116,11 @@ test('should a bug throw as the app draws, the crash screen shows in the page’
         `the ${name} isn't whole in the window ${at}: ${JSON.stringify(part)}`,
       )
     assert.equal(screen.wide, false, `the page scrolls sideways ${at}`)
+    // Its buttons start under its words, as drawn, on a phone too.
+    assert.ok(
+      Math.abs(screen.starts.buttons - screen.starts.words) < 1,
+      `the buttons start at ${screen.starts.buttons}px, not under the words at ${screen.starts.words}px, ${at}`,
+    )
     // Its words readable: 4.5:1 or more on the card.
     for (const [name, fore, back] of [
       ['label', colors.label, colors.card],
@@ -300,6 +310,7 @@ test('the page not found shows its card, whole in the window, with Go to Discove
       links: { text: string; href: string | null; height: number }[]
       card: { left: number; right: number; top: number; bottom: number }
       wide: boolean
+      starts: { words: number; buttons: number }
       colors: Record<'label' | 'text' | 'card' | 'ink' | 'inkBack' | 'plain' | 'plainBack', string>
       asked: string[]
       fonts: string[]
@@ -317,6 +328,10 @@ test('the page not found shows its card, whole in the window, with Go to Discove
         })),
         card: { left, right, top, bottom },
         wide: document.documentElement.scrollWidth > innerWidth,
+        starts: {
+          words: card.querySelector('p:not(.ab-crash-label)').getBoundingClientRect().left,
+          buttons: ink.getBoundingClientRect().left,
+        },
         colors: {
           label: color(card.querySelector('.ab-crash-label'), 'color'),
           text: color(card.querySelector('p:not(.ab-crash-label)'), 'color'),
@@ -349,6 +364,11 @@ test('the page not found shows its card, whole in the window, with Go to Discove
       `the card isn't whole in the window ${at}: ${JSON.stringify(card)}`,
     )
     assert.equal(page.wide, false, `the page scrolls sideways ${at}`)
+    // Its buttons start under its words, as the crash screen's do.
+    assert.ok(
+      Math.abs(page.starts.buttons - page.starts.words) < 1,
+      `the buttons start at ${page.starts.buttons}px, not under the words at ${page.starts.words}px, ${at}`,
+    )
     for (const [name, fore, back] of [
       ['label', colors.label, colors.card],
       ['text', colors.text, colors.card],

@@ -310,7 +310,9 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // card on the site's plain paper, .ab-crash-plain, for index.html's <noscript>. Its words in
 // index.html, which Tailwind reads, add no utility: with the old stylesheet's rules, the build
 // with them gives the old SHA-256.
-const SITE_CSS = '99e5b436c27ae9b330011cd35abdef7339782e5b4c6895474b23b469909d1b32'
+// Then the crash screen's buttons starting under its words, as drawn, on a phone too, where the
+// phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
+const SITE_CSS = '91d0190c52db18b3aaa3d832b83467bd50c920e6bd75935934a0e9382196d757'
 
 test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -728,6 +730,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then the crash screen's own title, "Something broke · AniBeam": 95,235 B, 138 B less, as Brotli
 // packs the code with it; with no chat address 95,170 B, 2 B more. Every other file 455 B, by the
 // entry's new name. No budget moves.
+// Then the crash screen's buttons starting under its words on a phone too, where the phone's rule
+// centred them (.ab-crash-card .ab-row-actions): the CSS 13,256 B, 9 B more, within its 13,300 B,
+// again the first 50 B step over it, as the crash screen's raise set it.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

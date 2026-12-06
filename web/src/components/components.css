@@ -4339,6 +4339,12 @@ body:has(.ab-card[open], .ab-drawer[open]) {
   margin: 0;
 }
 
+/* Its buttons start under its words, as drawn, on a phone too, where the phone's rule centres every
+   other row of buttons (.ab-row-actions under 820px). */
+.ab-crash-card .ab-row-actions {
+  justify-content: flex-start;
+}
+
 .ab-crash-card .ab-crash-label {
   margin-bottom: 6px;
   color: var(--hot-text);
