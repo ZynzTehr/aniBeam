@@ -574,9 +574,15 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // ships until chat is live, is 95,034 B, with the switch's other side); the chat 455 B, and its
 // CSS 380 B. A change to the chat's file alone renames it, and in trials the new name in the
 // import moved the JS every visit loads by as much as 150 B, its bytes uncompressed the same.
+// Then 95,150 B, the most D17 allows, with the address's chat room (?ep=, episodeFrom and
+// withoutEpisode in lib/route.ts), the card opening straight into chat at one, and a title opened
+// under it leaving the room behind (App's open), and the intro's line one string each way:
+// 95,098 B, 61 B more (the build with no chat address 95,016 B); in trials of eight names for the
+// chat's file, 94,985 to 95,239 B, 95,101 B on average. The chat 1,690 B with the room rules and
+// the picker, and its CSS 507 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_050,
+  'the JS every visit loads': 95_150,
   'the CSS': 13_050,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,

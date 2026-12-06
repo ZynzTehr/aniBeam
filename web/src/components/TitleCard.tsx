@@ -12,7 +12,7 @@ import { trailerOf } from '../features/anime/trailer.ts'
 import { accentVars } from '../features/theming/deriveAccent.ts'
 import { chatAddress, loadChat, type ChatScene } from '../lib/chat.ts'
 import { reducedMotion, watchDeviceMotion } from '../lib/motion.ts'
-import { dropTrailer, isTrailer, pushedTrailer, pushTrailer } from '../lib/route.ts'
+import { dropTrailer, episodeFrom, isTrailer, pushedTrailer, pushTrailer } from '../lib/route.ts'
 import { markBroken, markLoaded } from './cover.ts'
 import { cssVars } from './cssVars.ts'
 import { ListControls } from './ListControls.tsx'
@@ -203,6 +203,11 @@ export function TitleCard({
   const [Chat, setChat] = useState<ChatScene | null>(null)
   const chatButton = useRef<HTMLButtonElement>(null)
   const openChat = () => void loadChat?.().then((chat) => setChat(() => chat.ChatScene))
+  // Opened at a chat room's address (?ep=, see lib/route.ts), as from a shared link or a reload
+  // there, the card goes straight into chat, as a press would: there is no button with chat off.
+  useEffect(() => {
+    if (episodeFrom(location.search) !== undefined) chatButton.current?.click()
+  }, [])
 
   function close() {
     if (fadesOut()) setClosing(true)

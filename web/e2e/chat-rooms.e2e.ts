@@ -1,9 +1,12 @@
 // Chat about it (the Phase 7 plan's PR 2): chat's switch, which in development is the page's own
-// dev switch (see lib/chat.ts), and the chat scene in the title card's details' place. No check
-// here reaches a chat server: the scene asks one for nothing yet.
+// dev switch (see lib/chat.ts), the chat scene in the title card's details' place, and the rooms
+// an address opens (?ep=, fixed choices 11 and 12, D8 and D9). No check here reaches a chat server:
+// the scene asks one for nothing yet.
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
-import { Browser } from './browser.ts'
+import { QUERIES, type Media } from '../src/features/anime/queries.ts'
+import { BASE_URL, Browser, type Answer } from './browser.ts'
+import { copyIn } from './recordings.ts'
 
 let browser: Browser
 // Every request the page made, from the browser's start (see watchRequests).
@@ -26,6 +29,32 @@ afterEach(() => {
 
 const DESKTOP = { width: 1440, height: 900 }
 const FRIEREN = 154587
+const at = (path: string) => new URL(path, BASE_URL).href
+const where = () => browser.evaluate<string>(`location.pathname + location.search + location.hash`)
+
+// Only Frieren's own answer is recorded (title-154587.json), so a check that has AniList answer
+// for another title on its own answers with that title as a list has it, and the status given.
+const BEBOP = copyIn('list-12', 1)!
+const AKIRA = copyIn('list-12', 47)!
+const answerFor =
+  (media: Media, status: string) =>
+  ({ request }: Answer) =>
+    request.query === QUERIES.title && request.variables.id === media.id
+      ? { status: 200, body: { data: { Media: { ...media, status } } } }
+      : null
+
+// The open chat scene, as a check reads it: the room open (its key), the picker's rooms, each
+// pressed or not, the long-series list's episode, and the picker's line.
+const SCENE = `(() => {
+  const scene = document.querySelector('dialog.ab-card[open] .ab-chat-scene')
+  return scene && {
+    room: scene.dataset.room ?? null,
+    rooms: [...scene.querySelectorAll('.ab-chat-picker button')].map((button) => button.textContent.trim() + (button.getAttribute('aria-pressed') === 'true' ? ' (pressed)' : '')),
+    episode: scene.querySelector('.ab-chat-picker select')?.value ?? null,
+    line: scene.querySelector('.ab-chat-pick-first')?.textContent ?? null,
+  }
+})()`
+const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
 
 // The dev switch (see lib/chat.ts): an address, or off. The page reads it as it loads.
 const DEV_SWITCH = 'anibeam:chat:dev'
@@ -138,6 +167,211 @@ test('with the dev switch off, the card says Chat about it Soon, disabled, and t
       'Watch trailer',
     ])
     assert.match(lede, /decades\. Coming soon: chat with other fans/)
+    assert.deepEqual(fromChat(from), [], "the chat's file loaded with chat off")
+  } finally {
+    await browser.evaluate(`localStorage.removeItem('${DEV_SWITCH}'); true`)
+  }
+})
+
+// Reloads the page and waits for the new one: Page.reload returns before it replaces the old one.
+async function reload() {
+  await browser.evaluate(`window.__beforeReload = true; true`)
+  await browser.send('Page.reload')
+  await browser.waitFor(`!window.__beforeReload && document.readyState === 'complete'`)
+}
+
+test('/anime/154587?ep=5 opens straight into chat at episode 5, and a reload stays there; an ?ep in no room’s form gives the picker, adding no history', async () => {
+  await browser.forget()
+  const five = `document.querySelector('.ab-chat-scene[data-room="anime:154587:ep:5"]')`
+  await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
+  assert.ok(await browser.waitFor(five, 10_000), 'no chat scene at episode 5')
+  const atFive = {
+    room: 'anime:154587:ep:5',
+    rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
+    episode: '5',
+    line: null,
+  }
+  assert.deepEqual(await browser.evaluate(SCENE), atFive)
+  assert.equal(await where(), '/anime/154587?ep=5')
+  await reload()
+  assert.ok(await browser.waitFor(five, 10_000), 'reloaded, no chat scene at episode 5')
+  assert.deepEqual(await browser.evaluate(SCENE), atFive)
+  assert.equal(await where(), '/anime/154587?ep=5')
+
+  // Frieren has 28 episodes: each of these gives the picker, and leaves the address, in its place.
+  for (const ep of ['0', '05', '29', 'abc', '1e3']) {
+    // The page's history entries, which a visit to the address adds one to, and its fix none.
+    const entries = await browser.evaluate<number>(`navigation.entries().length`)
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at(`/anime/154587?ep=${ep}`) })
+    assert.ok(
+      await browser.waitFor(`document.querySelector('.ab-chat-scene .ab-chat-pick-first')`, 10_000),
+      `?ep=${ep}: no picker`,
+    )
+    assert.deepEqual(
+      await browser.evaluate(SCENE),
+      {
+        room: null,
+        rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
+        episode: '',
+        line: LINE,
+      },
+      `?ep=${ep}`,
+    )
+    assert.equal(await where(), '/anime/154587', `?ep=${ep}`)
+    assert.equal(
+      await browser.evaluate(`navigation.entries().length`),
+      entries + 1,
+      `?ep=${ep}: a history entry added`,
+    )
+  }
+})
+
+test('Akira, a movie, opens General straight from Chat about it, with no picker and no picker line', async () => {
+  await browser.rewriteAniList(answerFor(AKIRA, 'FINISHED'))
+  try {
+    await browser.forget()
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/47') })
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    await pressChat()
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: 'anime:47:all',
+      rooms: [],
+      episode: null,
+      line: null,
+    })
+    assert.equal(await where(), '/anime/47?ep=all')
+  } finally {
+    await browser.rewriteAniList(null)
+  }
+})
+
+test('Cowboy Bebop, opened from a list, shows General alone with the picker line until its title answers, then a chip for each of its 26 episodes; a picked room replaces the address, and Close still goes Back', async () => {
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  assert.ok(await browser.titlesShown())
+  const panel = `document.querySelector('.ab-strip-row:not([aria-hidden]) .ab-strip-panel[href="/anime/1"]')`
+  assert.ok(await browser.waitFor(panel, 10_000), 'no Cowboy Bebop in the 1990s')
+  const before = await browser.evaluate<number>(`navigation.currentEntry.index`)
+  // Its title's answer, which says it has finished, held until the check lets it go.
+  await browser.rewriteAniList(answerFor(BEBOP, 'FINISHED'))
+  await browser.holdAniList(60_000)
+  try {
+    await browser.evaluate(`${panel}.click(); true`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    await pressChat()
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: null,
+      rooms: ['General'],
+      episode: null,
+      line: LINE,
+    })
+    assert.equal(await where(), '/anime/1')
+    await browser.holdAniList(0)
+    assert.ok(
+      await browser.waitFor(
+        `document.querySelectorAll('.ab-chat-picker button').length === 27`,
+        10_000,
+      ),
+      'no chips once the title answered',
+    )
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: null,
+      rooms: ['General', ...Array.from({ length: 26 }, (_, i) => `Ep ${i + 1}`)],
+      episode: null,
+      line: LINE,
+    })
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+  const length = await browser.evaluate<number>(`history.length`)
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Ep 26').click(); true`,
+  )
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-scene[data-room="anime:1:ep:26"]')`),
+  )
+  assert.equal(await where(), '/anime/1?ep=26')
+  assert.deepEqual(
+    await browser.evaluate(`({ length: history.length, over: history.state?.over ?? null })`),
+    { length, over: '/' },
+    'picking a room added a history entry, or lost the card’s mark',
+  )
+  await browser.evaluate(`document.querySelector('dialog[open] .ab-close').click(); true`)
+  assert.ok(
+    await browser.waitFor(
+      `!document.querySelector('dialog.ab-card') && location.pathname === '/'`,
+      5000,
+    ),
+    'Close left the card open',
+  )
+  assert.equal(await where(), '/')
+  assert.equal(
+    await browser.evaluate<number>(`navigation.currentEntry.index`),
+    before,
+    'Close put / in place of the card rather than going Back',
+  )
+})
+
+test('a title opened under a card at /anime/1?ep=5 leaves /, not /?ep=5, under its own card', async () => {
+  // Saved lists, from a visit to /, show while the shared title loads.
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  assert.ok(await browser.titlesShown())
+  await browser.rewriteAniList(answerFor(BEBOP, 'FINISHED'))
+  await browser.holdAniList(60_000)
+  try {
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/1?ep=5') })
+    assert.ok(
+      await browser.waitFor(`document.querySelectorAll('.ab-grid .ab-link').length >= 9`, 5000),
+      'no saved titles showed',
+    )
+    assert.equal(await browser.evaluate(`document.querySelector('dialog.ab-card')`), null)
+    const link = `document.querySelector('.ab-grid .ab-link:not([href="/anime/1"])')`
+    const href = await browser.evaluate<string>(`${link}.getAttribute('href')`)
+    await browser.evaluate(`${link}.click(); true`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`, 5000))
+    assert.deepEqual(
+      await browser.evaluate(
+        `({ at: location.pathname + location.search, over: history.state?.over })`,
+      ),
+      { at: href, over: '/' },
+    )
+    await browser.evaluate(`document.querySelector('dialog[open] .ab-close').click(); true`)
+    assert.ok(
+      await browser.waitFor(
+        `!document.querySelector('dialog.ab-card') && location.pathname === '/'`,
+        5000,
+      ),
+    )
+    assert.equal(await where(), '/')
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+})
+
+test('with the dev switch off, /anime/154587?ep=5 shows the details and Soon, keeps ?ep=5, and loads nothing of chat’s', async () => {
+  const from = requests.length
+  try {
+    await browser.forget()
+    await browser.load({ ...DESKTOP, reduceMotion: true })
+    await browser.evaluate(`localStorage.setItem('${DEV_SWITCH}', 'off'); true`)
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    assert.deepEqual(await browser.evaluate(ACTIONS), [
+      'Open on AniList',
+      'Chat about it Soon (disabled)',
+      'Watch trailer',
+    ])
+    assert.equal(
+      await browser.evaluate(
+        `Boolean(document.querySelector('.ab-chat-scene')) || document.querySelector('dialog.ab-card .ab-sheet-copy').hidden`,
+      ),
+      false,
+      'the details gave way to chat',
+    )
+    assert.equal(await where(), '/anime/154587?ep=5')
     assert.deepEqual(fromChat(from), [], "the chat's file loaded with chat off")
   } finally {
     await browser.evaluate(`localStorage.removeItem('${DEV_SWITCH}'); true`)

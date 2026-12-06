@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   dropTrailer,
+  episodeFrom,
   isListPath,
   isMoodPath,
   isOver,
@@ -14,6 +15,7 @@ import {
   titleIdFrom,
   titlePath,
   watchPath,
+  withoutEpisode,
 } from './route.ts'
 
 test('an address opens a title only at /anime/ and its AniList id, with or without a last slash', () => {
@@ -64,6 +66,45 @@ test('the page an address shows is its own, or under a card the one it was opene
   assert.equal(pageBeneath('/anime/1/', { over: '/' }), '/')
   for (const state of [null, {}, { over: 1 }, 'over'])
     assert.equal(pageBeneath('/anime/1', state), '/', JSON.stringify(state))
+})
+
+test('a chat room’s address names it in ?ep=: all, or an episode from 1 with no leading zero, of at most 5 digits', () => {
+  assert.equal(episodeFrom('?ep=all'), 'all')
+  assert.equal(episodeFrom('?ep=5'), 5)
+  assert.equal(episodeFrom('?ep=1180'), 1180)
+  assert.equal(episodeFrom('?ep=99999'), 99999)
+  assert.equal(episodeFrom('?tab=want&ep=12'), 12)
+  // The first ep, as URLSearchParams reads it, in any of its spellings.
+  assert.equal(episodeFrom('?ep=3&ep=4'), 3)
+  assert.equal(episodeFrom('?e%70=7'), 7)
+  // In no room's form: the chat's picker, which takes it out of the address.
+  for (const search of [
+    '?ep=0',
+    '?ep=05',
+    '?ep=abc',
+    '?ep=1e3',
+    '?ep=',
+    '?ep',
+    '?ep=ALL',
+    '?ep=-1',
+  ])
+    assert.equal(episodeFrom(search), null, search)
+  for (const search of ['?ep=5.0', '?ep= 5', '?ep=5%20', '?ep=0x5', '?ep=100000', '?ep=all1'])
+    assert.equal(episodeFrom(search), null, search)
+  // No ep: no room asked for.
+  for (const search of ['', '?', '?tab=want', '?step=5', '?epi=5', '?EP=5'])
+    assert.equal(episodeFrom(search), undefined, search)
+})
+
+test('an address’s query without its ep keeps the rest, and is empty with nothing left', () => {
+  assert.equal(withoutEpisode('?ep=5'), '')
+  assert.equal(withoutEpisode('?ep=all'), '')
+  assert.equal(withoutEpisode(''), '')
+  assert.equal(withoutEpisode('?tab=want&ep=5'), '?tab=want')
+  assert.equal(withoutEpisode('?ep=5&tab=want&fav=1'), '?tab=want&fav=1')
+  assert.equal(withoutEpisode('?ep=1&ep=2&tab=want'), '?tab=want')
+  assert.equal(withoutEpisode('?tab=want&fav=1'), '?tab=want&fav=1')
+  assert.equal(withoutEpisode('?step=5'), '?step=5')
 })
 
 test('a title’s address reads back as its id', () => {

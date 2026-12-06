@@ -66,3 +66,54 @@
   outline: 4px solid var(--hot);
   outline-offset: 2px;
 }
+
+/* The episode picker (see Picker): its rooms, General first, the open one filled in ink. */
+.ab-chat-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ab-chat-chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-chat-chip:disabled {
+  border-style: dashed;
+  color: #6b6b6b;
+  cursor: default;
+}
+
+.ab-chat-episode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-chat-episode select {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 16px var(--body);
+}
+
+.ab-chat-episode select:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* Before a room is picked: what picking one means (D9). */
+.ab-chat-pick-first {
+  max-width: 40ch;
+  margin: 24px auto;
+  font-size: 16px;
+  font-weight: 800;
+  text-align: center;
+}

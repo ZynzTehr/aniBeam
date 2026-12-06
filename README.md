@@ -313,14 +313,14 @@ Each part of the production build, compressed with Brotli at quality 11, against
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,037 of 95,050 B |
+| The JS every visit loads                     | 95,098 of 95,150 B |
 | The CSS                                      | 13,013 of 13,050 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,343 of 2,500 B   |
+| My List's page, a file of its own            | 2,347 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 455 of 21,000 B    |
-| The chat's CSS, a file of its own            | 380 of 3,000 B     |
-| Every other file                             | 378 of 500 B       |
+| The chat, a file of its own                  | 1,690 of 21,000 B  |
+| The chat's CSS, a file of its own            | 507 of 3,000 B     |
+| Every other file                             | 369 of 500 B       |
 
 ## Notes
 
