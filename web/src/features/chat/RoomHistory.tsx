@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { chatAddress } from '../../lib/chat.ts'
+import { chatServer } from './address.ts'
 import { roomStore, timeOf, type Failure, type Message, type RoomState } from './history.ts'
 import { REFUSALS, WORDS } from './words.ts'
 
@@ -32,7 +32,7 @@ export function RoomHistory({
   const [state, setState] = useState<RoomState | null>(null)
   const store = useRef<ReturnType<typeof roomStore>>(null)
   useEffect(() => {
-    const room = roomStore(chatAddress ?? '', roomKey, setState)
+    const room = roomStore(chatServer, roomKey, setState)
     store.current = room
     return () => room.stop()
   }, [roomKey])

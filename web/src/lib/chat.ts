@@ -1,5 +1,6 @@
 // Chat's switch (the plan's fixed choice 1): the chat server's address, or null while chat is off.
-// The title card's "Chat about it" and the intro's line both read it, so they never disagree.
+// The title card's "Chat about it" and the intro's line both read it, so they never disagree. Chat's
+// own file takes the address itself (see features/chat/address.ts).
 //
 // A production build has chat only with VITE_CHAT_API_URL set as it builds (on Vercel, in its
 // settings), checked as it builds (see scripts/chat-env.ts): without it, the address here is null,

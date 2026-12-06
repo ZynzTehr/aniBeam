@@ -16,9 +16,11 @@ const fromWeb = (path: string) => relative(web, resolve(web, path))
 const inE2e = (path: string) => /^e2e\//i.test(fromWeb(path))
 
 // Stand-ins for the chat's settings (see scripts/chat-env.ts): an https:// address and the four
-// Firebase settings, as a build with chat on has them.
+// Firebase settings, as a build with chat on has them. The address is no shorter than the chat
+// server's real one, so that a build weighed here is no lighter than Vercel's.
+const CHAT_ADDRESS = 'https://stand-in-chat.example.test'
 const CHAT_ON = {
-  VITE_CHAT_API_URL: 'https://chat.example.test',
+  VITE_CHAT_API_URL: CHAT_ADDRESS,
   VITE_FIREBASE_API_KEY: 'stand-in-api-key',
   VITE_FIREBASE_AUTH_DOMAIN: 'stand-in.example.test',
   VITE_FIREBASE_PROJECT_ID: 'stand-in-project',
@@ -619,7 +621,12 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // Then Try again reloading the page when the chat's file fails again while the browser is online,
 // as in a tab opened before a new version of the site (fixed choice 40, see TitleCard): 95,099 B,
 // 40 B more with both names written alike (95,020 to 95,060 B).
-// That is PR 2's measure, which D17 sets the budget at: 95,099 B, the build with no chat address
+// Then the chat server's address read in the chat's own file alone (features/chat/address.ts),
+// where the code every visit loads kept it too, weighing its length on every visit: with the real
+// address's length it weighed 95,162 B, 95,128 B with both names written alike, more than this
+// check saw with a shorter stand-in. The stand-in is now as long as the real address, and neither
+// is in that code: 95,149 B, 95,070 B with both names written alike, whatever the address.
+// That is PR 2's measure, which D17 sets the budget at: 95,149 B, the build with no chat address
 // 95,169 B (94,976 B with My List's page's name written alike). The budget stays 95,150 B, the most
 // D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
 // visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve
@@ -652,10 +659,10 @@ const MOOD_SCORING = [
 const brotli = (content: string | Uint8Array) =>
   brotliCompressSync(content, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length
 
-test('the production bundle stays within its byte budget', () => {
-  // Every visit loads the entry and what it imports, but not what it imports only when asked to
-  // (import()), as it does the samples.
-  const chunks = output.filter((file) => file.type === 'chunk')
+// Every visit loads the entry and what it imports, but not what it imports only when asked to
+// (import()), as it does the samples: these chunks.
+function everyVisit(built: Rolldown.RolldownOutput['output']) {
+  const chunks = built.filter((file) => file.type === 'chunk')
   const loaded = new Set<string>()
   const load = (name: string) => {
     if (loaded.has(name)) return
@@ -663,6 +670,12 @@ test('the production bundle stays within its byte budget', () => {
     chunks.find((chunk) => chunk.fileName === name)?.imports.forEach(load)
   }
   chunks.filter((chunk) => chunk.isEntry).forEach((chunk) => load(chunk.fileName))
+  return chunks.filter((chunk) => loaded.has(chunk.fileName))
+}
+
+test('the production bundle stays within its byte budget', () => {
+  const chunks = output.filter((file) => file.type === 'chunk')
+  const loaded = new Set(everyVisit(output).map((chunk) => chunk.fileName))
   const sizes: Record<keyof typeof BUDGET, number> = {
     'the JS every visit loads': 0,
     'the CSS': 0,
@@ -752,6 +765,19 @@ test('the production bundle stays within its byte budget', () => {
     over,
     [],
     'over budget (brotli, quality 11): if the bytes are worth it, raise its budget and say why',
+  )
+})
+
+// The chat server's address is chat's own file's alone (see features/chat/address.ts): the code
+// every visit loads needs only whether chat is on, so the address there would weigh on every
+// visit, by its length, for nothing, and the stand-in's length would decide what is weighed.
+test("the code every visit loads holds no part of the chat server's address, which chat's own file holds", () => {
+  const host = new URL(CHAT_ADDRESS).host
+  const holding = (chunks: Rolldown.OutputChunk[]) =>
+    chunks.filter((chunk) => chunk.code.includes(host)).map((chunk) => chunk.fileName)
+  assert.deepEqual(
+    { 'every visit': holding(everyVisit(output)), chat: holding(chatChunks(output)).length },
+    { 'every visit': [], chat: 1 },
   )
 })
 
