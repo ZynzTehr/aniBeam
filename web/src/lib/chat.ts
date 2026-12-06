@@ -4,11 +4,12 @@
 //
 // A production build has chat only with VITE_CHAT_API_URL set as it builds (on Vercel, in its
 // settings), checked as it builds (see scripts/chat-env.ts): without it, the address here is null,
-// the build leaves out every line of chat's code, and the card keeps "Chat about it Soon". So
-// removing the setting and building again turns chat off. In development (npm run dev) chat is on,
-// at the address in the page's own dev switch, saved in this browser, so no .env file decides
-// what the browser checks see: anibeam:chat:dev in localStorage, an address or "off", and
-// http://127.0.0.1:3001 (npm run demo:chat) with none. A production build leaves the switch out.
+// the build leaves out chat's file, and the title card's parts for it (privacy.test.ts weighs that
+// build too), and the card keeps "Chat about it Soon". So removing the setting and building again
+// turns chat off. In development (npm run dev) chat is on, at the address in the page's own dev
+// switch, saved in this browser, so no .env file decides what the browser checks see:
+// anibeam:chat:dev in localStorage, an address or "off", and http://127.0.0.1:3001 (npm run
+// demo:chat) with none. A production build leaves the switch out.
 
 /** The dev switch's key in localStorage (development only). */
 const DEV_SWITCH = 'anibeam:chat:dev'

@@ -206,7 +206,8 @@ export function TitleCard({
   // gone for good (a new version of the site, whose page Vercel sends in its place), or the browser
   // kept the first failure, so the page reloads at its own address, which reopens the card, and its
   // room where the address names one. Offline, a reload would bring only the browser's own error
-  // page, so the line stays.
+  // page, so the line stays. Each of chat's parts here asks chatAddress first, which a build folds:
+  // a build with chat off leaves them all out, as Chat, a state, can't tell it.
   const [Chat, setChat] = useState<ChatScene | null | false>(null)
   const chatButton = useRef<HTMLButtonElement>(null)
   const openChat = (again?: boolean) =>
@@ -217,7 +218,7 @@ export function TitleCard({
   // Opened at a chat room's address (?ep=, see lib/route.ts), as from a shared link or a reload
   // there, the card goes straight into chat, as a press would: there is no button with chat off.
   useEffect(() => {
-    if (episodeFrom(location.search) !== undefined) chatButton.current?.click()
+    if (chatAddress && episodeFrom(location.search) !== undefined) chatButton.current?.click()
   }, [])
 
   function close() {
@@ -388,7 +389,7 @@ export function TitleCard({
               </button>
             )}
           </div>
-          {Chat === false && (
+          {chatAddress && Chat === false && (
             <p role="alert">
               Chat couldn’t load.{' '}
               <RetryButton headingId="ab-card-title" onRetry={() => openChat(true)} />
@@ -396,7 +397,9 @@ export function TitleCard({
           )}
           <TitleDetails media={media} />
         </div>
-        {Chat && <Chat media={media} button={chatButton} onDetails={() => setChat(null)} />}
+        {chatAddress && Chat && (
+          <Chat media={media} button={chatButton} onDetails={() => setChat(null)} />
+        )}
       </article>
       {/* Why AniList holds up a newer answer for the title (spec §3I), which the card keeps
           meanwhile, with Try again once the tries end. It sits past the sheet's end, so nothing

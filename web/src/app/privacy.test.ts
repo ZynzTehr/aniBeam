@@ -626,8 +626,13 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // address's length it weighed 95,162 B, 95,128 B with both names written alike, more than this
 // check saw with a shorter stand-in. The stand-in is now as long as the real address, and neither
 // is in that code: 95,149 B, 95,070 B with both names written alike, whatever the address.
+// Then the build with no chat address, as the site ships until chat is live, weighed here too,
+// against the same line: it weighed 95,169 B, over it, with the title card's parts for chat in it
+// (its failure line, the scene's place, the ?ep effect), which nothing there could show. Each asks
+// the chat's address first now, which the build folds: 94,789 B with chat off, and with chat on
+// byte for byte as it was.
 // That is PR 2's measure, which D17 sets the budget at: 95,149 B, the build with no chat address
-// 95,169 B (94,976 B with My List's page's name written alike). The budget stays 95,150 B, the most
+// 94,789 B. The budget stays 95,150 B, the most
 // D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
 // visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve
 // names for the chat's file, the same code weighed 95,084 to 95,191 B, three of the twelve past
@@ -758,9 +763,14 @@ test('the production bundle stays within its byte budget', () => {
       sizes['the chat’s CSS'] > 200,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
+  // The build with no chat address, as the site ships until chat is live, is held to the same
+  // budget for what every visit loads: it is what production serves meanwhile.
+  const off = everyVisit(chatOff).reduce((sum, chunk) => sum + brotli(chunk.code), 0)
+  const most = BUDGET['the JS every visit loads']
   const over = Object.entries(BUDGET)
     .filter(([part, budget]) => sizes[part as keyof typeof BUDGET] > budget)
     .map(([part, budget]) => `${part}: ${sizes[part as keyof typeof BUDGET]} B, over ${budget} B`)
+    .concat(off > most ? [`the JS every visit loads with chat off: ${off} B, over ${most} B`] : [])
   assert.deepEqual(
     over,
     [],
