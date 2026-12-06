@@ -4,6 +4,7 @@ import { episodeFrom, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
 import { Picker } from './Picker.tsx'
+import { RoomHistory } from './RoomHistory.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
 import { roomName, WORDS } from './words.ts'
 
@@ -47,6 +48,7 @@ export function ChatScene({
 }) {
   const scene = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const signIn = useRef<HTMLButtonElement>(null)
   // The details, Chat about it among them, hide as the scene shows, and come back as it goes. Gone
   // by Details, which had focus, it hands focus to Chat about it; gone as the card closes, it
   // leaves focus where the card's closing put it. The scene fits the card to the window, which
@@ -121,11 +123,11 @@ export function ChatScene({
         {room === null ? (
           <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>
         ) : (
-          <ol
+          <RoomHistory
             key={room}
-            className="ab-chat-list"
-            tabIndex={0}
-            aria-label={WORDS.messagesIn(roomName(room))}
+            roomKey={roomKey(media.id, room)}
+            name={roomName(room)}
+            onFirst={() => signIn.current?.focus()}
           />
         )}
       </div>
@@ -135,7 +137,7 @@ export function ChatScene({
       {room !== null && (
         <div className="ab-chat-foot">
           <p className="ab-chat-who">{WORDS.guest}</p>
-          <button type="button" className="ab-chat-sign-in" aria-disabled="true">
+          <button ref={signIn} type="button" className="ab-chat-sign-in" aria-disabled="true">
             {WORDS.signIn}
           </button>
         </div>

@@ -16,6 +16,10 @@ let browser: Browser
 let requests: { url: string; error?: string }[]
 before(async () => {
   server = await ChatServer.start()
+  // Each room the checks open holds a few messages, so its list shows.
+  for (const room of ['anime:1:ep:5', 'anime:1:ep:20', 'anime:154587:ep:5'])
+    for (const handle of ['nao', 'kaito', 'riku'])
+      await server.seed(room, handle, `Hi from ${handle}`)
   browser = await Browser.open()
   await server.use(browser)
   requests = await browser.watchRequests()
@@ -76,12 +80,15 @@ async function load(path: string, size: object = DESKTOP) {
   )
 }
 
-/** Loads a room's address afresh at `size`, and waits for its scene, in the room. */
+/** Loads a room's address afresh at `size`, and waits for its scene, in the room, its messages in. */
 async function room(path: string, size: object = DESKTOP) {
   await load(path, size)
   assert.ok(
-    await browser.waitFor(`${SCENE}?.dataset.room && document.fonts.status === 'loaded'`, 10_000),
-    `no room at ${path}`,
+    await browser.waitFor(
+      `${SCENE}?.dataset.room && document.querySelector('.ab-chat-msg') && document.fonts.status === 'loaded'`,
+      10_000,
+    ),
+    `no room with messages at ${path}`,
   )
 }
 

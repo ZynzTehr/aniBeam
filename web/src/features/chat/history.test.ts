@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, mock, test } from 'node:test'
+import {
+  askPage,
+  GIVE_UP_MS,
+  merge,
+  roomStore,
+  timeOf,
+  WAKING_MS,
+  type Message,
+  type RoomState,
+} from './history.ts'
+
+/** A message of id `id`, from `handle`, written then. */
+const message = (id: number, handle = 'aki', createdAt = '2026-12-05T10:00:00.000Z'): Message => ({
+  id,
+  roomKey: 'anime:1:ep:5',
+  handle,
+  body: `message ${id}`,
+  spoiler: false,
+  createdAt,
+})
+const ids = (messages: Message[]) => messages.map(({ id }) => id)
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => message(from + i))
+
+test('merging pages keeps each id once, oldest first, where they meet and where they overlap', () => {
+  assert.deepEqual(ids(merge(range(1, 3), range(4, 6))), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(ids(merge(range(1, 4), range(3, 6))), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(ids(merge(range(3, 6), range(1, 4))), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(
+    ids(merge([message(2), message(5)], [message(1), message(5), message(9)])),
+    [1, 2, 5, 9],
+  )
+  assert.deepEqual(ids(merge([], range(1, 2))), [1, 2])
+  assert.deepEqual(ids(merge(range(1, 2), [])), [1, 2])
+  // Where both hold a message, the newer list's copy is kept.
+  const edited = { ...message(4), body: 'newer' }
+  assert.equal(merge(range(1, 4), [edited])[3].body, 'newer')
+})
+
+/** A fetch that answers `status` with `body`, noting each address asked. */
+function answering(status: number, body: unknown, asked: string[] = []) {
+  return (async (address: string) => {
+    asked.push(address)
+    return new Response(JSON.stringify(body), { status })
+  }) as typeof fetch
+}
+
+test('a page comes oldest first, with its nextBefore; ?before= asks for the page older than it', async () => {
+  const asked: string[] = []
+  const signal = new AbortController().signal
+  const newest = range(51, 100).toReversed()
+  assert.deepEqual(
+    await askPage(
+      'http://chat.test',
+      'anime:1:ep:5',
+      null,
+      signal,
+      answering(200, { messages: newest, nextBefore: 51 }, asked),
+    ),
+    { messages: range(51, 100), nextBefore: 51 },
+  )
+  await askPage(
+    'http://chat.test',
+    'anime:1:ep:5',
+    51,
+    signal,
+    answering(200, { messages: [], nextBefore: null }, asked),
+  )
+  assert.deepEqual(asked, [
+    'http://chat.test/rooms/anime:1:ep:5/messages',
+    'http://chat.test/rooms/anime:1:ep:5/messages?before=51',
+  ])
+})
+
+test('a failure says why: no answer, a busy or broken server, a refusal by its code, or an answer of the wrong shape', async () => {
+  const signal = new AbortController().signal
+  const ask = (fetcher: typeof fetch) =>
+    askPage('http://chat.test', 'anime:1:all', null, signal, fetcher)
+  const unreachable = { kind: 'unreachable' }
+  assert.deepEqual(
+    await ask((async () => Promise.reject(new TypeError('Failed to fetch'))) as typeof fetch),
+    unreachable,
+  )
+  assert.deepEqual(
+    await ask(answering(429, { error: 'rate-limited', retryAfterMs: 900 })),
+    unreachable,
+  )
+  assert.deepEqual(await ask(answering(500, { error: 'server-error' })), unreachable)
+  assert.deepEqual(await ask(answering(400, { error: 'invalid' })), {
+    kind: 'refused',
+    code: 'invalid',
+  })
+  assert.deepEqual(await ask(answering(404, { error: 'not-found' })), {
+    kind: 'refused',
+    code: 'not-found',
+  })
+  assert.deepEqual(await ask(answering(200, { messages: [{ id: 'one' }], nextBefore: null })), {
+    kind: 'refused',
+    code: 'server-error',
+  })
+  assert.deepEqual(await ask(answering(200, 'not json at all')), {
+    kind: 'refused',
+    code: 'server-error',
+  })
+})
+
+test('offline, the failure says so', async (t) => {
+  // Node's navigator says nothing of being online, as a browser's does.
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+  t.after(() => Reflect.deleteProperty(navigator, 'onLine'))
+  assert.deepEqual(
+    await askPage(
+      'http://chat.test',
+      'anime:1:all',
+      null,
+      new AbortController().signal,
+      (async () => Promise.reject(new TypeError('Failed to fetch'))) as typeof fetch,
+    ),
+    { kind: 'offline' },
+  )
+})
+
+// A fetch that never answers on its own: it waits for its signal, as one to a sleeping host does.
+const silent = (async (_: string, { signal }: RequestInit = {}) =>
+  new Promise((_, reject) =>
+    signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
+  )) as typeof fetch
+
+beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
+afterEach(() => mock.timers.reset())
+
+/** Lets the store's promises settle, its timers held. */
+const settled = () => new Promise((resolve) => setImmediate(resolve))
+
+test('without an answer the room says the chat may be waking at 3 s, and that it can’t be reached at 75 s; Try again asks again', async () => {
+  const states: RoomState['phase'][] = []
+  let fetcher = silent
+  const room = roomStore(
+    'http://chat.test',
+    'anime:1:all',
+    (state) => states.push(state.phase),
+    (...args) => fetcher(...args),
+  )
+  mock.timers.tick(WAKING_MS - 1)
+  await settled()
+  assert.deepEqual(states, [])
+  mock.timers.tick(1)
+  await settled()
+  assert.deepEqual(states, ['waking'])
+  mock.timers.tick(GIVE_UP_MS - WAKING_MS - 1)
+  await settled()
+  assert.deepEqual(states, ['waking'])
+  mock.timers.tick(1)
+  await settled()
+  assert.deepEqual(states, ['waking', 'failed'])
+  fetcher = answering(200, { messages: [message(1)], nextBefore: null })
+  room.retry()
+  await settled()
+  assert.deepEqual(states, ['waking', 'failed', 'loading', 'ready'])
+})
+
+test('Show earlier messages adds the older page above, by nextBefore, each message once', async () => {
+  const pages: Record<string, unknown> = {
+    'http://chat.test/rooms/anime:1:all/messages': {
+      messages: range(71, 120).toReversed(),
+      nextBefore: 71,
+    },
+    'http://chat.test/rooms/anime:1:all/messages?before=71': {
+      messages: range(21, 70).toReversed(),
+      nextBefore: 21,
+    },
+    'http://chat.test/rooms/anime:1:all/messages?before=21': {
+      messages: range(1, 20).toReversed(),
+      nextBefore: null,
+    },
+  }
+  let state: RoomState | undefined
+  const room = roomStore(
+    'http://chat.test',
+    'anime:1:all',
+    (now) => (state = now),
+    (async (address: string) =>
+      new Response(JSON.stringify(pages[address]), { status: 200 })) as typeof fetch,
+  )
+  await settled()
+  assert.deepEqual(ids(state!.messages), ids(range(71, 120)))
+  await room.earlier()
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(21, 120)), 21])
+  await room.earlier()
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(1, 120)), null])
+})
+
+test('a room stopped while its page is out drops the answer', async () => {
+  const states: string[] = []
+  let answer: (response: Response) => void = () => {}
+  const room = roomStore(
+    'http://chat.test',
+    'anime:1:all',
+    (state) => states.push(state.phase),
+    (() => new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch,
+  )
+  room.stop()
+  answer(new Response(JSON.stringify({ messages: [], nextBefore: null })))
+  await settled()
+  mock.timers.tick(GIVE_UP_MS)
+  await settled()
+  assert.deepEqual(states, [])
+})
+
+test('a message’s time: now, minutes, hours, then its date, and the full date and time to hear', () => {
+  const at = Date.parse('2026-12-05T12:00:00.000Z')
+  const ago = (ms: number) => new Date(at - ms).toISOString()
+  assert.equal(timeOf(ago(30_000), at).shown, 'now')
+  assert.equal(timeOf(ago(5 * 60_000), at).shown, '5 min')
+  assert.equal(timeOf(ago(3 * 3_600_000 + 59 * 60_000), at).shown, '3 h')
+  assert.match(timeOf(ago(2 * 86_400_000), at).shown, /\b3\b/)
+  assert.doesNotMatch(timeOf(ago(2 * 86_400_000), at).shown, /2026/)
+  assert.match(timeOf('2025-06-01T12:00:00.000Z', at).shown, /2025/)
+  assert.match(timeOf(ago(5 * 60_000), at).heard, /2026/)
+  // A clock a little behind the server's says now, never a time to come.
+  assert.equal(timeOf(ago(-20_000), at).shown, 'now')
+})

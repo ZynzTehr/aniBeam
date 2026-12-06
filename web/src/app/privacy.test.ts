@@ -588,7 +588,10 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // no longer by a list of Vite's in the code every visit loads (see features/chat/chat.ts), and the
 // line under Chat about it when chat fails to load: 95,126 B (the build with no chat address 94,998
 // B); in trials of eight names for the chat's file, 94,984 to 95,150 B, 95,080 B on average, where
-// Vite's list put them at 95,112 to 95,266 B. The chat 2,218 B, and its CSS 1,038 B.
+// Vite's list put them at 95,112 to 95,266 B. The chat 2,218 B, and its CSS 1,038 B. Then a
+// room's history (chat's own store, its panels and its lines): 95,037 B, its code all in the
+// chat's file but its name; over eight names, 95,033 to 95,178 B, 95,091 B on average, so a new
+// name for the chat's file alone can take it past its budget. The chat 4,403 B, its CSS 1,396 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,
