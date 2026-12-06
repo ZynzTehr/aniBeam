@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
@@ -290,6 +291,27 @@ test("the production stylesheet is made from the app's own code, not its tests o
       .map(([utility, file]) => `.${utility}, named in ${file}`),
     [],
     "the production stylesheet has rules for words found only in files Tailwind mustn't read",
+  )
+})
+
+// The site's own stylesheet, which every visit loads, byte for byte as main built it before chat
+// (b433f3b), by its SHA-256 (the plan's fixed choice 6): chat's look lives in chat's own
+// stylesheet, and Tailwind never reads chat's code, so no chat PR of Phase 7 changes a byte of it,
+// whether the build has chat or not. A later change to the site's own look puts the new file's
+// SHA-256 here, with its reason.
+const SITE_CSS = '6138863984b302a1d70adb30901c16416bd713e120a3c3b2eb8e5d81d36089dc'
+
+test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
+  const sha256 = (built: Rolldown.RolldownOutput['output']) =>
+    built
+      .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
+      .filter((file) => !chatChunks(built).flatMap(cssOf).includes(file.fileName))
+      .map((file) =>
+        file.type === 'asset' ? createHash('sha256').update(file.source).digest('hex') : '',
+      )
+  assert.deepEqual(
+    { on: sha256(output), off: sha256(chatOff) },
+    { on: [SITE_CSS], off: [SITE_CSS] },
   )
 })
 
@@ -594,6 +616,13 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // name for the chat's file alone can take it past its budget. The chat 4,403 B, its CSS 1,396 B.
 // Then the room's list as one Tab stop, its keys moving among its messages: 95,018 B; over eight
 // names, 95,055 to 95,110 B, 95,083 B on average. The chat 4,859 B, its CSS 1,410 B.
+// That is PR 2's measure, which D17 sets the budget at: 95,018 B, the build with no chat address
+// 94,998 B. The budget stays 95,150 B, the most D17 allows, rather than the measure, as the measure
+// moves with two hashed names in the code every visit loads: the chat's file's, and My List's
+// page's, which follows the entry's own. Over twelve names for the chat's file, the same code
+// weighed 95,053 to 95,166 B; over seven, with both names written alike, 95,020 B each time. So a
+// change to the chat's file alone can take this line past 95,150 B by a few bytes, which needs the
+// user's word, as any raise does.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,
