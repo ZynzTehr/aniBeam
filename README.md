@@ -39,7 +39,7 @@ The `.env.example` files list every variable with a comment explaining it. Real 
 
 ## Deploying
 
-The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed yet. `web/vercel.json` sends every address that is no file to `index.html`, so a title's own address, such as `/anime/154587`, reaches the app instead of Vercel's 404 (see Title addresses). `npm run dev` and `vite preview` do that on their own, so only a unit check (`web/src/app/vercel.test.ts`) can catch the rule going missing.
+The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed yet: chat stays off, with "Chat about it Soon", until `VITE_CHAT_API_URL` and the four `VITE_FIREBASE_*` settings are set there (see [Chat in the web app](#chat-in-the-web-app)). `web/vercel.json` sends every address that is no file to `index.html`, so a title's own address, such as `/anime/154587`, reaches the app instead of Vercel's 404 (see Title addresses). `npm run dev` and `vite preview` do that on their own, so only a unit check (`web/src/app/vercel.test.ts`) can catch the rule going missing.
 
 After that, every pull request gets a preview link, and merging into `main` updates the live site. The chat server runs elsewhere, on a host that keeps WebSocket connections open (see below).
 
@@ -309,16 +309,18 @@ The browser checks run only in headless Chrome. These are still open for Phase 5
 
 ## Byte budgets now
 
-Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
+Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings (the address as long as the real one), as the site ships once chat is live; the chat server's address is in the chat's file alone, so the code every visit loads weighs the same whatever it is; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. The JS every visit loads moves with the hashed names of the chat's file and My List's page, which it names: over twelve names for the chat's file, the same code weighed 94,956 to 95,187 B (95,067 B each time with both names written alike), so its budget sits at D17's most, 95,150 B, above the 95,140 B it weighs now, and a new name for the chat's file alone can take it past. The build with chat off, as the site ships until chat is live, is held to the same line, at 94,789 B. The site's own stylesheet is byte for byte what main built before chat, checked by its SHA-256. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 94,868 of 94,900 B |
+| The JS every visit loads                     | 95,140 of 95,150 B |
 | The CSS                                      | 13,013 of 13,050 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,344 of 2,500 B   |
+| My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| Every other file                             | 356 of 500 B       |
+| The chat, a file of its own                  | 5,001 of 21,000 B  |
+| The chat's CSS, a file of its own            | 1,420 of 3,000 B   |
+| Every other file                             | 357 of 500 B       |
 
 ## Notes
 
@@ -558,6 +560,49 @@ Tailwind v4 is configured in CSS, not JavaScript. `web/src/styles/index.css` imp
 Tailwind makes a utility of any word that names one in the files it reads, even in a comment, and by default it reads every file. So `index.css` imports it with `source(none)` and names what it reads: `web/src` and `web/index.html`, but not the tests, the prototypes or the gallery (the browser checks and the scripts sit outside `web/src`). Reading everything, it had shipped about 600 bytes of rules no page used. `npm test` checks this with canaries, utility names written only in files Tailwind mustn't read, such as `italic` in `privacy.test.ts`: none may have a rule in the production stylesheet. The other way round, every Tailwind class the app's markup uses must have its rule there, and every one of the app's own `ab-` and `is-` classes a rule in its stylesheets, so a misspelt class fails.
 
 Tailwind v4 uses native CSS cascade layers, ordered `theme → base → components → utilities`. A later layer wins regardless of selector specificity, so no `!important` is needed. One rule to remember: **put custom component styles inside `@layer components`**. CSS written outside any layer beats every utility class, so a utility like `p-4` would stop working on that element.
+
+### Chat in the web app
+
+Phase 7 puts chat inside the title card (DESIGN.md's "Chat home"). So far you can read a room: live messages come next, then posting.
+
+**Turning it on.** A production build has chat only when `VITE_CHAT_API_URL` is set as it builds, as a Vercel setting: the chat server's address, `https://`, with no path and no `/` at its end, and the four `VITE_FIREBASE_*` settings beside it. `web/scripts/chat-env.ts` stops a build that has the address without them, naming each one missing, or an address of another form. Without the address, the card keeps "Chat about it Soon", the intro says chat is coming soon, and the build holds no chat code at all. So unsetting the address and building again turns chat off. `web/.env.example` lists the settings.
+
+**The dev switch.** In development (`npm run dev`) chat is on, at the address in the page's own dev switch, never one from a `.env` file: `anibeam:chat:dev` in the browser's localStorage. Unset, it is `http://127.0.0.1:3001`, where `npm run demo:chat` listens. Set it to another address, or to `off` to see "Chat about it Soon" again, in the browser's console, then reload, as the page reads it only as it loads:
+
+```js
+localStorage.setItem('anibeam:chat:dev', 'off')
+localStorage.removeItem('anibeam:chat:dev') // back to http://127.0.0.1:3001
+```
+
+A production build leaves the switch out (`web/src/app/privacy.test.ts` checks). Each browser check file sets it to its own chat server (`web/e2e/chatServer.ts`).
+
+**The scene.** "Chat about it" loads chat's own file and its stylesheet, only then (`web/src/lib/chat.ts`): before the press, nothing asks the chat server for anything. The scene takes the details' place in the card: a bar with Details and the title's name, the episode picker, the room, and "Sign in to post" where the composer will be. Details brings the details back, with focus on Chat about it. Esc and Back close the card, as before. The card fits the window: only the room's messages scroll, so the picker and Sign in to post stay in view. If chat's file can't load, a line under the button says "Chat couldn't load." with Try again.
+
+**Rooms and addresses.** Each room has its own address: `/anime/1?ep=5` is Cowboy Bebop's Episode 5 room, and `/anime/1?ep=all` its General room. Opened there, as from a shared link or a reload, the card goes straight into that room. Picking a room changes the address in place, with no new history entry, so Back still closes the card. An `?ep` the title has no room for (`0`, `05`, an episode not aired yet) is taken out, and the picker shows. Which rooms a title has (`web/src/features/chat/rooms.ts`):
+
+- Movies, OVAs, specials, music videos, a title with one episode or no format, and one with no episode aired yet: General only, opened at once.
+- TV, TV short and ONA titles with up to 26 aired episodes: General and a chip for each aired episode. On a wide card the chips wrap onto rows. On a narrow card, as a phone's, they are one row that swipes sideways, with General pinned at its left and a fade at an edge with more beyond it; with a mouse, ‹ and › page it, and a touch screen shows no arrows. The open room's chip stays in view as the card's width changes.
+- More than 26 aired: General, Latest (Ep N), Previous, Next and an Episode list.
+- "Aired" never reads the clock. An airing title has aired up to its next episode, less one; a finished or cancelled one, all its episodes; any other, General only. A card opened from a list doesn't know the title's status, so chat asks for the title on its own; until it answers, General is the one room.
+
+Before a room is picked, the room says "Pick the episode you just watched. Each room talks only up to its episode." A title with General only skips that.
+
+**A room.** Its history comes over plain HTTP: the newest 50, with "Show earlier messages" at the top for 50 more. Each message is a manga panel, with its sender and time on a black tag across its top edge; a second message in a row from the same sender has no tag. In a short room the newest sits just over Sign in to post. While history is on its way, rows the height of a message show, with "Loading messages…"; after 3 s, "Waking up the chat. This can take up to a minute.", as the free host sleeps; after 75 s, or a failure, "Chat can't be reached right now." with Try again. Messages stay in chat's own memory, never in the saved cache or localStorage. The list is one Tab stop: Up and Down move from message to message, Home to the oldest shown, End to the newest, and Page Up and Page Down by a screen.
+
+**Trying it on your Mac.** Two terminals, from the repo root:
+
+```bash
+npm run demo:chat   # the chat server on http://127.0.0.1:3001, with a Postgres of its own
+npm run dev         # in a second terminal: the web app on http://localhost:5173
+```
+
+Open http://localhost:5173/anime/1 (Cowboy Bebop) and press Chat about it. Its rooms start empty. To put a message in one, run this in a third terminal, then open http://localhost:5173/anime/1?ep=5:
+
+```bash
+curl -X POST -H 'Content-Type: application/json' -d '{"roomKey":"anime:1:ep:5","handle":"aki","body":"See you, space cowboy."}' http://127.0.0.1:3001/demo/test/messages
+```
+
+Ctrl-C in the first terminal stops the server and deletes its Postgres, messages and all. Without `npm run demo:chat`, a room says chat can't be reached.
 
 ### Chat server
 

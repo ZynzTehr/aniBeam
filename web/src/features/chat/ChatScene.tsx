@@ -1,0 +1,158 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
+import { titleOf } from '../anime/format.ts'
+import { titleQuery, type Title } from '../anime/queries.ts'
+import { Picker } from './Picker.tsx'
+import { RoomHistory } from './RoomHistory.tsx'
+import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
+import { roomName, WORDS } from './words.ts'
+
+// Tailwind never reads this folder (see styles/index.css), so the name of a utility here, such as
+// grayscale in this line, adds nothing to the site's stylesheet: privacy.test.ts keeps it as a
+// canary, which would show in that stylesheet if Tailwind read this file.
+
+/**
+ * Puts a room in the address, ?ep=all or ?ep=5, or with none takes ?ep out, in place of the
+ * address there now, with no new history entry, and keeping the entry's state (lib/route.ts's
+ * replace): the card's mark, which Close goes Back by, stays (the plan's fixed choice 11 and D10).
+ */
+function address(room: Room | undefined) {
+  const rest = withoutEpisode(location.search)
+  const ep = room === undefined ? rest : `${rest ? `${rest}&` : '?'}ep=${room}`
+  replace(`${location.pathname}${ep}${location.hash}`)
+}
+
+/**
+ * The chat scene, the title card's second face (DESIGN.md's "Chat home"), in a file of its own,
+ * which the card loads as `button`, its "Chat about it", is pressed (see lib/chat.ts). It takes the
+ * place of the details, which the card keeps, out of sight and out of reach (inert), so the dialog
+ * keeps its name, the title heading among them (the plan's fixed choice 9). Its bar has Details,
+ * which brings them back (`onDetails`), with focus on Chat about it, and the title's name, a
+ * heading that takes focus as the scene opens (fixed choice 10): never the text box, which on an
+ * iPhone would bring up the keyboard by surprise. Then the episode picker (D8), and the room open.
+ *
+ * The address says which room is open, as ?ep= (see address above): read as the scene opens, so a
+ * shared link or a reload opens its room, and on Back or Forward. A title with General alone opens
+ * straight into it (D9); any other opens the room its address names, if the title has it, else the
+ * picker alone, with its line, and an ?ep that names no room of its comes out of the address.
+ */
+export function ChatScene({
+  media,
+  button,
+  onDetails,
+}: {
+  media: Title
+  button: RefObject<HTMLButtonElement | null>
+  onDetails: () => void
+}) {
+  const scene = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const signIn = useRef<HTMLButtonElement>(null)
+  // The details, Chat about it among them, hide as the scene shows, and come back as it goes. Gone
+  // by Details, which had focus, it hands focus to Chat about it; gone as the card closes, it
+  // leaves focus where the card's closing put it. The scene fits the card to the window, which
+  // scrolls no more meanwhile (chat.css), so the card goes to its top, and back to where it was
+  // scrolled to with the details.
+  useLayoutEffect(() => {
+    const chat = button.current
+    const shown = scene.current
+    const details = chat?.closest<HTMLElement>('.ab-sheet-copy')
+    const card = details?.closest('dialog')
+    if (!details || !card) return
+    const scrolled = card.scrollTop
+    details.hidden = details.inert = true
+    card.scrollTop = 0
+    return () => {
+      details.hidden = details.inert = false
+      card.scrollTop = scrolled
+      if (shown?.contains(document.activeElement)) chat?.focus({ preventScroll: true })
+    }
+  }, [button])
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [])
+
+  // The title's rooms (rooms.ts). A card opened from a list has no status, which they may need:
+  // then the title is asked for on its own, as at its address (fixed choice 12), its answer kept
+  // for hours or days, so it is most often there already. Until it comes, General is the one room.
+  const waiting = roomsOf(media).picker === 'waiting'
+  const asked = useQuery({ ...titleQuery(media.id), enabled: waiting })
+  const { picker, aired } = roomsOf(waiting && asked.data ? asked.data : media)
+  // Forward to the entry a closed trailer left ahead of the card (see TitleCard's pushTrailer) goes
+  // Back again while the scene shows, as the trailer has no place over chat: the scene hears it
+  // first (a listener for the capture phase), and the card, which would open the trailer, not at
+  // all. The room stays as it is.
+  const [episode, setEpisode] = useState(() => episodeFrom(location.search))
+  useEffect(() => {
+    const moved = (event: PopStateEvent) => {
+      if (!isTrailer(history.state)) return setEpisode(episodeFrom(location.search))
+      event.stopImmediatePropagation()
+      history.back()
+    }
+    addEventListener('popstate', moved, true)
+    return () => removeEventListener('popstate', moved, true)
+  }, [])
+  const room = picker === 'none' ? 'all' : roomIn({ aired }, episode)
+  // What the address says, before the browser draws: the room open, or nothing at the picker; an
+  // episode named while the title's status is still to come stays, as it may be the title's.
+  const named = picker === 'waiting' && typeof episode === 'number' ? episode : (room ?? undefined)
+  useLayoutEffect(() => {
+    if (episodeFrom(location.search) !== named) address(named)
+  }, [named])
+  const pick = (next: Room) => {
+    address(next)
+    setEpisode(next)
+  }
+
+  return (
+    <section
+      ref={scene}
+      className="ab-chat-scene"
+      aria-labelledby="ab-chat-title"
+      data-room={room === null ? undefined : roomKey(media.id, room)}
+    >
+      <div className="ab-chat-bar">
+        <button
+          type="button"
+          className="ab-chat-chip"
+          onClick={() => {
+            address(undefined)
+            onDetails()
+          }}
+        >
+          <span aria-hidden="true">←</span>
+          {WORDS.details}
+        </button>
+        <h2 ref={heading} id="ab-chat-title" className="ab-chat-title" tabIndex={-1}>
+          <small>{WORDS.sceneLabel}</small> {titleOf(media)}
+        </h2>
+      </div>
+      {picker !== 'none' && <Picker kind={picker} aired={aired} room={room} onPick={pick} />}
+      <div className="ab-chat-room">
+        {room === null ? (
+          <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>
+        ) : (
+          <RoomHistory
+            key={room}
+            roomKey={roomKey(media.id, room)}
+            name={roomName(room)}
+            onFirst={() => signIn.current?.focus()}
+          />
+        )}
+      </div>
+      {/* Where the composer will be, once posting comes (the plan's PR 4): who is reading, and
+          Sign in to post, which says it does nothing yet. It keeps the composer's height, so the
+          room keeps its own as posting comes. */}
+      {room !== null && (
+        <div className="ab-chat-foot">
+          <p className="ab-chat-who">{WORDS.guest}</p>
+          <button ref={signIn} type="button" className="ab-chat-sign-in" aria-disabled="true">
+            {WORDS.signIn}
+          </button>
+        </div>
+      )}
+      {/* What a screen reader hears as the room changes, politely, between what it is saying
+          (fixed choice 19): no role="log" on the list, which would read every message out. */}
+      <p className="sr-only" aria-live="polite" />
+    </section>
+  )
+}

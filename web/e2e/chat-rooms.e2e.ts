@@ -1,0 +1,445 @@
+// Chat about it (the Phase 7 plan's PR 2): chat's switch, which in development is the page's own
+// dev switch (see lib/chat.ts), the chat scene in the title card's details' place, and the rooms
+// an address opens (?ep=, fixed choices 11 and 12, D8 and D9). The page's chat is the file's own
+// chat server (see chatServer.ts), so that none of it ever reaches the dev entry a developer runs.
+import assert from 'node:assert/strict'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { QUERIES, type Media } from '../src/features/anime/queries.ts'
+import { BASE_URL, Browser, type Answer } from './browser.ts'
+import { ChatServer, DEV_SWITCH } from './chatServer.ts'
+import { copyIn } from './recordings.ts'
+
+let server: ChatServer
+let browser: Browser
+// Every request the page made, from the browser's start (see watchRequests).
+let requests: { url: string; error?: string }[]
+before(async () => {
+  server = await ChatServer.start()
+  browser = await Browser.open()
+  await server.use(browser)
+  requests = await browser.watchRequests()
+})
+after(async () => {
+  try {
+    await browser?.close()
+  } finally {
+    await server?.stop()
+  }
+})
+
+// Each check fails on an uncaught exception, or a console error or warning, from the page while it
+// ran (see Browser.problems).
+let problemsBefore = 0
+beforeEach(() => {
+  problemsBefore = browser.problems.length
+})
+afterEach(() => {
+  assert.deepEqual(browser.problems.slice(problemsBefore), [], 'the page reported problems')
+})
+
+const DESKTOP = { width: 1440, height: 900 }
+const FRIEREN = 154587
+const at = (path: string) => new URL(path, BASE_URL).href
+const where = () => browser.evaluate<string>(`location.pathname + location.search + location.hash`)
+
+// Only Frieren's own answer is recorded (title-154587.json), so a check that has AniList answer
+// for another title on its own answers with that title as a list has it, and the status given.
+const BEBOP = copyIn('list-12', 1)!
+const AKIRA = copyIn('list-12', 47)!
+const answerFor =
+  (media: Media, status: string) =>
+  ({ request }: Answer) =>
+    request.query === QUERIES.title && request.variables.id === media.id
+      ? { status: 200, body: { data: { Media: { ...media, status } } } }
+      : null
+
+// The open chat scene, as a check reads it: the room open (its key), the picker's rooms, each
+// pressed or not, the long-series list's episode, and the picker's line.
+const SCENE = `(() => {
+  const scene = document.querySelector('dialog.ab-card[open] .ab-chat-scene')
+  return scene && {
+    room: scene.dataset.room ?? null,
+    rooms: [...scene.querySelectorAll('.ab-chat-picker button')].map((button) => button.textContent.trim() + (button.getAttribute('aria-pressed') === 'true' ? ' (pressed)' : '')),
+    episode: scene.querySelector('.ab-chat-picker select')?.value ?? null,
+    line: scene.querySelector('.ab-chat-pick-first')?.textContent ?? null,
+  }
+})()`
+const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
+
+// The chat's own file, as the dev server serves it: its code and what it alone imports.
+const fromChat = (from: number) =>
+  requests.slice(from).filter(({ url }) => new URL(url).pathname.startsWith('/src/features/chat/'))
+
+// The open card's actions, each with (disabled) if it is, and the intro's line.
+const ACTIONS = `[...document.querySelectorAll('dialog.ab-card[open] .ab-row-actions > *')].map((part) => part.textContent.replace(/\\s+/g, ' ').trim() + (part.disabled ? ' (disabled)' : ''))`
+const LEDE = `document.querySelector('.ab-intro-lede').textContent.replace(/\\s+/g, ' ').trim()`
+// What has focus, by its name: its label, or its text, less any part hidden from screen readers.
+const FOCUS = `(() => {
+  const part = document.activeElement
+  if (part === document.body) return 'the page'
+  const copy = part.cloneNode(true)
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+  return part.getAttribute('aria-label') ?? copy.textContent.replace(/\\s+/g, ' ').trim()
+})()`
+
+/**
+ * Loads Discover afresh, with the dev switch set as `chat` says, and opens Frieren from a search.
+ * Returns the intro's line, as it was before the search took the intro's place.
+ */
+async function openFrieren(chat: string | null = null) {
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  if (chat !== null) {
+    await browser.evaluate(`localStorage.setItem('${DEV_SWITCH}', '${chat}'); true`)
+    await browser.load({ ...DESKTOP, reduceMotion: true })
+  }
+  assert.ok(await browser.titlesShown(), 'no titles showed')
+  const lede = await browser.evaluate<string>(LEDE)
+  await browser.search('frieren')
+  const link = `document.querySelector('.ab-results a[href="/anime/${FRIEREN}"]')`
+  assert.ok(await browser.waitFor(link, 10_000), 'no result for Frieren')
+  await browser.evaluate(`${link}.click(); true`)
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000),
+    "Frieren's card didn't open",
+  )
+  return lede
+}
+
+/** Presses the open card's Chat about it with the keyboard, and waits for the chat scene. */
+async function pressChat() {
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card[open] button')].find((button) => button.textContent.trim() === 'Chat about it').focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-card[open] .ab-chat-scene')`, 10_000),
+    'Chat about it opened no chat scene',
+  )
+}
+
+test('in development Chat about it is live, and loads the chat scene’s own file only as it is pressed; the scene takes the details’ place, and Details brings them back', async () => {
+  const from = requests.length
+  const lede = await openFrieren()
+  assert.equal(
+    await browser.evaluate(`localStorage.getItem('${DEV_SWITCH}')`),
+    server.address,
+    "the page's chat isn't the file's own chat server",
+  )
+  assert.deepEqual(await browser.evaluate(ACTIONS), [
+    'Open on AniList',
+    'Chat about it',
+    'Watch trailer',
+  ])
+  assert.match(lede, /decades\. Then chat with other fans/)
+  assert.deepEqual(fromChat(from), [], "the chat's file loaded before Chat about it was pressed")
+
+  await pressChat()
+  // The details stay in the card, out of sight and out of reach, so the dialog keeps its name.
+  const scene = `({
+    details: (({ hidden, inert }) => ({ hidden, inert }))(document.querySelector('dialog.ab-card[open] .ab-sheet-copy')),
+    name: document.getElementById(document.querySelector('dialog.ab-card[open]').getAttribute('aria-labelledby'))?.textContent.replace(/\\s+/g, ' ').trim(),
+    heading: document.querySelector('.ab-chat-scene h2')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+    focus: ${FOCUS},
+  })`
+  assert.ok(await browser.waitFor(`document.activeElement.id === 'ab-chat-title'`, 5000))
+  assert.deepEqual(await browser.evaluate(scene), {
+    details: { hidden: true, inert: true },
+    name: 'Frieren: Beyond Journey’s End',
+    heading: 'Chat Frieren: Beyond Journey’s End',
+    focus: 'Chat Frieren: Beyond Journey’s End',
+  })
+  assert.ok(
+    fromChat(from).some(({ url }) => url.includes('/src/features/chat/ChatScene.tsx')),
+    "pressed, Chat about it didn't load the chat's file",
+  )
+
+  await browser.press('Tab', true)
+  assert.equal(await browser.evaluate(FOCUS), 'Details')
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('.ab-chat-scene')`, 5000),
+    'Details left the scene up',
+  )
+  assert.deepEqual(await browser.evaluate(scene), {
+    details: { hidden: false, inert: false },
+    name: 'Frieren: Beyond Journey’s End',
+    heading: null,
+    focus: 'Chat about it',
+  })
+})
+
+test('with the dev switch off, the card says Chat about it Soon, disabled, and the intro says chat is coming, as a build with no chat address does', async () => {
+  const from = requests.length
+  try {
+    const lede = await openFrieren('off')
+    assert.deepEqual(await browser.evaluate(ACTIONS), [
+      'Open on AniList',
+      'Chat about it Soon (disabled)',
+      'Watch trailer',
+    ])
+    assert.match(lede, /decades\. Coming soon: chat with other fans/)
+    assert.deepEqual(fromChat(from), [], "the chat's file loaded with chat off")
+  } finally {
+    await browser.evaluate(`localStorage.removeItem('${DEV_SWITCH}'); true`)
+  }
+})
+
+// Reloads the page and waits for the new one: Page.reload returns before it replaces the old one.
+async function reload() {
+  await browser.evaluate(`window.__beforeReload = true; true`)
+  await browser.send('Page.reload')
+  await browser.waitFor(`!window.__beforeReload && document.readyState === 'complete'`)
+}
+
+test('/anime/154587?ep=5 opens straight into chat at episode 5, and a reload stays there; an ?ep in no room’s form gives the picker, adding no history', async () => {
+  await browser.forget()
+  const five = `document.querySelector('.ab-chat-scene[data-room="anime:154587:ep:5"]')`
+  await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
+  assert.ok(await browser.waitFor(five, 10_000), 'no chat scene at episode 5')
+  const atFive = {
+    room: 'anime:154587:ep:5',
+    rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
+    episode: '5',
+    line: null,
+  }
+  assert.deepEqual(await browser.evaluate(SCENE), atFive)
+  assert.equal(await where(), '/anime/154587?ep=5')
+  await reload()
+  assert.ok(await browser.waitFor(five, 10_000), 'reloaded, no chat scene at episode 5')
+  assert.deepEqual(await browser.evaluate(SCENE), atFive)
+  assert.equal(await where(), '/anime/154587?ep=5')
+
+  // Frieren has 28 episodes: each of these gives the picker, and leaves the address, in its place.
+  for (const ep of ['0', '05', '29', 'abc', '1e3']) {
+    // The page's history entries, which a visit to the address adds one to, and its fix none.
+    const entries = await browser.evaluate<number>(`navigation.entries().length`)
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at(`/anime/154587?ep=${ep}`) })
+    assert.ok(
+      await browser.waitFor(`document.querySelector('.ab-chat-scene .ab-chat-pick-first')`, 10_000),
+      `?ep=${ep}: no picker`,
+    )
+    assert.deepEqual(
+      await browser.evaluate(SCENE),
+      {
+        room: null,
+        rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
+        episode: '',
+        line: LINE,
+      },
+      `?ep=${ep}`,
+    )
+    assert.equal(await where(), '/anime/154587', `?ep=${ep}`)
+    assert.equal(
+      await browser.evaluate(`navigation.entries().length`),
+      entries + 1,
+      `?ep=${ep}: a history entry added`,
+    )
+  }
+})
+
+test('Akira, a movie, opens General straight from Chat about it, with no picker and no picker line', async () => {
+  await browser.rewriteAniList(answerFor(AKIRA, 'FINISHED'))
+  try {
+    await browser.forget()
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/47') })
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    await pressChat()
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: 'anime:47:all',
+      rooms: [],
+      episode: null,
+      line: null,
+    })
+    assert.equal(await where(), '/anime/47?ep=all')
+  } finally {
+    await browser.rewriteAniList(null)
+  }
+})
+
+test('Cowboy Bebop, opened from a list, shows General alone with the picker line until its title answers, then a chip for each of its 26 episodes; a picked room replaces the address, and Close still goes Back', async () => {
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  assert.ok(await browser.titlesShown())
+  const panel = `document.querySelector('.ab-strip-row:not([aria-hidden]) .ab-strip-panel[href="/anime/1"]')`
+  assert.ok(await browser.waitFor(panel, 10_000), 'no Cowboy Bebop in the 1990s')
+  const before = await browser.evaluate<number>(`navigation.currentEntry.index`)
+  // Its title's answer, which says it has finished, held until the check lets it go.
+  await browser.rewriteAniList(answerFor(BEBOP, 'FINISHED'))
+  await browser.holdAniList(60_000)
+  try {
+    await browser.evaluate(`${panel}.click(); true`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    await pressChat()
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: null,
+      rooms: ['General'],
+      episode: null,
+      line: LINE,
+    })
+    assert.equal(await where(), '/anime/1')
+    await browser.holdAniList(0)
+    assert.ok(
+      await browser.waitFor(
+        `document.querySelectorAll('.ab-chat-picker button').length === 27`,
+        10_000,
+      ),
+      'no chips once the title answered',
+    )
+    assert.deepEqual(await browser.evaluate(SCENE), {
+      room: null,
+      rooms: ['General', ...Array.from({ length: 26 }, (_, i) => `Ep ${i + 1}`)],
+      episode: null,
+      line: LINE,
+    })
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+  const length = await browser.evaluate<number>(`history.length`)
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Ep 26').click(); true`,
+  )
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-scene[data-room="anime:1:ep:26"]')`),
+  )
+  assert.equal(await where(), '/anime/1?ep=26')
+  assert.deepEqual(
+    await browser.evaluate(`({ length: history.length, over: history.state?.over ?? null })`),
+    { length, over: '/' },
+    'picking a room added a history entry, or lost the card’s mark',
+  )
+  await browser.evaluate(`document.querySelector('dialog[open] .ab-close').click(); true`)
+  assert.ok(
+    await browser.waitFor(
+      `!document.querySelector('dialog.ab-card') && location.pathname === '/'`,
+      5000,
+    ),
+    'Close left the card open',
+  )
+  assert.equal(await where(), '/')
+  assert.equal(
+    await browser.evaluate<number>(`navigation.currentEntry.index`),
+    before,
+    'Close put / in place of the card rather than going Back',
+  )
+})
+
+test('a title opened under a card at /anime/1?ep=5 leaves /, not /?ep=5, under its own card', async () => {
+  // Saved lists, from a visit to /, show while the shared title loads.
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  assert.ok(await browser.titlesShown())
+  await browser.rewriteAniList(answerFor(BEBOP, 'FINISHED'))
+  await browser.holdAniList(60_000)
+  try {
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/1?ep=5') })
+    assert.ok(
+      await browser.waitFor(`document.querySelectorAll('.ab-grid .ab-link').length >= 9`, 5000),
+      'no saved titles showed',
+    )
+    assert.equal(await browser.evaluate(`document.querySelector('dialog.ab-card')`), null)
+    const link = `document.querySelector('.ab-grid .ab-link:not([href="/anime/1"])')`
+    const href = await browser.evaluate<string>(`${link}.getAttribute('href')`)
+    await browser.evaluate(`${link}.click(); true`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`, 5000))
+    assert.deepEqual(
+      await browser.evaluate(
+        `({ at: location.pathname + location.search, over: history.state?.over })`,
+      ),
+      { at: href, over: '/' },
+    )
+    await browser.evaluate(`document.querySelector('dialog[open] .ab-close').click(); true`)
+    assert.ok(
+      await browser.waitFor(
+        `!document.querySelector('dialog.ab-card') && location.pathname === '/'`,
+        5000,
+      ),
+    )
+    assert.equal(await where(), '/')
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+})
+
+test('with the dev switch off, /anime/154587?ep=5 shows the details and Soon, keeps ?ep=5, and loads nothing of chat’s', async () => {
+  const from = requests.length
+  try {
+    await browser.forget()
+    await browser.load({ ...DESKTOP, reduceMotion: true })
+    await browser.evaluate(`localStorage.setItem('${DEV_SWITCH}', 'off'); true`)
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    assert.deepEqual(await browser.evaluate(ACTIONS), [
+      'Open on AniList',
+      'Chat about it Soon (disabled)',
+      'Watch trailer',
+    ])
+    assert.equal(
+      await browser.evaluate(
+        `Boolean(document.querySelector('.ab-chat-scene')) || document.querySelector('dialog.ab-card .ab-sheet-copy').hidden`,
+      ),
+      false,
+      'the details gave way to chat',
+    )
+    assert.equal(await where(), '/anime/154587?ep=5')
+    assert.deepEqual(fromChat(from), [], "the chat's file loaded with chat off")
+  } finally {
+    await browser.evaluate(`localStorage.removeItem('${DEV_SWITCH}'); true`)
+  }
+})
+
+test('Forward to the entry a closed trailer left ahead opens no trailer over the chat scene, and the room stays open', async () => {
+  // Watch trailer adds a history entry, and the trailer's Close goes Back from it, leaving it ahead
+  // (see TitleCard). Forward to it, once chat has taken the details' place, goes Back again: the
+  // trailer has no place over chat, and Watch trailer is hidden there. No trailer loads anything:
+  // no browser here can reach YouTube (see chromeArgs).
+  await openFrieren()
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card[open] button')].find((button) => button.textContent.trim() === 'Watch trailer').focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-trailer[open]')`, 5000))
+  await browser.animationsDone()
+  // Focus is on the trailer's Close.
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(
+      `!document.querySelector('dialog.ab-trailer') && !('trailer' in (history.state ?? {}))`,
+      5000,
+    ),
+    "the trailer's Close didn't go Back",
+  )
+  await pressChat()
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'General').focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`location.search === '?ep=all'`, 5000), 'General opened no room')
+  // The page as it is: the trailer, the address, where in history it is, focus and the scene.
+  const state = `({
+    trailer: Boolean(document.querySelector('dialog.ab-trailer')),
+    address: location.pathname + location.search,
+    at: navigation.currentEntry.index,
+    focus: ${FOCUS},
+    scene: ${SCENE},
+  })`
+  const before = await browser.evaluate<{ trailer: boolean; address: string }>(state)
+  assert.deepEqual(
+    { trailer: before.trailer, address: before.address },
+    { trailer: false, address: `/anime/${FRIEREN}?ep=all` },
+  )
+  await browser.evaluate(
+    `window.moved = 0; addEventListener('popstate', () => window.moved++); history.forward(); true`,
+  )
+  assert.ok(await browser.waitFor(`window.moved > 0`, 5000), 'Forward went nowhere')
+  await browser.animationsDone()
+  assert.deepEqual(await browser.evaluate(state), before, 'after Forward')
+})
+
+// Last: the file's chat server refused nothing for its limits, which every check here shares, so
+// that a limit hit by chance names itself here (fixed choice 26).
+test('the chat server refused no connection and no request', async () => {
+  assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
+})

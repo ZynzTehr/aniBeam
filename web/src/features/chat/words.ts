@@ -1,0 +1,75 @@
+// The chat scene's words, in one place: those the user approved in the chat lab (draft #49, the
+// plan's D11 A: the lab's wordings over the plan's). Each part of the scene says them from here.
+import type { Room } from './rooms.ts'
+
+export const WORDS = {
+  /** The button that brings the title's details back in the scene's place. */
+  details: 'Details',
+  /** Over the title's name, in the scene's bar. */
+  sceneLabel: 'Chat',
+  // The episode picker (D8), and its line before a room is picked (D9).
+  rooms: 'Rooms',
+  general: 'General',
+  latest: (episode: number) => `Latest (Ep ${episode})`,
+  chip: (episode: number) => `Ep ${episode}`,
+  previous: 'Previous',
+  next: 'Next',
+  episode: 'Episode',
+  pick: 'Pick',
+  pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
+  /** The open room's messages, as a screen reader names them. */
+  messagesIn: (room: string) => `Messages in ${room}`,
+  // Where the composer will be (the plan's PR 4): who is posting, and the way to.
+  guest: 'You’re reading as a guest.',
+  signIn: 'Sign in to post',
+
+  // The room's own line, where no messages show. The lab wrote the empty room's line as one
+  // sentence, "Nothing in Episode 5 yet. Be the first to say something.", whose second half is
+  // the button that takes you to post.
+  loading: 'Loading messages…',
+  waking: 'Waking up the chat. This can take up to a minute.',
+  unreachable: 'Chat can’t be reached right now.',
+  offline: 'You’re offline. Chat needs a connection.',
+  tryAgain: 'Try again',
+  empty: (room: string) => `Nothing in ${room} yet.`,
+  first: 'Be the first to say something.',
+  earlier: 'Show earlier messages',
+
+  // In a message: a spoiler, its words not on the page, and as screen readers hear it in place of
+  // its sender and time; and its time (D18), as history.ts's timeOf writes it.
+  spoiler: 'Spoiler',
+  spoilerPosted: (handle: string, time: string) => `${handle} posted a spoiler, ${time}`,
+  now: 'now',
+  minutes: (minutes: number) => `${minutes} min`,
+  hours: (hours: number) => `${hours} h`,
+}
+
+/**
+ * What chat says for each refusal the chat server answers with, by its code (shared/src/errors.ts,
+ * the plan's fixed choice 24): the lab's words, each saying what happened and what to do, none
+ * naming the code. shared/src/web-words.test.ts holds this list to that one, so a new code can't
+ * come without words. token-expired came after the lab (Phase 7 PR 1): its words are bad-token's,
+ * as both mean a sign-in that ended.
+ */
+export const REFUSALS = {
+  invalid: 'Something went wrong with that. Reload the page and try again.',
+  'not-found': 'That message isn’t there any more.',
+  'sign-in-required': 'Sign in to post or report.',
+  'bad-token': 'Your sign-in ended. Sign in again to post.',
+  'handle-taken': 'Someone has that handle. Try another.',
+  'handle-already-set': 'You’ve picked your handle already. It stays as it is.',
+  'too-many-rooms': 'Chat is still switching rooms. Try again in a moment.',
+  'handle-required': 'Pick your handle to post.',
+  'not-joined': 'Chat lost this room. Pick it again to post.',
+  'rate-limited': 'Slow down: you can post again in 4 s.',
+  'too-many-connections': 'Too many chats are open on this network. Trying again in 8 s.',
+  'message-blocked': 'That message has a word chat doesn’t allow. Nothing was posted.',
+  'handle-blocked': 'That handle has a word chat doesn’t allow. Try another.',
+  banned: 'This account can’t post. You can still read.',
+  'cannot-report-own': 'You can’t report your own message.',
+  'token-expired': 'Your sign-in ended. Sign in again to post.',
+  'server-error': 'Chat hit a problem on its side. Trying again in 8 s.',
+}
+
+/** A room's name, as the picker and the room say it: General, or Episode 5. */
+export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)

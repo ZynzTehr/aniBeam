@@ -10,8 +10,9 @@ import {
 import type { Media } from '../features/anime/queries.ts'
 import { trailerOf } from '../features/anime/trailer.ts'
 import { accentVars } from '../features/theming/deriveAccent.ts'
+import { chatAddress, loadChat, type ChatScene } from '../lib/chat.ts'
 import { reducedMotion, watchDeviceMotion } from '../lib/motion.ts'
-import { dropTrailer, isTrailer, pushedTrailer, pushTrailer } from '../lib/route.ts'
+import { dropTrailer, episodeFrom, isTrailer, pushedTrailer, pushTrailer } from '../lib/route.ts'
 import { markBroken, markLoaded } from './cover.ts'
 import { cssVars } from './cssVars.ts'
 import { ListControls } from './ListControls.tsx'
@@ -197,6 +198,29 @@ export function TitleCard({
     if (isTrailer(history.state)) history.back()
   }
 
+  // Chat about it, live where chat is on (see lib/chat.ts), loads the chat scene's own file as it is
+  // pressed, and the scene shows in the details' place until its Details is pressed. A file that
+  // fails to come, as offline, or after a new version of the site took its name away, says so
+  // under the button, which keeps focus, with Try again (the plan's fixed choice 40): Chat is false
+  // then. Try again asks for it again. If that fails too while the browser is online, the file is
+  // gone for good (a new version of the site, whose page Vercel sends in its place), or the browser
+  // kept the first failure, so the page reloads at its own address, which reopens the card, and its
+  // room where the address names one. Offline, a reload would bring only the browser's own error
+  // page, so the line stays. Each of chat's parts here asks chatAddress first, which a build folds:
+  // a build with chat off leaves them all out, as Chat, a state, can't tell it.
+  const [Chat, setChat] = useState<ChatScene | null | false>(null)
+  const chatButton = useRef<HTMLButtonElement>(null)
+  const openChat = (again?: boolean) =>
+    void loadChat?.().then(
+      (scene) => setChat(() => scene),
+      () => (again && navigator.onLine ? location.reload() : setChat(false)),
+    )
+  // Opened at a chat room's address (?ep=, see lib/route.ts), as from a shared link or a reload
+  // there, the card goes straight into chat, as a press would: there is no button with chat off.
+  useEffect(() => {
+    if (chatAddress && episodeFrom(location.search) !== undefined) chatButton.current?.click()
+  }, [])
+
   function close() {
     if (fadesOut()) setClosing(true)
     else if (playsBack()) leave()
@@ -339,9 +363,15 @@ export function TitleCard({
             >
               Open on AniList
             </a>
-            <button type="button" className="ab-soon" disabled>
-              Chat about it <small>Soon</small>
-            </button>
+            {chatAddress ? (
+              <button ref={chatButton} type="button" className="ab-btn" onClick={() => openChat()}>
+                Chat about it
+              </button>
+            ) : (
+              <button type="button" className="ab-soon" disabled>
+                Chat about it <small>Soon</small>
+              </button>
+            )}
             {trailer && (
               <button
                 ref={watchButton}
@@ -359,8 +389,17 @@ export function TitleCard({
               </button>
             )}
           </div>
+          {chatAddress && Chat === false && (
+            <p role="alert">
+              Chat couldn’t load.{' '}
+              <RetryButton headingId="ab-card-title" onRetry={() => openChat(true)} />
+            </p>
+          )}
           <TitleDetails media={media} />
         </div>
+        {chatAddress && Chat && (
+          <Chat media={media} button={chatButton} onDetails={() => setChat(null)} />
+        )}
       </article>
       {/* Why AniList holds up a newer answer for the title (spec §3I), which the card keeps
           meanwhile, with Try again once the tries end. It sits past the sheet's end, so nothing

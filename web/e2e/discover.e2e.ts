@@ -751,7 +751,7 @@ describe('desktop (1440x900)', () => {
     assert.deepEqual(state.notes, ['', ''])
   })
 
-  test('chat shows as coming soon, the machine’s hint says the sliders are ready, and My List, in the header and the intro, is a link to its page', async () => {
+  test('the intro says fans can chat, the machine’s hint says the sliders are ready, and My List, in the header and the intro, is a link to its page', async () => {
     const soon = await browser.evaluate<{
       header: string
       intro: string
@@ -772,7 +772,9 @@ describe('desktop (1440x900)', () => {
       soon.hint,
       'Set a mood, or leave them all at No preference, then roll. Every capsule holds a real anime from the decade below.',
     )
-    assert.match(soon.lede, /Coming soon: chat with other fans/)
+    // Chat is on in development (see lib/chat.ts), so the intro no longer says it is coming.
+    assert.match(soon.lede, /decades\. Then chat with other fans about the shows/)
+    assert.doesNotMatch(soon.lede, /Coming soon/)
   })
 
   test('the first Tab reaches a visible skip link that jumps to the page', async () => {
@@ -863,12 +865,13 @@ describe('desktop (1440x900)', () => {
       'the title card did not open',
     )
     await sleep(1_800)
-    const card = await browser.evaluate<{ title: string; soon: string[] }>(`({
+    const card = await browser.evaluate<{ title: string; chat: string[] }>(`({
       title: document.querySelector('#ab-card-title').textContent.replace(/\\s+/g, ' ').trim(),
-      soon: [...document.querySelectorAll('.ab-card button.ab-soon')].map((b) => b.textContent.replace(/\\s+/g, ' ').trim() + (b.disabled ? ' (disabled)' : '')),
+      chat: [...document.querySelectorAll('.ab-card button')].filter((b) => /^Chat about it/.test(b.textContent.trim())).map((b) => b.textContent.replace(/\\s+/g, ' ').trim() + (b.disabled ? ' (disabled)' : '')),
     })`)
     assert.match(card.title, /Frieren/i)
-    assert.deepEqual(card.soon, ['Chat about it Soon (disabled)'])
+    // Live in development, where chat is on (see lib/chat.ts).
+    assert.deepEqual(card.chat, ['Chat about it'])
     await browser.press('Escape')
     // With motion allowed, the card plays its opening backwards before it closes.
     await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000)
