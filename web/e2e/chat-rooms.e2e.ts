@@ -390,6 +390,54 @@ test('with the dev switch off, /anime/154587?ep=5 shows the details and Soon, ke
   }
 })
 
+test('Forward to the entry a closed trailer left ahead opens no trailer over the chat scene, and the room stays open', async () => {
+  // Watch trailer adds a history entry, and the trailer's Close goes Back from it, leaving it ahead
+  // (see TitleCard). Forward to it, once chat has taken the details' place, goes Back again: the
+  // trailer has no place over chat, and Watch trailer is hidden there. No trailer loads anything:
+  // no browser here can reach YouTube (see chromeArgs).
+  await openFrieren()
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card[open] button')].find((button) => button.textContent.trim() === 'Watch trailer').focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-trailer[open]')`, 5000))
+  await browser.animationsDone()
+  // Focus is on the trailer's Close.
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(
+      `!document.querySelector('dialog.ab-trailer') && !('trailer' in (history.state ?? {}))`,
+      5000,
+    ),
+    "the trailer's Close didn't go Back",
+  )
+  await pressChat()
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'General').focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`location.search === '?ep=all'`, 5000), 'General opened no room')
+  // The page as it is: the trailer, the address, where in history it is, focus and the scene.
+  const state = `({
+    trailer: Boolean(document.querySelector('dialog.ab-trailer')),
+    address: location.pathname + location.search,
+    at: navigation.currentEntry.index,
+    focus: ${FOCUS},
+    scene: ${SCENE},
+  })`
+  const before = await browser.evaluate<{ trailer: boolean; address: string }>(state)
+  assert.deepEqual(
+    { trailer: before.trailer, address: before.address },
+    { trailer: false, address: `/anime/${FRIEREN}?ep=all` },
+  )
+  await browser.evaluate(
+    `window.moved = 0; addEventListener('popstate', () => window.moved++); history.forward(); true`,
+  )
+  assert.ok(await browser.waitFor(`window.moved > 0`, 5000), 'Forward went nowhere')
+  await browser.animationsDone()
+  assert.deepEqual(await browser.evaluate(state), before, 'after Forward')
+})
+
 // Last: the file's chat server refused nothing for its limits, which every check here shares, so
 // that a limit hit by chance names itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {

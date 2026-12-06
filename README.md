@@ -309,18 +309,18 @@ The browser checks run only in headless Chrome. These are still open for Phase 5
 
 ## Byte budgets now
 
-Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings (the address as long as the real one), as the site ships once chat is live; the chat server's address is in the chat's file alone, so the code every visit loads weighs the same whatever it is; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. The JS every visit loads moves with the hashed names of the chat's file and My List's page, which it names: over twelve names for the chat's file, the same code weighed 95,084 to 95,191 B, so its budget sits at D17's most, 95,150 B, above the 95,090 B it weighs now, and a new name for the chat's file alone can take it past. The build with chat off, as the site ships until chat is live, is held to the same line, at 94,789 B. The site's own stylesheet is byte for byte what main built before chat, checked by its SHA-256. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
+Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings (the address as long as the real one), as the site ships once chat is live; the chat server's address is in the chat's file alone, so the code every visit loads weighs the same whatever it is; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. The JS every visit loads moves with the hashed names of the chat's file and My List's page, which it names: over twelve names for the chat's file, the same code weighed 95,084 to 95,191 B, so its budget sits at D17's most, 95,150 B, above the 95,062 B it weighs now, and a new name for the chat's file alone can take it past. The build with chat off, as the site ships until chat is live, is held to the same line, at 94,789 B. The site's own stylesheet is byte for byte what main built before chat, checked by its SHA-256. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,090 of 95,150 B |
+| The JS every visit loads                     | 95,062 of 95,150 B |
 | The CSS                                      | 13,013 of 13,050 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,352 of 2,500 B   |
+| My List's page, a file of its own            | 2,343 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 4,967 of 21,000 B  |
+| The chat, a file of its own                  | 5,006 of 21,000 B  |
 | The chat's CSS, a file of its own            | 1,403 of 3,000 B   |
-| Every other file                             | 354 of 500 B       |
+| Every other file                             | 358 of 500 B       |
 
 ## Notes
 

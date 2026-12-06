@@ -635,7 +635,10 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // file and its CSS: 95,063 B, 95,070 B with both names written alike. The chat's CSS 1,399 B.
 // Then the room's Try again handing focus on, never to the page: 95,090 B, 95,070 B with both
 // names written alike. The chat 4,967 B, its CSS 1,403 B.
-// That is PR 2's measure, which D17 sets the budget at: 95,090 B, the build with no chat address
+// Then Forward to a closed trailer's entry going Back again while the chat scene shows, so no
+// trailer opens over it, isTrailer now one of lib/route.ts's names the chat's file imports:
+// 95,062 B, 95,067 B with both names written alike. The chat 5,006 B.
+// That is PR 2's measure, which D17 sets the budget at: 95,062 B, the build with no chat address
 // 94,789 B. The budget stays 95,150 B, the most
 // D17 allows, rather than the measure, as the measure moves with two hashed names in the code every
 // visit loads: the chat's file's, and My List's page's, which follows the entry's own. Over twelve

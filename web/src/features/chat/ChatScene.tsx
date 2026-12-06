@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { episodeFrom, replace, withoutEpisode } from '../../lib/route.ts'
+import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
 import { Picker } from './Picker.tsx'
@@ -77,11 +77,19 @@ export function ChatScene({
   const waiting = roomsOf(media).picker === 'waiting'
   const asked = useQuery({ ...titleQuery(media.id), enabled: waiting })
   const { picker, aired } = roomsOf(waiting && asked.data ? asked.data : media)
+  // Forward to the entry a closed trailer left ahead of the card (see TitleCard's pushTrailer) goes
+  // Back again while the scene shows, as the trailer has no place over chat: the scene hears it
+  // first (a listener for the capture phase), and the card, which would open the trailer, not at
+  // all. The room stays as it is.
   const [episode, setEpisode] = useState(() => episodeFrom(location.search))
   useEffect(() => {
-    const moved = () => setEpisode(episodeFrom(location.search))
-    addEventListener('popstate', moved)
-    return () => removeEventListener('popstate', moved)
+    const moved = (event: PopStateEvent) => {
+      if (!isTrailer(history.state)) return setEpisode(episodeFrom(location.search))
+      event.stopImmediatePropagation()
+      history.back()
+    }
+    addEventListener('popstate', moved, true)
+    return () => removeEventListener('popstate', moved, true)
   }, [])
   const room = picker === 'none' ? 'all' : roomIn({ aired }, episode)
   // What the address says, before the browser draws: the room open, or nothing at the picker; an
