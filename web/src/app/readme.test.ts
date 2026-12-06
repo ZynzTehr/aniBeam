@@ -11,7 +11,8 @@ const root = fileURLToPath(new URL('../../../', import.meta.url))
 const readme = readFileSync(`${root}README.md`, 'utf8')
 
 test('the README never calls My List Soon, now that its links are back', () => {
-  // A sentence at a time: "Chat about it" keeps its Soon tag, and the gallery shows such tags.
+  // A sentence at a time: "Chat about it" keeps its Soon tag until chat goes live, and the gallery
+  // shows such tags.
   const sentences = readme.split(/(?<=[.!?])\s+|\n+/)
   assert.deepEqual(
     sentences.filter((sentence) => /My List/.test(sentence) && /\bSoon\b/.test(sentence)),
@@ -91,7 +92,7 @@ function budgets() {
       Number(bytes.replaceAll('_', '')),
     ]),
   )
-  assert.equal(Object.keys(budget).length, 6, `BUDGET read as ${JSON.stringify(budget)}`)
+  assert.equal(Object.keys(budget).length, 8, `BUDGET read as ${JSON.stringify(budget)}`)
   return budget
 }
 
@@ -109,6 +110,8 @@ const PARTS: Record<string, string> = {
   'The JS loaded only when needed (the samples)': 'the JS loaded only when needed',
   "My List's page, a file of its own": 'My List’s page',
   'The mood scoring, a file of its own': 'the mood scoring',
+  'The chat, a file of its own': 'the chat',
+  "The chat's CSS, a file of its own": 'the chat’s CSS',
   'Every other file': 'every other file',
 }
 

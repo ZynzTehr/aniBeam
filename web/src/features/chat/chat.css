@@ -1,0 +1,68 @@
+/* The chat scene's look, in a file of its own, which comes with the chat's code as "Chat about it"
+   is pressed: a visit that never chats loads none of it, and the site's own stylesheet stays as it
+   is without it (privacy.test.ts makes sure). Its classes start with ab-chat-. */
+
+/* The scene takes the whole sheet, in the details' place: the banner band and the cover go while
+   it shows, as the details do (see TitleCard). */
+.ab-sheet:has(> .ab-chat-scene) > :is(.ab-band, .ab-sheet-art) {
+  display: none;
+}
+
+.ab-chat-scene {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  grid-column: 1 / -1;
+}
+
+.ab-chat-bar {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  /* Clear of the card's close button, which stands over the sheet's corner. */
+  padding-right: 52px;
+}
+
+.ab-chat-title {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font: 400 clamp(18px, 3vw, 26px) / 1.15 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-chat-title small {
+  display: block;
+  color: var(--anime-accent-text);
+  font: 800 12px var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The scene's buttons: 44px tall, the least a target may be on a phone (DESIGN.md). */
+.ab-chat-chip {
+  display: inline-flex;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 14px var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ab-chat-title:focus-visible,
+.ab-chat-chip:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}

@@ -309,16 +309,18 @@ The browser checks run only in headless Chrome. These are still open for Phase 5
 
 ## Byte budgets now
 
-Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
+Each part of the production build, compressed with Brotli at quality 11, against its budget. `web/src/app/privacy.test.ts` "the production bundle stays within its byte budget" weighs them on every run, and its comment gives the reason for each raise. Since Phase 7, the build it weighs has chat on, built with stand-ins for the chat's settings, as the site ships once chat is live; the chat's code and its stylesheet are files of their own, loaded as "Chat about it" is pressed. `web/src/app/readme.test.ts` holds each budget here to the bundle check's, so a raise is written in both places in the same commit. The Phase 4 and Phase 5 tables above keep the figures those phases closed on, and are no longer checked.
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 94,868 of 94,900 B |
+| The JS every visit loads                     | 95,037 of 95,050 B |
 | The CSS                                      | 13,013 of 13,050 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,344 of 2,500 B   |
+| My List's page, a file of its own            | 2,343 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| Every other file                             | 356 of 500 B       |
+| The chat, a file of its own                  | 455 of 21,000 B    |
+| The chat's CSS, a file of its own            | 380 of 3,000 B     |
+| Every other file                             | 378 of 500 B       |
 
 ## Notes
 

@@ -10,6 +10,7 @@ import {
 import type { Media } from '../features/anime/queries.ts'
 import { trailerOf } from '../features/anime/trailer.ts'
 import { accentVars } from '../features/theming/deriveAccent.ts'
+import { chatAddress, loadChat, type ChatScene } from '../lib/chat.ts'
 import { reducedMotion, watchDeviceMotion } from '../lib/motion.ts'
 import { dropTrailer, isTrailer, pushedTrailer, pushTrailer } from '../lib/route.ts'
 import { markBroken, markLoaded } from './cover.ts'
@@ -197,6 +198,12 @@ export function TitleCard({
     if (isTrailer(history.state)) history.back()
   }
 
+  // Chat about it, live where chat is on (see lib/chat.ts), loads the chat scene's own file as it is
+  // pressed, and the scene shows in the details' place until its Details is pressed.
+  const [Chat, setChat] = useState<ChatScene | null>(null)
+  const chatButton = useRef<HTMLButtonElement>(null)
+  const openChat = () => void loadChat?.().then((chat) => setChat(() => chat.ChatScene))
+
   function close() {
     if (fadesOut()) setClosing(true)
     else if (playsBack()) leave()
@@ -339,9 +346,15 @@ export function TitleCard({
             >
               Open on AniList
             </a>
-            <button type="button" className="ab-soon" disabled>
-              Chat about it <small>Soon</small>
-            </button>
+            {chatAddress ? (
+              <button ref={chatButton} type="button" className="ab-btn" onClick={openChat}>
+                Chat about it
+              </button>
+            ) : (
+              <button type="button" className="ab-soon" disabled>
+                Chat about it <small>Soon</small>
+              </button>
+            )}
             {trailer && (
               <button
                 ref={watchButton}
@@ -361,6 +374,7 @@ export function TitleCard({
           </div>
           <TitleDetails media={media} />
         </div>
+        {Chat && <Chat media={media} button={chatButton} onDetails={() => setChat(null)} />}
       </article>
       {/* Why AniList holds up a newer answer for the title (spec §3I), which the card keeps
           meanwhile, with Try again once the tries end. It sits past the sheet's end, so nothing
