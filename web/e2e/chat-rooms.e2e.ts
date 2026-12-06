@@ -1,21 +1,31 @@
 // Chat about it (the Phase 7 plan's PR 2): chat's switch, which in development is the page's own
 // dev switch (see lib/chat.ts), the chat scene in the title card's details' place, and the rooms
-// an address opens (?ep=, fixed choices 11 and 12, D8 and D9). No check here reaches a chat server:
-// the scene asks one for nothing yet.
+// an address opens (?ep=, fixed choices 11 and 12, D8 and D9). The page's chat is the file's own
+// chat server (see chatServer.ts), so that none of it ever reaches the dev entry a developer runs.
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
 import { BASE_URL, Browser, type Answer } from './browser.ts'
+import { ChatServer, DEV_SWITCH } from './chatServer.ts'
 import { copyIn } from './recordings.ts'
 
+let server: ChatServer
 let browser: Browser
 // Every request the page made, from the browser's start (see watchRequests).
 let requests: { url: string; error?: string }[]
 before(async () => {
+  server = await ChatServer.start()
   browser = await Browser.open()
+  await server.use(browser)
   requests = await browser.watchRequests()
 })
-after(() => browser?.close())
+after(async () => {
+  try {
+    await browser?.close()
+  } finally {
+    await server?.stop()
+  }
+})
 
 // Each check fails on an uncaught exception, or a console error or warning, from the page while it
 // ran (see Browser.problems).
@@ -55,9 +65,6 @@ const SCENE = `(() => {
   }
 })()`
 const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
-
-// The dev switch (see lib/chat.ts): an address, or off. The page reads it as it loads.
-const DEV_SWITCH = 'anibeam:chat:dev'
 
 // The chat's own file, as the dev server serves it: its code and what it alone imports.
 const fromChat = (from: number) =>
@@ -114,6 +121,11 @@ async function pressChat() {
 test('in development Chat about it is live, and loads the chat scene’s own file only as it is pressed; the scene takes the details’ place, and Details brings them back', async () => {
   const from = requests.length
   const lede = await openFrieren()
+  assert.equal(
+    await browser.evaluate(`localStorage.getItem('${DEV_SWITCH}')`),
+    server.address,
+    "the page's chat isn't the file's own chat server",
+  )
   assert.deepEqual(await browser.evaluate(ACTIONS), [
     'Open on AniList',
     'Chat about it',
@@ -376,4 +388,10 @@ test('with the dev switch off, /anime/154587?ep=5 shows the details and Soon, ke
   } finally {
     await browser.evaluate(`localStorage.removeItem('${DEV_SWITCH}'); true`)
   }
+})
+
+// Last: the file's chat server refused nothing for its limits, which every check here shares, so
+// that a limit hit by chance names itself here (fixed choice 26).
+test('the chat server refused no connection and no request', async () => {
+  assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
 })
