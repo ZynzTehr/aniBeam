@@ -29,11 +29,15 @@ export const chatAddress: string | null = import.meta.env.DEV
   : import.meta.env.VITE_CHAT_API_URL || null
 
 /**
- * Loads chat's own file, the chat scene and all it needs, as "Chat about it" is pressed, never
- * before: a visit that never chats downloads none of it. Null while chat is off, when a production
- * build has no such file.
+ * Loads chat's own file, the chat scene and all it needs, its stylesheet among them, as "Chat about
+ * it" is pressed, never before: a visit that never chats downloads none of it. Resolves to the
+ * scene, or fails as any part of it fails to load. Null while chat is off, when a production build
+ * has no such file.
  */
-export const loadChat = chatAddress === null ? null : () => import('../features/chat/ChatScene.tsx')
+export const loadChat =
+  chatAddress === null
+    ? null
+    : () => import('../features/chat/chat.ts').then((chat) => chat.scene())
 
 /** The chat scene, as loadChat gives it. */
 export type ChatScene = typeof import('../features/chat/ChatScene.tsx').ChatScene

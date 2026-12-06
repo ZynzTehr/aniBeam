@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Picker as Kind, Room } from './rooms.ts'
 import { roomName, WORDS } from './words.ts'
 
@@ -7,8 +7,7 @@ import { roomName, WORDS } from './words.ts'
  * General, then a chip for each aired episode (also while the title's status is still to come,
  * when General is the one chip); or, past 26 aired, the long-series picker, with General, Latest,
  * Previous and Next, and a native list of every aired episode, which an iPhone shows as its own
- * scroll wheel. The chips are one Tab stop, the arrow keys, Home and End moving among them, so 26
- * chips cost a keyboard one press, not 26.
+ * scroll wheel.
  */
 export function Picker({
   kind,
@@ -75,7 +74,21 @@ export function Picker({
   )
 }
 
-/** General, then one chip per aired episode, in a row of their own. */
+// An arrow's width, which pages the row by a little less than its own; and the room a chip brought
+// into view keeps clear at the row's edge, where it fades under its arrow (chat.css).
+const ARROW = 44
+const EDGE = 56
+
+/**
+ * General, then one chip per aired episode (the user's pick after the lab, 2026-12-05). General is
+ * pinned at the start, and never scrolls away. On a narrow card, as a phone's, the chips are one
+ * row of their own beside it, which a finger swipes sideways: it fades at an edge with more beyond
+ * it, where an arrow pages it on, ‹ back and › on, for a mouse, and the open room's chip is
+ * brought into view as the room opens. On a wide card the chips wrap onto rows beside General
+ * (chat.css), so 26 episodes show whole, with no scrolling. They are one Tab stop, the arrow keys,
+ * Home and End moving among them, so 26 chips cost a keyboard one press, not 26; the arrows are for
+ * pointers only, as the keys do what they do.
+ */
 function Chips({
   aired,
   room,
@@ -85,23 +98,46 @@ function Chips({
   room: Room | null
   onPick: (room: Room) => void
 }) {
-  const rooms: Room[] = ['all', ...Array.from({ length: aired }, (_, i) => i + 1)]
+  const episodes = Array.from({ length: aired }, (_, i) => i + 1)
   // The one chip Tab reaches: the room open, or General before one is.
   const current = room ?? 'all'
   const row = useRef<HTMLDivElement>(null)
-  // The open room's chip in view, by scrolling the row alone, never the card.
-  useEffect(() => {
+  // Whether the row has more beyond its start, and beyond its end, for its fades and its arrows.
+  const [more, setMore] = useState({ back: false, on: false })
+  const measure = () => {
     const strip = row.current
-    const chip = strip?.querySelector<HTMLElement>('[aria-pressed="true"]')
-    if (!strip || !chip) return
-    const left = chip.offsetLeft - strip.offsetLeft
-    if (left < strip.scrollLeft) strip.scrollLeft = left - 8
-    else if (left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth)
-      strip.scrollLeft = left + chip.offsetWidth - strip.clientWidth + 8
-  }, [room])
+    if (!strip) return
+    const back = strip.scrollLeft > 1
+    const on = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
+    setMore((now) => (now.back === back && now.on === on ? now : { back, on }))
+  }
+  useLayoutEffect(() => {
+    const strip = row.current
+    if (!strip) return
+    measure()
+    const resized = new ResizeObserver(measure)
+    resized.observe(strip)
+    return () => resized.disconnect()
+  }, [aired])
+
+  // A chip in view, by scrolling the row alone, never the card: clear of the fades at its edges.
+  const show = (chip: HTMLElement) => {
+    const strip = row.current
+    if (!strip || !strip.contains(chip)) return
+    const left = chip.offsetLeft
+    if (left < strip.scrollLeft + EDGE) strip.scrollLeft = left - EDGE
+    else if (left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth - EDGE)
+      strip.scrollLeft = left + chip.offsetWidth - strip.clientWidth + EDGE
+  }
+  // The open room's chip, as the room opens.
+  useLayoutEffect(() => {
+    const chip = row.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (chip) show(chip)
+  }, [room, aired])
+
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const chips = [...event.currentTarget.querySelectorAll('button')]
-    const at = chips.indexOf(document.activeElement as HTMLButtonElement)
+    const chips = [...event.currentTarget.querySelectorAll<HTMLElement>('.ab-chat-chip')]
+    const at = chips.indexOf(document.activeElement as HTMLElement)
     const to =
       event.key === 'ArrowRight'
         ? at + 1
@@ -114,28 +150,68 @@ function Chips({
               : null
     if (to === null || at < 0) return
     event.preventDefault()
-    chips[Math.max(0, Math.min(chips.length - 1, to))].focus()
+    const chip = chips[Math.max(0, Math.min(chips.length - 1, to))]
+    chip.focus({ preventScroll: true })
+    show(chip)
   }
-  return (
-    <div
-      ref={row}
-      className="ab-chat-picker"
-      role="group"
-      aria-label={WORDS.rooms}
-      onKeyDown={move}
+  // A page of the row, back or on, its arrows' width kept as overlap.
+  const page = (way: number) => {
+    const strip = row.current
+    if (strip) strip.scrollBy({ left: way * (strip.clientWidth - 2 * ARROW) })
+  }
+  const chip = (each: Room) => (
+    <button
+      key={each}
+      type="button"
+      className="ab-chat-chip"
+      aria-pressed={each === room}
+      tabIndex={each === current ? 0 : -1}
+      onClick={() => onPick(each)}
     >
-      {rooms.map((each) => (
-        <button
-          key={each}
-          type="button"
-          className="ab-chat-chip"
-          aria-pressed={each === room}
-          tabIndex={each === current ? 0 : -1}
-          onClick={() => onPick(each)}
-        >
-          {each === 'all' ? roomName('all') : WORDS.chip(each)}
-        </button>
-      ))}
+      {each === 'all' ? roomName('all') : WORDS.chip(each)}
+    </button>
+  )
+  return (
+    <div className="ab-chat-picker" role="group" aria-label={WORDS.rooms} onKeyDown={move}>
+      {chip('all')}
+      {aired > 0 && (
+        <div className="ab-chat-row">
+          <div
+            ref={row}
+            className="ab-chat-chips"
+            data-back={more.back || undefined}
+            data-on={more.on || undefined}
+            onScroll={measure}
+          >
+            {episodes.map(chip)}
+          </div>
+          {/* For a mouse, which has no swipe: the keyboard's arrow keys move among the chips. */}
+          {more.back && (
+            <button
+              type="button"
+              className="ab-chat-page"
+              data-way="back"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => page(-1)}
+            >
+              ‹
+            </button>
+          )}
+          {more.on && (
+            <button
+              type="button"
+              className="ab-chat-page"
+              data-way="on"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => page(1)}
+            >
+              ›
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

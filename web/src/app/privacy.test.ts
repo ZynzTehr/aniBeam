@@ -83,8 +83,12 @@ const chatChunks = (built: Rolldown.RolldownOutput['output']) =>
   built.filter(
     (file): file is Rolldown.OutputChunk => file.type === 'chunk' && file.moduleIds.some(fromChat),
   )
-// A stylesheet a chunk brings in, which Vite notes on the chunk.
-const cssOf = (chunk: Rolldown.OutputChunk) => [...(chunk.viteMetadata?.importedCss ?? [])]
+// A stylesheet a chunk brings in, which Vite notes on the chunk: as Vite brings one in, or by its
+// name, as the chat's file does its own (see features/chat/chat.ts).
+const cssOf = (chunk: Rolldown.OutputChunk) => [
+  ...(chunk.viteMetadata?.importedCss ?? []),
+  ...[...(chunk.viteMetadata?.importedAssets ?? [])].filter((name) => name.endsWith('.css')),
+]
 
 // The fonts are self-hosted so visitors' browsers never contact Google. This checks every file
 // in the build, whatever folder its code came from. The development-only prototypes do load
@@ -579,7 +583,12 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // under it leaving the room behind (App's open), and the intro's line one string each way:
 // 95,098 B, 61 B more (the build with no chat address 95,016 B); in trials of eight names for the
 // chat's file, 94,985 to 95,239 B, 95,101 B on average. The chat 1,690 B with the room rules and
-// the picker, and its CSS 507 B.
+// the picker, and its CSS 507 B. Then the scene's frame (the room, the composer's place, the
+// picker's pinned General and its row of chips), its stylesheet brought in by the chat's own file,
+// no longer by a list of Vite's in the code every visit loads (see features/chat/chat.ts), and the
+// line under Chat about it when chat fails to load: 95,126 B (the build with no chat address 94,998
+// B); in trials of eight names for the chat's file, 94,984 to 95,150 B, 95,080 B on average, where
+// Vite's list put them at 95,112 to 95,266 B. The chat 2,218 B, and its CSS 1,038 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_150,
@@ -731,7 +740,7 @@ test('built with no chat address there is no chat file and the card says “Chat
     'Coming soon: chat': true,
   })
   assert.deepEqual(read(output), {
-    'chat files': ['src/features/chat/ChatScene.tsx'],
+    'chat files': ['src/features/chat/chat.ts'],
     stylesheets: 2,
     'Chat about it Soon': false,
     'Coming soon: chat': false,

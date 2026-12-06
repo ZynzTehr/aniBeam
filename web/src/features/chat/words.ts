@@ -19,6 +19,9 @@ export const WORDS = {
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,
+  // Where the composer will be (the plan's PR 4): who is posting, and the way to.
+  guest: 'You’re reading as a guest.',
+  signIn: 'Sign in to post',
 }
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */

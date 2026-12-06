@@ -199,10 +199,17 @@ export function TitleCard({
   }
 
   // Chat about it, live where chat is on (see lib/chat.ts), loads the chat scene's own file as it is
-  // pressed, and the scene shows in the details' place until its Details is pressed.
-  const [Chat, setChat] = useState<ChatScene | null>(null)
+  // pressed, and the scene shows in the details' place until its Details is pressed. A file that
+  // fails to come, as offline, or after a new version of the site took its name away, says so
+  // under the button, which keeps focus, with Try again (the plan's fixed choice 40): Chat is false
+  // then.
+  const [Chat, setChat] = useState<ChatScene | null | false>(null)
   const chatButton = useRef<HTMLButtonElement>(null)
-  const openChat = () => void loadChat?.().then((chat) => setChat(() => chat.ChatScene))
+  const openChat = () =>
+    void loadChat?.().then(
+      (scene) => setChat(() => scene),
+      () => setChat(false),
+    )
   // Opened at a chat room's address (?ep=, see lib/route.ts), as from a shared link or a reload
   // there, the card goes straight into chat, as a press would: there is no button with chat off.
   useEffect(() => {
@@ -377,6 +384,11 @@ export function TitleCard({
               </button>
             )}
           </div>
+          {Chat === false && (
+            <p role="alert">
+              Chat couldn’t load. <RetryButton headingId="ab-card-title" onRetry={openChat} />
+            </p>
+          )}
           <TitleDetails media={media} />
         </div>
         {Chat && <Chat media={media} button={chatButton} onDetails={() => setChat(null)} />}

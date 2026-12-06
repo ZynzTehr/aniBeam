@@ -3,10 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { episodeFrom, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
-import './chat.css'
 import { Picker } from './Picker.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
-import { WORDS } from './words.ts'
+import { roomName, WORDS } from './words.ts'
 
 // Tailwind never reads this folder (see styles/index.css), so the name of a utility here, such as
 // grayscale in this line, adds nothing to the site's stylesheet: privacy.test.ts keeps it as a
@@ -50,16 +49,22 @@ export function ChatScene({
   const heading = useRef<HTMLHeadingElement>(null)
   // The details, Chat about it among them, hide as the scene shows, and come back as it goes. Gone
   // by Details, which had focus, it hands focus to Chat about it; gone as the card closes, it
-  // leaves focus where the card's closing put it.
+  // leaves focus where the card's closing put it. The scene fits the card to the window, which
+  // scrolls no more meanwhile (chat.css), so the card goes to its top, and back to where it was
+  // scrolled to with the details.
   useLayoutEffect(() => {
     const chat = button.current
     const shown = scene.current
     const details = chat?.closest<HTMLElement>('.ab-sheet-copy')
-    if (!details) return
+    const card = details?.closest('dialog')
+    if (!details || !card) return
+    const scrolled = card.scrollTop
     details.hidden = details.inert = true
+    card.scrollTop = 0
     return () => {
       details.hidden = details.inert = false
-      if (shown?.contains(document.activeElement)) chat?.focus()
+      card.scrollTop = scrolled
+      if (shown?.contains(document.activeElement)) chat?.focus({ preventScroll: true })
     }
   }, [button])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
@@ -112,7 +117,32 @@ export function ChatScene({
         </h2>
       </div>
       {picker !== 'none' && <Picker kind={picker} aired={aired} room={room} onPick={pick} />}
-      {room === null && <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>}
+      <div className="ab-chat-room">
+        {room === null ? (
+          <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>
+        ) : (
+          <ol
+            key={room}
+            className="ab-chat-list"
+            tabIndex={0}
+            aria-label={WORDS.messagesIn(roomName(room))}
+          />
+        )}
+      </div>
+      {/* Where the composer will be, once posting comes (the plan's PR 4): who is reading, and
+          Sign in to post, which says it does nothing yet. It keeps the composer's height, so the
+          room keeps its own as posting comes. */}
+      {room !== null && (
+        <div className="ab-chat-foot">
+          <p className="ab-chat-who">{WORDS.guest}</p>
+          <button type="button" className="ab-chat-sign-in" aria-disabled="true">
+            {WORDS.signIn}
+          </button>
+        </div>
+      )}
+      {/* What a screen reader hears as the room changes, politely, between what it is saying
+          (fixed choice 19): no role="log" on the list, which would read every message out. */}
+      <p className="sr-only" aria-live="polite" />
     </section>
   )
 }
