@@ -1,6 +1,7 @@
 // The error screens (the error-screens PR, the user's picks of 2026-12-06): the crash screen, in
-// the page's place should a bug throw while the app draws. In development the address ?crash
-// throws on purpose (see main.tsx), which a production build leaves out (privacy.test.ts).
+// the page's place should a bug throw while the app draws, and the message for a browser with
+// JavaScript off. In development the address ?crash throws on purpose (see main.tsx), which a
+// production build leaves out (privacy.test.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { contrast } from '../src/lib/color.ts'
@@ -155,4 +156,45 @@ test('Go to Discover leaves the crash screen for Discover, drawn afresh', async 
     ),
     "Go to Discover didn't open Discover",
   )
+})
+
+// With JavaScript off, index.html's <noscript> says so (the user's pick 3, 2026-12-06), in place of
+// an empty page. The dev server's page brings its stylesheet in by JavaScript, so here the words
+// show unstyled; a built page links the site's stylesheet, whose rules for them privacy.test.ts
+// checks.
+const NEEDS = 'AniBeam needs JavaScript.'
+const TURN_ON = "Turn JavaScript on in your browser's settings, then reload this page."
+
+test('with JavaScript off, the page says AniBeam needs it and how to turn it on; with it on, never, at 390 and 1440 px', async () => {
+  for (const size of [PHONE, DESKTOP]) {
+    await load('/', size)
+    const shown = await browser.evaluate<string>('document.body.innerText')
+    for (const words of [NEEDS, TURN_ON])
+      assert.ok(!shown.includes(words), `"${words}" shows with JavaScript on at ${size.width}px`)
+    await browser.forget()
+    await browser.send('Emulation.setScriptExecutionDisabled', { value: true })
+    try {
+      // Browser.load waits for the app's #main, which never comes with JavaScript off, so this
+      // loads the page at the same size and waits for it alone.
+      await browser.send('Page.navigate', { url: at('/') })
+      assert.ok(
+        await browser.waitFor(
+          `location.href === ${JSON.stringify(at('/'))} && document.readyState === 'complete'`,
+          10_000,
+        ),
+        `the page didn't load with JavaScript off at ${size.width}px`,
+      )
+      const page = await browser.evaluate<{ heading: string | null; text: string }>(`({
+        heading: document.querySelector('noscript h1')?.textContent ?? null,
+        text: document.body.innerText,
+      })`)
+      assert.equal(page.heading, NEEDS, `with JavaScript off at ${size.width}px`)
+      assert.ok(
+        page.text.includes(TURN_ON),
+        `with JavaScript off at ${size.width}px, the page doesn't say how to turn it on: ${JSON.stringify(page.text)}`,
+      )
+    } finally {
+      await browser.send('Emulation.setScriptExecutionDisabled', { value: false })
+    }
+  }
 })

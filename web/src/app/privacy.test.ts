@@ -306,7 +306,11 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06), in the site's own
 // stylesheet, as it must show when the app itself has gone: its comic panel, speed lines and
 // burst (.ab-crash and its parts in components.css).
-const SITE_CSS = '0af5cd363dbe8aa7501b057e24658614c00d975cf6bd8ffb7f3896248a025300'
+// Then the message for a browser with JavaScript off (the user's pick 3, 2026-12-06): the same
+// card on the site's plain paper, .ab-crash-plain, for index.html's <noscript>. Its words in
+// index.html, which Tailwind reads, add no utility: with the old stylesheet's rules, the build
+// with them gives the old SHA-256.
+const SITE_CSS = '99e5b436c27ae9b330011cd35abdef7339782e5b4c6895474b23b469909d1b32'
 
 test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -416,6 +420,55 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
       .map(([name, file]) => `${name}, in ${file}`),
     [],
     "these classes in the app's markup have no rule in its stylesheets: misspelt?",
+  )
+})
+
+// With JavaScript off the app can't draw, so index.html says so in a <noscript> (the user's pick 3,
+// 2026-12-06), in the crash screen's card on the site's plain paper (.ab-crash-plain), in the body
+// before #root, outside what React draws. The dev server brings the stylesheet in by JavaScript,
+// so error-screens.e2e.ts sees the words unstyled; a built page links the site's stylesheet, which
+// a browser loads with JavaScript off too. So each class the <noscript> names must have a rule
+// there, or a misspelt one would leave its words in the browser's own plain look, without a word;
+// and the plain paper's rule must come after the crash screen's speed lines, to take their place.
+test('with JavaScript off, the built page says AniBeam needs it, in the card the site’s stylesheet it links draws', () => {
+  const page = output.find((file) => file.fileName === 'index.html')
+  const html = page?.type === 'asset' ? Buffer.from(page.source).toString('utf8') : ''
+  const noscripts = [...html.matchAll(/<noscript>([\s\S]*?)<\/noscript>/g)]
+  assert.equal(noscripts.length, 1, 'the built page should have one <noscript>')
+  const [{ 0: whole, 1: inside, index }] = noscripts
+  assert.ok(
+    html.indexOf('<body>') < index && index + whole.length <= html.indexOf('<div id="root">'),
+    'the <noscript> should be in the body, before #root',
+  )
+  assert.match(inside, /<h1>AniBeam needs JavaScript\.<\/h1>/)
+  // The page links the site's own stylesheet, and only it: the chat's comes with the chat's code.
+  const chats = new Set(chatChunks(output).flatMap(cssOf))
+  const site = output
+    .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
+    .filter((file) => !chats.has(file.fileName))
+    .map((file) => `/${file.fileName}`)
+  const linked = [...html.matchAll(/<link\b[^>]*>/g)]
+    .map(([tag]) => tag)
+    .filter((tag) => /\srel="stylesheet"/.test(tag))
+    .map((tag) => /\shref="([^"]*)"/.exec(tag)?.[1])
+  assert.deepEqual(linked, site, "the built page should link the site's stylesheet")
+  const named = [...inside.matchAll(/\sclass="([^"]*)"/g)].flatMap(([, names]) =>
+    names.split(/\s+/).filter(Boolean),
+  )
+  assert.ok(
+    named.includes('ab-crash-card') && named.includes('ab-crash-plain'),
+    `the <noscript> should draw the crash screen's card on plain paper: ${named.join(' ')}`,
+  )
+  const css = productionCss()
+  const ruled = classesIn(css)
+  assert.deepEqual(
+    named.filter((name) => !ruled.has(name)),
+    [],
+    "these classes in the <noscript> have no rule in the site's stylesheet: misspelt?",
+  )
+  assert.ok(
+    css.indexOf('.ab-crash{') < css.indexOf('.ab-crash-plain{'),
+    'the plain paper’s rule should come after the speed lines’, to take their place',
   )
 })
 
@@ -664,6 +717,10 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // as it shows when the rest has failed: 95,409 B, 342 B more, so 95,450 B; with no chat address
 // 95,108 B. Its look, in the site's stylesheet: 13,269 B, 256 B more, so 13,300 B. Both need the
 // user's word.
+// Then the message for a browser with JavaScript off (the user's pick 3, 2026-12-06): index.html's
+// <noscript>, weighed in every other file, 456 B, 103 B more, within its 500 B; and its one rule
+// in the site's stylesheet, which Brotli packs, rule and all, into 13,247 B, 22 B less than before.
+// No budget moves.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

@@ -4306,6 +4306,13 @@ body:has(.ab-card[open], .ab-drawer[open]) {
     );
 }
 
+/* The page for a browser with JavaScript off (the <noscript> in index.html), the user's pick 3: the
+   same card, with no burst and no buttons, on the site's own paper, the body's, as no app has
+   drawn and nothing has broken. */
+.ab-crash-plain {
+  background: none;
+}
+
 .ab-crash-card {
   position: relative;
   width: min(100%, 460px);
