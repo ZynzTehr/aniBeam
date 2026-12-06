@@ -145,7 +145,8 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 // any trace of them: a file made from their folders (a stylesheet of theirs would join the app's
 // own, under its name), a file named like one, the prototypes' switcher label, the gallery's
 // heading, ScrollTrigger's name, the dev switch's key in storage or its address for the dev entry
-// (npm run demo:chat), or a check of the address for one: the word
+// (npm run demo:chat), the error ?crash throws for the crash screen's checks (see main.tsx), or a
+// check of the address for one: the word
 // gallery anywhere (nothing that ships holds it), or variant as a word of its own, quoted or in
 // ?variant=, as a check names it (React DOM's font-variant and fontVariant hold it inside a word).
 // A stylesheet of theirs brought in by a CSS @import leaves no trace among the files the build was
@@ -160,6 +161,7 @@ const DEVELOPMENT_ONLY = {
     'ScrollTrigger',
     'anibeam:chat:dev',
     '127.0.0.1:3001',
+    'the crash screen’s check',
   ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
 }
@@ -301,7 +303,10 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // stylesheet, and Tailwind never reads chat's code, so no chat PR of Phase 7 changes a byte of it,
 // whether the build has chat or not. A later change to the site's own look puts the new file's
 // SHA-256 here, with its reason.
-const SITE_CSS = '6138863984b302a1d70adb30901c16416bd713e120a3c3b2eb8e5d81d36089dc'
+// Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06), in the site's own
+// stylesheet, as it must show when the app itself has gone: its comic panel, speed lines and
+// burst (.ab-crash and its parts in components.css).
+const SITE_CSS = '0af5cd363dbe8aa7501b057e24658614c00d975cf6bd8ffb7f3896248a025300'
 
 test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -654,10 +659,15 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // budget set by it, as D17 says, at 95,100 B, 50 B under D17's most. The build with no chat address
 // weighs 94,875 B the same way. A file as it ships can weigh about 120 B more or less than this
 // says, by its names alone, which no change to the code can help.
+// Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06): an error boundary
+// around the app, with its panel's words, Reload and Go to Discover, which every visit must carry,
+// as it shows when the rest has failed: 95,409 B, 342 B more, so 95,450 B; with no chat address
+// 95,108 B. Its look, in the site's stylesheet: 13,269 B, 256 B more, so 13,300 B. Both need the
+// user's word.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_100,
-  'the CSS': 13_050,
+  'the JS every visit loads': 95_450,
+  'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,

@@ -4289,3 +4289,88 @@ body:has(.ab-card[open], .ab-drawer[open]) {
     transform: translateX(-28px) rotate(-6deg) scale(0.9);
   }
 }
+
+/* The crash screen (see CrashScreen), the user's pick 1B: a comic panel over the site's speed lines
+   in brand hot, in the whole page's place, as it shows only once the app has gone. A "!?" burst
+   sticks out of its corner. It stands still: there is nothing to land, under any motion setting. */
+.ab-crash {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 40px 16px 24px;
+  background: var(--hot)
+    repeating-conic-gradient(
+      from 0deg at 50% 46%,
+      rgb(255 255 255 / 0.34) 0deg 6deg,
+      transparent 6deg 14deg
+    );
+}
+
+.ab-crash-card {
+  position: relative;
+  width: min(100%, 460px);
+  padding: 28px 24px 26px;
+  border: var(--border) solid var(--ink);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 8px 8px 0 var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.ab-crash-card h1 {
+  margin: 0 0 12px;
+  font: 400 clamp(28px, 7vw, 36px) / 1.15 var(--display);
+}
+
+/* Its heading takes focus so a screen reader says what happened; it is no control, so no ring. */
+.ab-crash-card h1:focus {
+  outline: none;
+}
+
+.ab-crash-card p {
+  margin: 0;
+}
+
+.ab-crash-card .ab-crash-label {
+  margin-bottom: 6px;
+  color: var(--hot-text);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.ab-crash-burst {
+  position: absolute;
+  top: -36px;
+  right: -8px;
+  display: grid;
+  width: 92px;
+  height: 92px;
+  place-items: center;
+  background: var(--ink);
+  clip-path: polygon(
+    50% 0,
+    61% 18%,
+    82% 8%,
+    80% 30%,
+    100% 38%,
+    84% 52%,
+    96% 72%,
+    74% 72%,
+    70% 96%,
+    52% 80%,
+    34% 98%,
+    30% 74%,
+    6% 78%,
+    18% 56%,
+    0 40%,
+    22% 32%,
+    16% 10%,
+    40% 20%
+  );
+  color: #fff;
+  font: 400 32px var(--display);
+  rotate: 10deg;
+}
