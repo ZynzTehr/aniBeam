@@ -8,13 +8,28 @@ import { Component, type ReactNode } from 'react'
  * link to Discover, a plain one, so the app starts afresh. Its heading takes focus, so a screen
  * reader says what happened. It catches only what throws while drawing: a failed load keeps its
  * line and Try again where it failed, and a press or a timer that throws leaves the page as it is.
- * React still writes the error to the console, for whoever is debugging.
+ * React still writes the error to the console, for whoever is debugging. The app's own addresses
+ * are history entries of one page, which the app answers as Back and Forward move among them; once
+ * it has gone, nothing would, and the address would change under this screen. So then Back and
+ * Forward load the address they move to afresh.
  */
 export class CrashScreen extends Component<{ children: ReactNode }, { crashed: boolean }> {
   state = { crashed: false }
 
   static getDerivedStateFromError() {
     return { crashed: true }
+  }
+
+  moved = () => {
+    if (this.state.crashed) location.reload()
+  }
+
+  componentDidMount() {
+    addEventListener('popstate', this.moved)
+  }
+
+  componentWillUnmount() {
+    removeEventListener('popstate', this.moved)
   }
 
   render() {

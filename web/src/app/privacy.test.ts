@@ -721,6 +721,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // <noscript>, weighed in every other file, 456 B, 103 B more, within its 500 B; and its one rule
 // in the site's stylesheet, which Brotli packs, rule and all, into 13,247 B, 22 B less than before.
 // No budget moves.
+// Then Back and Forward on the crash screen loading the address they move to afresh, as nothing is
+// left to answer them once the app has gone (CrashScreen): 95,373 B, 36 B less, as Brotli packs
+// the code with it; with no chat address 95,168 B, 60 B more. Every other file 473 B, 17 B more,
+// by the entry's new hashed name in index.html alone. No budget moves.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

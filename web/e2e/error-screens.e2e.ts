@@ -158,6 +158,62 @@ test('Go to Discover leaves the crash screen for Discover, drawn afresh', async 
   )
 })
 
+// The app's own addresses are history entries of one page, which the app answers as Back and
+// Forward move among them; once it has crashed, nothing is left to answer, so the crash screen loads
+// the address they move to afresh. Here ?crash is put in the address of the page already drawn,
+// announced as Back and Forward announce a move (popstate), so the app throws where it is.
+const CRASH_HERE = `history.replaceState(history.state, '', location.pathname + '?crash'); dispatchEvent(new PopStateEvent('popstate', { state: history.state })); true`
+// Loaded afresh: the mark set on the crashed page gone, and the app drawn, not the crash screen.
+const AFRESH = `!window.beforeMove && document.readyState === 'complete' && document.querySelector('.ab-app #main') && !document.querySelector('.ab-crash')`
+const WHERE = `location.pathname + (document.querySelector('.ab-crash') ? ', the crash screen still shown' : '')`
+
+test('Back from a title that threw, on the crash screen, loads Discover afresh', async () => {
+  await load('/', PHONE)
+  assert.ok(await browser.titlesShown())
+  await browser.evaluate(`document.querySelector('.ab-grid .ab-link').click(); true`)
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`, 5000))
+  await browser.evaluate(CRASH_HERE)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-crash h1')`, 10_000), 'no crash')
+  assert.match(await browser.evaluate<string>(`location.pathname`), /^\/anime\/\d+$/)
+  // A mark on this page, which a fresh load clears.
+  await browser.evaluate(`window.beforeMove = true`)
+  await browser.evaluate(`history.back(); true`)
+  assert.ok(
+    await browser.waitFor(`location.pathname === '/' && ${AFRESH}`, 10_000),
+    `Back from the crash screen didn't load Discover afresh: ${await browser.evaluate(WHERE)}`,
+  )
+  assert.equal(await browser.evaluate(`Boolean(document.querySelector('dialog[open]'))`), false)
+})
+
+test('Forward from a page that threw, on the crash screen, loads My List afresh', async () => {
+  await load('/', DESKTOP)
+  await browser.evaluate(`document.querySelector('a[href="/list"]').click(); true`)
+  assert.ok(
+    await browser.waitFor(
+      `location.pathname === '/list' && document.querySelector('.ab-list')`,
+      10_000,
+    ),
+  )
+  await browser.evaluate(`history.back(); true`)
+  assert.ok(
+    await browser.waitFor(
+      `location.pathname === '/' && !document.querySelector('.ab-list')`,
+      10_000,
+    ),
+  )
+  await browser.evaluate(CRASH_HERE)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-crash h1')`, 10_000), 'no crash')
+  await browser.evaluate(`window.beforeMove = true`)
+  await browser.evaluate(`history.forward(); true`)
+  assert.ok(
+    await browser.waitFor(
+      `location.pathname === '/list' && ${AFRESH} && document.querySelector('.ab-list')`,
+      10_000,
+    ),
+    `Forward from the crash screen didn't load My List afresh: ${await browser.evaluate(WHERE)}`,
+  )
+})
+
 // With JavaScript off, index.html's <noscript> says so (the user's pick 3, 2026-12-06), in place of
 // an empty page. The dev server's page brings its stylesheet in by JavaScript, so here the words
 // show unstyled; a built page links the site's stylesheet, whose rules for them privacy.test.ts

@@ -1,5 +1,5 @@
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
-import { lazy, StrictMode, Suspense } from 'react'
+import { lazy, StrictMode, Suspense, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/index.css'
 import App from './app/App.tsx'
@@ -9,7 +9,7 @@ import { loadListPage, preloadListPage } from './features/list/page.ts'
 import { preloadScoring } from './features/mood/loadScoring.ts'
 import { savedMotionChoice } from './lib/motion.ts'
 import { persistOptions, queryClient } from './lib/queryClient.ts'
-import { isListPath, pageBeneath } from './lib/route.ts'
+import { isListPath, pageBeneath, watchPath } from './lib/route.ts'
 
 // Development-only pages, opened by address: the Phase 2 design prototypes with ?variant=A|B|C,
 // and the component gallery with ?gallery. In a production build import.meta.env.DEV is false, so
@@ -24,14 +24,17 @@ const Gallery =
     ? lazy(() => import('./gallery/Gallery.tsx'))
     : null
 const Page = Prototype ?? Gallery
-// Development only, by address too: ?crash throws as the app draws, for the crash screen's checks
-// (see CrashScreen), which no shipped code may do on purpose.
-const Crash =
-  import.meta.env.DEV && new URLSearchParams(location.search).has('crash')
-    ? () => {
+// Development only, by address too: ?crash throws as the app draws, on a visit that starts there or
+// once the address moves to one with it, for the crash screen's checks (see CrashScreen), which no
+// shipped code may do on purpose.
+const Crash = import.meta.env.DEV
+  ? function Crash() {
+      const search = useSyncExternalStore(watchPath, () => location.search)
+      if (new URLSearchParams(search).has('crash'))
         throw new Error('?crash: the crash screen’s check threw this on purpose')
-      }
-    : null
+      return null
+    }
+  : null
 
 // A visitor who turned motion off on the site keeps it off on later visits: the saved choice (see
 // lib/motion.ts) puts data-motion="reduce" back on <html> before React draws anything. The page's
@@ -43,16 +46,17 @@ const render = () => {
     <StrictMode>
       <CrashScreen>
         <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-          {Crash ? (
-            <Crash />
-          ) : Page ? (
+          {Page ? (
             <Suspense fallback={null}>
               <Unstamped value>
                 <Page />
               </Unstamped>
             </Suspense>
           ) : (
-            <App />
+            <>
+              {Crash && <Crash />}
+              <App />
+            </>
           )}
         </PersistQueryClientProvider>
       </CrashScreen>
