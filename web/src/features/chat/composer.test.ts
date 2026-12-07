@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { composer, lengthOf, MOST, sends, type Posting } from './composer.ts'
 import type { Sent } from './session.ts'
+import { refusalLine, WORDS } from './words.ts'
 
 /** Waits for the promises already settled to be heard. */
 const settled = () => new Promise((resolve) => setImmediate(resolve))
@@ -82,28 +83,63 @@ test('a message is sent trimmed, once, saying Sending until the answer; posted, 
     sending: true,
     said: null,
     wait: 0,
+    out: false,
   })
   // Pressed again while the first is under way: nothing.
   doings.post()
   assert.deepEqual(sent, ['Episode 5 was beautiful'])
   await answer(MESSAGE)
-  assert.deepEqual(shown(), { text: '', sending: false, said: null, wait: 0 })
+  assert.deepEqual(shown(), { text: '', sending: false, said: null, wait: 0, out: false })
 })
 
-test('a refusal keeps the text, says why, and sends nothing more by itself; a send with no answer the same', async () => {
+test('a refusal keeps the text, says why, and sends nothing more by itself; a send with no answer, or one to send once more after a sign-in renewed, the same', async () => {
   const { doings, sent, shown, answer } = composerWith()
   for (const said of [
     { error: 'message-blocked' },
     { error: 'banned' },
     { error: 'handle-required' },
     { error: 'no-answer' },
+    { error: 'renewed' },
+    { error: 'token-expired' },
   ]) {
     doings.type('that ending')
     doings.post()
     await answer(said)
-    assert.deepEqual(shown(), { text: 'that ending', sending: false, said, wait: 0 })
+    assert.deepEqual(shown(), { text: 'that ending', sending: false, said, wait: 0, out: false })
   }
-  assert.equal(sent.length, 4, 'a refusal or no answer was sent again')
+  assert.equal(sent.length, 6, 'a refusal or no answer was sent again')
+})
+
+test('while the socket is out, as Reconnecting shows, the text stays as it is and nothing sends; back, Post sends it', async () => {
+  const { doings, sent, shown, answer } = composerWith()
+  doings.type('half a tho')
+  doings.out(true)
+  doings.type('half a thought')
+  doings.post()
+  assert.deepEqual(sent, [], 'it sent while the socket was out')
+  assert.deepEqual(shown(), {
+    text: 'half a tho',
+    sending: false,
+    said: null,
+    wait: 0,
+    out: true,
+  })
+  doings.out(false)
+  doings.type('half a thought')
+  doings.post()
+  assert.deepEqual(sent, ['half a thought'])
+  await answer(MESSAGE)
+  assert.deepEqual(shown(), { text: '', sending: false, said: null, wait: 0, out: false })
+})
+
+test('a send refused token-expired, once chat has signed in again, says to send it once more; one whose sign-in it couldn’t renew, to sign in again', () => {
+  assert.deepEqual(
+    [
+      refusalLine({ error: 'renewed' }, WORDS.postWait),
+      refusalLine({ error: 'token-expired' }, WORDS.postWait),
+    ],
+    ['Signed in again. Send it once more.', 'Your sign-in ended. Sign in again to post.'],
+  )
 })
 
 /** A clock the check moves, for the limit's count. */
@@ -123,6 +159,7 @@ test('a limit’s refusal counts its seconds down, Post waiting until 0, then se
     sending: false,
     said: { error: 'rate-limited', retryAfterMs: 4_200 },
     wait: 5,
+    out: false,
   })
   const waits: (number | undefined)[] = []
   for (let second = 0; second < 5; second++) {

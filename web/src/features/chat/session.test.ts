@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { roomStore, type Message } from './history.ts'
 import {
+  ANSWER_MS,
   chatSession,
   RECONNECTING_MS,
   RETRY_MS,
@@ -609,6 +610,105 @@ test('renew() connects the socket again at once, with the token of the moment, a
   assert.deepEqual(sockets[0].sent, [{}, { token: 'dev:rei' }])
   assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
   assert.equal(sockets[0].connected, true)
+})
+
+test('signing in, then out: renew() connects again with the token, then with none, joining the room again each time', async () => {
+  let token: string | null = null
+  const { session: chat, sockets, joined } = session(async () => token)
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = 'dev:rei'
+  chat.renew()
+  await settled()
+  token = null
+  chat.renew()
+  await settled()
+  assert.equal(sockets.length, 1)
+  assert.deepEqual(sockets[0].sent, [{}, { token: 'dev:rei' }, {}])
+  assert.deepEqual(sockets[0].log.filter((line) => line === 'connect').length, 3)
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5), null, ROOM(5)])
+  assert.equal(sockets[0].connected, true)
+})
+
+test('ended by the server, as at its token’s end, the socket connects again with a fresh token', async () => {
+  const asked: boolean[] = []
+  const {
+    session: chat,
+    sockets,
+    joined,
+  } = session(async (fresh) => {
+    asked.push(fresh)
+    return fresh ? 'fresh' : 'old'
+  })
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].end()
+  await settled()
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }])
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+})
+
+test('a send refused token-expired connects again with a fresh token, and answers renewed once back in its room; it is never sent again', async () => {
+  const asked: boolean[] = []
+  const {
+    session: chat,
+    sockets,
+    joined,
+  } = session(async (fresh) => {
+    asked.push(fresh)
+    return fresh ? 'fresh' : 'old'
+  })
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  assert.deepEqual(await chat.send(ROOM(5), 'still here?'), { error: 'renewed' })
+  assert.equal(sockets[0].connected, true)
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }])
+  await settled()
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [`send ${ROOM(5)} still here?`],
+    'the send went again',
+  )
+})
+
+test('a send refused token-expired whose fresh token is refused too answers token-expired, reading signed out', async () => {
+  const { session: chat, sockets, link } = session(async (fresh) => (fresh ? 'fresh' : 'old'))
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  sockets[0].refusing = ['bad-token']
+  assert.deepEqual(await chat.send(ROOM(5), 'still here?'), { error: 'token-expired' })
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }, {}])
+  assert.equal(link().signedOut, true)
+  assert.equal(sockets[0].connected, true, 'left with no socket')
+})
+
+test('a send refused token-expired whose socket isn’t back within 10 s answers token-expired', async (t) => {
+  const tick = clock(t)
+  // The fresh token never comes, so the socket never connects again.
+  const { session: chat, sockets } = session((fresh) =>
+    fresh ? new Promise<string>(() => {}) : Promise.resolve('old'),
+  )
+  chat.start()
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  let answer: unknown = null
+  void chat.send(ROOM(5), 'still here?').then((given) => (answer = given))
+  await settled()
+  tick(ANSWER_MS - 1)
+  await settled()
+  assert.equal(answer, null, 'it gave up before 10 s')
+  tick(1)
+  await settled()
+  assert.deepEqual(answer, { error: 'token-expired' })
 })
 
 test('on a new connection the room is joined first, and its newest page asked for after the join’s answer, never before', async () => {

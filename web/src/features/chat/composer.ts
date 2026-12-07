@@ -31,13 +31,15 @@ export const sends = ({ key, shiftKey, isComposing, keyCode }: Press) =>
 /**
  * What the composer shows: its text; whether a send is under way, which says Sending and keeps the
  * text as it is; why the last send didn't post, by its code, or 'no-answer' when none came in time;
- * and the seconds a limit has left, while Post waits it out.
+ * the seconds a limit has left, while Post waits it out; and whether the socket is out, while
+ * Reconnecting shows, when the text box and Post wait, the text kept (spec section 3I).
  */
 export type Posting = {
   text: string
   sending: boolean
   said: Exclude<Sent, { message: unknown }> | null
   wait: number
+  out: boolean
 }
 
 /**
@@ -47,7 +49,7 @@ export type Posting = {
  * its seconds down, a second at a time, and Post comes back at 0.
  */
 export function composer(send: (body: string) => Promise<Sent>, told: (posting: Posting) => void) {
-  let posting: Posting = { text: '', sending: false, said: null, wait: 0 }
+  let posting: Posting = { text: '', sending: false, said: null, wait: 0, out: false }
   let tick: ReturnType<typeof setTimeout> | undefined
   const tell = (next: Partial<Posting>) => {
     posting = { ...posting, ...next }
@@ -61,15 +63,22 @@ export function composer(send: (body: string) => Promise<Sent>, told: (posting: 
     }, 1000)
   }
   return {
-    /** The text box's text, as typed. */
-    type: (text: string) => tell({ text }),
+    /** The text box's text, as typed: kept as it is while the socket is out. */
+    type: (text: string) => {
+      if (!posting.out) tell({ text })
+    },
+    /** Whether the socket is out, as Reconnecting shows: the composer waits until it is back. */
+    out: (out: boolean) => {
+      if (out !== posting.out) tell({ out })
+    },
     /**
      * Post, or Enter: sends the text, trimmed, once, unless it is empty or over MOST, a send is
-     * under way, or a limit has seconds left. Cleared once posted.
+     * under way, a limit has seconds left, or the socket is out. Cleared once posted.
      */
     post() {
       const length = lengthOf(posting.text)
-      if (posting.sending || posting.wait > 0 || length === 0 || length > MOST) return
+      if (posting.sending || posting.wait > 0 || posting.out || length === 0 || length > MOST)
+        return
       tell({ sending: true, said: null })
       void send(posting.text.trim()).then((sent) => {
         if ('message' in sent) return tell({ sending: false, text: '' })

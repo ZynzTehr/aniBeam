@@ -35,6 +35,10 @@ export const WORDS = {
   sending: 'Sending…',
   postWait: (seconds: number) => `Slow down: you can post again in ${seconds} s.`,
   noAnswer: 'This may not have posted. Check the list before you send it again.',
+  /** Once chat renewed a sign-in that ended, and connected again, the text kept. */
+  signedInAgain: 'Signed in again. Send it once more.',
+  /** At the composer's foot, signed in. */
+  signOut: 'Sign out',
 
   // The sign-in sheet (D6 A, fixed choice 39), in the lab's words: its title is signIn's.
   sheetLine: 'Sign in with Google to post. AniBeam keeps your handle, never your email.',
@@ -121,14 +125,17 @@ export type Refusal = { error: string; retryAfterMs?: number }
 
 /**
  * A refusal from the chat server in words: a limit's as `wait` says it, with its seconds rounded
- * up, no answer, the browser offline, or the code's own words.
+ * up, no answer, the browser offline, a send to send once more as chat renewed an ended sign-in
+ * (session.ts's 'renewed'), or the code's own words.
  */
 export const refusalLine = ({ error, retryAfterMs }: Refusal, wait: (seconds: number) => string) =>
   error === 'rate-limited' && retryAfterMs !== undefined
     ? wait(Math.ceil(retryAfterMs / 1000))
     : error === 'offline'
       ? WORDS.offline
-      : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
+      : error === 'renewed'
+        ? WORDS.signedInAgain
+        : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)

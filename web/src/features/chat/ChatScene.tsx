@@ -204,6 +204,12 @@ export function ChatScene({
   useEffect(() => {
     if (toWho) who.current?.focus({ preventScroll: true })
   }, [toWho])
+  // And how many times Sign out was pressed: each time, focus goes to Sign in to post, which comes
+  // back in its place.
+  const [toSignIn, setToSignIn] = useState(0)
+  useEffect(() => {
+    if (toSignIn) signIn.current?.focus({ preventScroll: true })
+  }, [toSignIn])
   const [session] = useState(() =>
     chatSession(openSocket, setJoined, {
       link: setLink,
@@ -225,6 +231,19 @@ export function ChatScene({
   useEffect(() => {
     if (account) session.renew()
   }, [session, account])
+  // Sign out: the token goes at once, and the socket connects again with none, so nothing more
+  // goes as the user; then the sign-in signs out (Firebase forgets it in this browser), chat
+  // forgets there was one, and the composer goes.
+  const signOut = () => {
+    if (!account) return
+    holder.hold(null)
+    session.renew()
+    void account.signOut()
+    remember(false)
+    setAccount(null)
+    setMe(null)
+    setToSignIn((times) => times + 1)
+  }
   // What the announcer says (see RoomHistory), and how many times it has been told: each time is a
   // new item in it, so that words the same as the last are heard again, which a change to the
   // same words would not be (React would leave the page as it was).
@@ -310,7 +329,9 @@ export function ChatScene({
           Sign in to post, which opens the sign-in sheet. It keeps the composer's height, so the
           room keeps its own as posting comes. Signed in, the line says so, with the handle once
           picked, and takes focus as the sheet closes; with none picked yet, Pick your handle
-          opens the sheet at its handle. */}
+          opens the sheet at its handle. Signed in, Sign out shows at the line's end, after the
+          composer in the Tab order. While the socket is out, the composer waits (spec section
+          3I). */}
       {room !== null && (
         <div className="ab-chat-foot">
           <p ref={who} className="ab-chat-who" tabIndex={account ? -1 : undefined}>
@@ -330,6 +351,7 @@ export function ChatScene({
               key={room}
               name={roomName(room)}
               send={(body) => session.send(roomKey(media.id, room), body)}
+              out={link.line !== null}
             />
           ) : (
             (!account || me?.handle === null) && (
@@ -343,6 +365,11 @@ export function ChatScene({
                 {account ? WORDS.pickHandle : WORDS.signIn}
               </button>
             )
+          )}
+          {account && (
+            <button type="button" className="ab-chat-out" onClick={signOut}>
+              {WORDS.signOut}
+            </button>
           )}
         </div>
       )}

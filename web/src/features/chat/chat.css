@@ -93,6 +93,7 @@
 .ab-chat-title:focus-visible,
 .ab-chat-chip:focus-visible,
 .ab-chat-sign-in:focus-visible,
+.ab-chat-out:focus-visible,
 .ab-chat-who:focus-visible,
 .ab-chat-signin h3:focus-visible {
   outline: 4px solid var(--hot);
@@ -494,6 +495,30 @@
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Sign out, at the end of the line over the composer: 13px words to see, 44px to tap, over the
+   foot's top, so the foot is as tall signed in as out. The line leaves it room. */
+.ab-chat-out {
+  position: absolute;
+  top: -13px;
+  right: 0;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 800 13px var(--body);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ab-chat-foot:has(.ab-chat-out) .ab-chat-who {
+  padding-right: 72px;
+}
+
+.ab-chat-composer textarea[aria-disabled='true'] {
+  opacity: 0.55;
 }
 
 .ab-chat-sign-in {

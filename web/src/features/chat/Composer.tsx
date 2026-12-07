@@ -12,19 +12,32 @@ const LINES = 4
  * Enter posts, Shift and Enter makes a new line, and an input method's Enter picks its word
  * (composer.ts's sends). It counts as the server does, in code points, with no maxlength, and shows
  * the count from 450 (D18). Over its foot, a line says Sending until the answer, then why it didn't
- * post, in words, the text kept, or that it may not have posted after 10 s with no answer. A
- * limit's wait counts down on screen, heard once as it starts.
+ * post, in words, the text kept, or that it may not have posted after 10 s with no answer, or, once
+ * chat renewed an ended sign-in, that it can be sent once more. A limit's wait counts down on
+ * screen, heard once as it starts. While the socket is `out`, as Reconnecting shows, the text box
+ * and Post wait, the text kept (spec section 3I): read-only and aria-disabled, not disabled, so
+ * focus stays in the text box.
  */
-export function Composer({ name, send }: { name: string; send: Parameters<typeof composer>[0] }) {
+export function Composer({
+  name,
+  send,
+  out,
+}: {
+  name: string
+  send: Parameters<typeof composer>[0]
+  out: boolean
+}) {
   const [posting, setPosting] = useState<Posting>({
     text: '',
     sending: false,
     said: null,
     wait: 0,
+    out: false,
   })
   const [doings] = useState(() => composer(send, setPosting))
   useEffect(() => doings.stop, [doings])
-  const { text, sending, said, wait } = posting
+  useLayoutEffect(() => doings.out(out), [doings, out])
+  const { text, sending, said, wait, out: held } = posting
 
   // The text box's height: its one line while empty, however long the hint, else its text's, up
   // to LINES lines.
@@ -40,7 +53,7 @@ export function Composer({ name, send }: { name: string; send: Parameters<typeof
   }, [text])
 
   const count = lengthOf(text)
-  const waiting = sending || wait > 0 || count === 0 || count > MOST
+  const waiting = sending || held || wait > 0 || count === 0 || count > MOST
   return (
     <form
       className="ab-chat-composer"
@@ -75,7 +88,8 @@ export function Composer({ name, send }: { name: string; send: Parameters<typeof
         value={text}
         placeholder={WORDS.sayAbout(name)}
         enterKeyHint="send"
-        readOnly={sending}
+        readOnly={sending || held}
+        aria-disabled={held || undefined}
         aria-describedby={count >= COUNT_FROM ? 'ab-chat-count' : undefined}
         onChange={(event) => doings.type(event.target.value)}
         onKeyDown={(event) => {

@@ -811,6 +811,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // messages in red. The chat 21,173 B, 945 B more, so 21,200 B, the first 50 B step over it. That is
 // 200 B past the 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS
 // 2,045 B, within its 3,000 B. The JS every visit loads 95,259 B, as before; every other file 457 B.
+// Then a sign-in's life (the plan's PR 4, item 4): Sign out, the socket connecting again with a
+// fresh token once the server ends it or refuses a send token-expired, "Signed in again. Send it
+// once more.", and the composer waiting while Reconnecting shows. The chat 21,422 B, 249 B more,
+// so 21,450 B, the first 50 B step over it, 450 B past the 21,000 B D17 allows the chat at most,
+// which needs the user's word. Its CSS 2,098 B. The JS every visit loads 95,259 B, as before;
+// every other file 458 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -818,7 +824,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_200,
+  'the chat': 21_450,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_700,
   'every other file': 500,
