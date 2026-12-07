@@ -616,6 +616,8 @@ Open http://localhost:5173/anime/1 (Cowboy Bebop) and press Chat about it. Its r
 curl -X POST -H 'Content-Type: application/json' -d '{"roomKey":"anime:1:ep:5","handle":"aki","body":"See you, space cowboy."}' http://127.0.0.1:3001/demo/test/messages
 ```
 
+To post as a person would, open http://localhost:5173/anime/154587?ep=5 (Frieren, Episode 5) in two browser windows, then http://127.0.0.1:3001/demo in a third: type `aki` in its name box, press Sign in and set handle, then Join (its room is `anime:154587:ep:5`) and send a message. It shows in both windows within a second, once each (see [the two-tab demo](#trying-it-the-two-tab-demo)).
+
 To watch a room through a drop, drop every socket the server has open, as a lost network does (`how=server` ends them as the server would, which socket.io-client never recovers from by itself). The socket is back within about a second and a half, so "Reconnecting…" may not show; to hold it out, set the Network panel of Chrome's DevTools to Offline first, post a message with the line above, then set it back to No throttling: the message shows, once.
 
 ```bash
