@@ -741,6 +741,25 @@ psql "<DATABASE_URL>" -c "UPDATE users SET banned_at = NULL WHERE lower(handle) 
 
 `npm run demo:chat`'s throwaway Postgres has a password made for it that it never shows, so to try a ban in the demo, start it with `DATABASE_URL` set to a database of your own, which it migrates, or use its test route, `POST /demo/test/ban` (see [The dev entry for the browser checks](#the-dev-entry-for-the-browser-checks)).
 
+#### Deleting test accounts
+
+To try posting for real, on your phone and your Mac, you sign in with Google accounts of your own. When you are done with one, take it out of each place that keeps it, in this order:
+
+1. **Sign out in each browser** you signed in with: open chat in any room and press "Sign out" at the foot. Firebase then forgets the sign-in in that browser, and chat forgets it was signed in.
+2. **The chat account, from your Mac.** With `server/.env.migrate` in place (see [Deploying](#deploying), step 2), run from the repo root, with the handle the account picked:
+
+   ```bash
+   npm run delete-user --workspace server -- aki         # says what would go, deletes nothing
+   npm run delete-user --workspace server -- aki --yes   # deletes it
+   ```
+
+   It finds the handle in any case, as the server compares handles, and prints the database's name and host, the handle, how the account signed in (its uid starts `dev:` for the dev sign-in; a Firebase uid has no prefix, and none of it is shown), and how many messages and reports would go. With `--yes` it deletes them, in one transaction: the reports the user made, the reports others made on its messages, its messages, then the user (`server/src/db/delete-user-command.ts`). The tables have no `ON DELETE CASCADE`, so that order is the one Postgres allows; if anything else still names the user, Postgres refuses, and nothing is deleted. A handle no one has deletes nothing and exits 1. Like `npm run migrate`, it reads the address from `server/.env.migrate` alone, never from the environment, and never prints the password. Once deleted, the handle is free again.
+
+3. **The sign-in, in Firebase's console** (your action): open your project, then Authentication, then Users. Find the account by its email, open the menu at the end of its row and choose to delete the account (**check** the menu's words). That deletes its uid, so the same Google account signing in again later starts as a new user, with a handle to pick.
+4. **The connection, in your Google account** (your action), for each Google account you tested with: at myaccount.google.com, open Security, then the list of your connections to third-party apps and services (**check** its name, which Google has changed before). Find the sign-in for your Firebase project, shown by the project's public-facing name (AniBeam, once set in Firebase's console) or its `<project>.firebaseapp.com`, and remove its access.
+
+Accounts made with the dev sign-in in `npm run demo:chat` need none of this: its Postgres is deleted, with everything in it, when you stop it.
+
 #### Which websites may call it (CORS)
 
 A browser tells the server which page a request came from, in the `Origin` header, and lets the page read the answer only if the server names that origin back in `Access-Control-Allow-Origin`. `server/src/cors.ts` names it only when it is exactly one of `CORS_ORIGIN`'s, so a lookalike such as `https://anibeam.app.evil.example`, or `null` (a file or a sandboxed page), gets none. Every answer has `Vary: Origin`, so that a cache never hands one origin's answer to another. Before a request with Authorization or a JSON body, a browser asks first with OPTIONS (the preflight), and the answer allows GET and POST, with the Authorization and Content-Type headers, for those origins only. No answer allows credentials: the token travels in a header, not a cookie. Socket.IO answers everything under `/socket.io/` before Fastify's hooks run, so it names the same origins itself, in polling's answers and their preflights (`server/src/sockets/sockets.ts`). Origin stops other websites, not scripts, which can send any Origin they like; the sign-in and the [limits](#limits-and-why-each-is-there) are for those.
