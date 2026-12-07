@@ -100,6 +100,16 @@ const shown = (body: string) =>
 /** Waits up to 5 s until the page has `count` WebSockets to the chat server open; says if it did. */
 const openComes = (count: number) => poll(async () => open() === count, 5000)
 
+/** Presses the open card's button named `name`, its label or its words, with the keyboard. */
+async function press(name: string) {
+  await browser.evaluate(`[...document.querySelectorAll('dialog.ab-card[open] button')].find((button) => {
+    const copy = button.cloneNode(true)
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+    return (button.getAttribute('aria-label') ?? copy.textContent.trim()) === ${JSON.stringify(name)}
+  }).focus(); true`)
+  await browser.press('Enter')
+}
+
 test('the scene keeps one socket however often it draws: ten quick presses of Next open no other, and the last room goes live', async () => {
   await openLive(5)
   assert.ok(await openComes(1), `${open()} sockets open, not 1`)
@@ -220,6 +230,63 @@ test('a message come live while the history is on its way shows once as the hist
   await server.seed(ROOM(24), 'rei', 'After it.')
   assert.ok(await browser.waitFor(`${BODIES}.includes('After it.')`, 5000))
   assert.deepEqual(await browser.evaluate(BODIES), [body, 'After it.'])
+})
+
+test('Details, Close, Esc and Back each leave the room and close the scene’s socket as it goes', async () => {
+  // The plan's PR 3 item 6: a classroom shares one address, which the server lets hold only so
+  // many connections (MAX_CONNECTIONS_PER_IP), so a scene that goes must close its socket then,
+  // not when the page does, as Chrome's log of the page's WebSockets shows. For Back, the card is
+  // opened from Discover, so that it has a history entry of its own for Back to leave; the others
+  // open at a room's address.
+  // Only the sockets each way out's page made count: one torn down as an earlier page went away
+  // can be missing from Chrome's log of closed ones.
+  const left: Record<string, unknown> = {}
+  for (const how of ['Details', 'Close', 'Esc', 'Back']) {
+    const from = sockets.made.length
+    const mine = () => sockets.made.slice(from).filter((id) => !sockets.closed.includes(id)).length
+    const comes = (count: number) => poll(async () => mine() === count, 5000)
+    if (how === 'Back') {
+      await browser.forget()
+      await browser.load({ ...DESKTOP, reduceMotion: true })
+      assert.ok(await browser.titlesShown(), 'no titles showed')
+      await browser.search('frieren')
+      const link = `document.querySelector('.ab-results a[href="/anime/154587"]')`
+      assert.ok(await browser.waitFor(link, 10_000), 'no result for Frieren')
+      await browser.evaluate(`${link}.click(); true`)
+      assert.ok(
+        await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000),
+        "Frieren's card didn't open",
+      )
+      await press('Chat about it')
+      assert.ok(
+        await browser.waitFor(
+          `[...document.querySelectorAll('.ab-chat-picker button')].some((button) => button.textContent.trim() === 'Latest (Ep 28)')`,
+          10_000,
+        ),
+        'no Latest in the picker',
+      )
+      await press('Latest (Ep 28)')
+      assert.ok(await browser.waitFor(live(ROOM(28)), 10_000), 'episode 28 never went live')
+    } else await openLive(5)
+    assert.ok(await comes(1), `${how}: ${mine()} sockets open, not 1`)
+    if (how === 'Details') await press('Details')
+    else if (how === 'Close') await press('Close title card')
+    else if (how === 'Esc') await browser.press('Escape')
+    else await browser.evaluate(`history.back(); true`)
+    const gone =
+      how === 'Details'
+        ? `!document.querySelector('.ab-chat-scene') && !document.querySelector('.ab-sheet-copy').hidden`
+        : `!document.querySelector('dialog.ab-card')`
+    assert.ok(await browser.waitFor(gone, 5000), `${how} left the scene up`)
+    await comes(0)
+    left[how] = { open: mine(), page: await browser.evaluate(`location.pathname`) }
+  }
+  assert.deepEqual(left, {
+    Details: { open: 0, page: '/anime/154587' },
+    Close: { open: 0, page: '/' },
+    Esc: { open: 0, page: '/' },
+    Back: { open: 0, page: '/' },
+  })
 })
 
 test('where WebSockets are allowed, the socket opens one first and never polls', async () => {
