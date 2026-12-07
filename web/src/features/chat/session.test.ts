@@ -62,17 +62,31 @@ class FakeSocket implements RoomSocket {
     if (this.connected || this.#waiting) return
     this.active = true
     this.log.push('connect')
-    this.#auth((data) => {
-      this.sent.push(data)
-      const refused = this.refusing.shift()
-      if (refused !== undefined) {
-        this.active = false
-        this.#emit('connect_error', new Error(refused))
-        return
-      }
-      this.connected = true
-      this.#emit('connect')
-    })
+    const open = () =>
+      this.#auth((data) => {
+        this.sent.push(data)
+        const refused = this.refusing.shift()
+        if (refused !== undefined) {
+          this.active = false
+          this.#emit('connect_error', new Error(refused))
+          return
+        }
+        this.connected = true
+        this.#emit('connect')
+      })
+    if (this.slow) this.#opening = open
+    else open()
+  }
+  /**
+   * While `slow`, a connect asks for the session's auth only once opened() is called, as
+   * socket.io-client does once its connection has opened.
+   */
+  slow = false
+  #opening: (() => void) | null = null
+  opened() {
+    const open = this.#opening
+    this.#opening = null
+    open?.()
   }
   disconnect() {
     this.active = false
@@ -629,6 +643,69 @@ test('signing in, then out: renew() connects again with the token, then with non
   assert.deepEqual(sockets[0].log.filter((line) => line === 'connect').length, 3)
   assert.deepEqual(joined, [ROOM(5), null, ROOM(5), null, ROOM(5)])
   assert.equal(sockets[0].connected, true)
+})
+
+test('a token still on its way as Sign out connects again is sent on no connection: the one Sign out made stays signed out', async () => {
+  // Signed in, the token slow to come (Firebase asking the network for a fresh one); then signed
+  // out before it comes.
+  let late: (token: string) => void = () => {}
+  let token: Token = async () => null
+  const { session: chat, sockets, joined } = session((fresh) => token(fresh))
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  token = async () => null
+  chat.renew()
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}])
+  late('dev:rin')
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}], 'the late token was sent')
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  // The same with the connection Sign out made still opening as the token comes.
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  sockets[0].slow = true
+  token = async () => null
+  chat.renew()
+  late('dev:rin')
+  await settled()
+  sockets[0].slow = false
+  sockets[0].opened()
+  await settled()
+  assert.deepEqual(
+    sockets[0].sent,
+    [{}, {}, {}],
+    'the late token was sent as the connection opened',
+  )
+  // A token asked for that fails late sends nothing either: not a signed-out connect in place of
+  // the newer one's token.
+  let failed: (error: Error) => void = () => {}
+  token = () => new Promise((_, reject) => (failed = reject))
+  chat.renew()
+  await settled()
+  token = async () => 'dev:rin'
+  chat.renew()
+  await settled()
+  failed(new Error('network'))
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}, {}, { token: 'dev:rin' }])
+  // And stopped while a token is on its way, the socket sends nothing more.
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  chat.stop()
+  late('dev:rin')
+  await settled()
+  assert.deepEqual(
+    sockets[0].sent,
+    [{}, {}, {}, { token: 'dev:rin' }],
+    'a token was sent after stop()',
+  )
 })
 
 test('ended by the server, as at its token’s end, the socket connects again with a fresh token', async () => {

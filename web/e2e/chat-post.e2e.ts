@@ -539,6 +539,9 @@ test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about 
     await reader.waitFor(`${BODIES}.includes(${JSON.stringify(BODY)})`, 5000),
     'the signed-out window never got the message',
   )
+  // The poster's own copy comes with the server's answer to the send, which can reach it after
+  // the reader has the message: so it waits for the box to clear, as the answer does, first.
+  assert.ok(await poster.waitFor(`${BOX}.value === ''`, 5000), 'the send was never answered')
   assert.equal(await shown(poster, BODY), 1)
   t.diagnostic(steps.join(' → '))
 })

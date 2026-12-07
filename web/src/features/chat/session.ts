@@ -153,6 +153,8 @@ export function chatSession(
   // Whether the last connect sent a token, and the sends refused token-expired waiting for the
   // socket to be back, each told whether it is, signed in.
   let sentToken = false
+  // A count of the connects asked for, renew() and stop(), so a token that comes late is dropped.
+  let asks = 0
   const back = new Set<(signedIn: boolean) => void>()
   const tellBack = (signedIn: boolean) => {
     for (const done of [...back]) done(signedIn)
@@ -179,17 +181,22 @@ export function chatSession(
   }
 
   // Sent as each connect opens: the token, fresh after a bad-token refusal, or none signed out.
+  // A token that comes once a newer connect has begun, or renew() or stop() came since, is sent
+  // nowhere: socket.io-client would send it on the connection of the moment, so a token asked for
+  // before Sign out could sign in the connection Sign out made.
   const auth: Auth = (send) => {
+    const at = ++asks
     const renew = fresh
     fresh = false
     sentToken = false
     if (signedOut || !token) return send({})
     token(renew).then(
       (given) => {
+        if (at !== asks) return
         sentToken = given !== null
         send(given === null ? {} : { token: given })
       },
-      () => send({}),
+      () => at === asks && send({}),
     )
   }
 
@@ -316,6 +323,7 @@ export function chatSession(
       const made = socket
       if (!made) return
       socket = null
+      asks++
       stopTimers()
       tellBack(false)
       if (link.line !== null) tell({ line: null })
@@ -344,6 +352,7 @@ export function chatSession(
     renew() {
       const made = socket
       if (!made) return
+      asks++
       signedOut = renewed = false
       if (link.signedOut) tell({ signedOut: false })
       made.disconnect()
