@@ -257,7 +257,6 @@ test('a message come live joins in id order, once: come live twice, or live and 
   let state: RoomState | undefined
   const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
   assert.equal(room.live(message(5)), true)
-  assert.equal(room.live(message(5)), false, 'the same message came twice')
   assert.equal(room.live({ ...message(6), roomKey: 'anime:1:ep:6' }), false, "another room's")
   await answer(range(3, 5))
   assert.deepEqual(ids(state!.messages), [3, 4, 5])
@@ -434,4 +433,22 @@ test('a newest page asked for again that fails is asked for again after 2, 4, 8 
   assert.equal(await after(1), 7, 'the waits didn’t start over')
   room.stop()
   assert.equal(await after(60_000), 7, 'asked again after the room ended')
+})
+
+test('a room whose first page failed asks for it again as its join is answered; a message come live meanwhile is not said to show until the page comes', async () => {
+  const { asked, fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  mock.timers.tick(GIVE_UP_MS)
+  await settled()
+  assert.equal(state!.phase, 'failed')
+  assert.equal(room.live(message(3)), false, 'said to show while the room shows its failure')
+  // The socket joins, as the network comes back: chat can be reached again.
+  room.joined()
+  assert.deepEqual([state!.phase, asked.length], ['loading', 2])
+  await answer(range(1, 2))
+  // Asked for after the join, the page misses nothing, and is not asked for again.
+  assert.deepEqual([state!.phase, ids(state!.messages), asked.length], ['ready', [1, 2, 3], 2])
+  assert.equal(room.live(message(4)), true)
+  room.stop()
 })

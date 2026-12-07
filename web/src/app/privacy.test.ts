@@ -769,7 +769,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then the review's fixes to PR 3, in the chat's file alone: Show earlier messages bringing back
 // what came while the socket was out, past a page, 17,997 B; then a failed catch-up page asked for
 // again, 18,048 B, so 18,050 B, the first 50 B step over it, which needs the user's word. The JS
-// every visit loads 95,407 B, as before.
+// every visit loads 95,407 B, as before. Then a room whose first page failed read again as its
+// join is answered, focus handed on: 18,056 B, so 18,100 B, which needs the user's word too.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -777,7 +778,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 18_050,
+  'the chat': 18_100,
   'the chat’s CSS': 3_000,
   'every other file': 500,
 }

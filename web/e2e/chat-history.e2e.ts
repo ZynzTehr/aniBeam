@@ -227,6 +227,9 @@ test('with the chat server out of reach, or stopped, the room says it can’t be
   await browser.failRequests(chat)
   try {
     await open(3)
+    // The socket joins the room meanwhile, which asks for a failed page again (history.ts): so the
+    // room is live before Try again is pressed, and the line is the last failure's.
+    assert.ok(await browser.waitFor(`document.querySelector('.ab-chat-room[data-live]')`, 10_000))
     assert.ok(await browser.waitFor(`${LINE}?.startsWith('Chat can’t')`, 10_000), 'no line')
     assert.equal(await browser.evaluate(LINE), 'Chat can’t be reached right now. Try again')
     await browser.evaluate(`(window.pressed = ${press}).focus(); true`)

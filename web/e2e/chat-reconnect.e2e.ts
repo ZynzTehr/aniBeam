@@ -249,8 +249,32 @@ test('refused too-many-connections, the room says why and when it tries again, a
   })
 })
 
-// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
-// itself here (fixed choice 26).
+test('a room whose history failed reads itself once the socket joins again, as when the network comes back; Try again, focused, hands focus to the list as it goes', async () => {
+  await server.seed(ROOM(9), 'rei', 'Read once back.')
+  const line = `document.querySelector('.ab-chat-room .ab-chat-line button')`
+  await browser.failRequests(new RegExp(`^${server.address}/rooms/`))
+  try {
+    await openRoom(server, 9)
+    assert.ok(await browser.waitFor(live(ROOM(9)), 10_000), 'the room never went live')
+    assert.ok(await browser.waitFor(line, 10_000), 'the room showed no failure, with Try again')
+    await browser.evaluate(`${line}.focus(); true`)
+  } finally {
+    await browser.failRequests(null)
+  }
+  // Dropped beneath it, as a network gone and back does: it connects again by itself and joins
+  // the room again. No one presses Try again.
+  assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
+  assert.ok(
+    await browser.waitFor(`${BODIES}.includes('Read once back.')`, 15_000),
+    `the room says ${await browser.evaluate(`document.querySelector('.ab-chat-room .ab-chat-line')?.textContent`)}`,
+  )
+  assert.equal(
+    await browser.evaluate(`document.activeElement.matches('.ab-chat-list')`),
+    true,
+    'focus didn’t go to the room’s list as Try again went',
+  )
+})
+
 test('the chat server refused no connection and no request', async () => {
   assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
 })

@@ -232,14 +232,17 @@ export function roomStore(
     }
   }
 
+  // Asks again for the first page, after a failure.
+  const retry = () => {
+    if (state.phase !== 'failed') return
+    set({ phase: 'loading', failure: null })
+    void first()
+  }
+
   void first()
   return {
-    /** Asks again for the first page, after a failure. */
-    retry() {
-      if (state.phase !== 'failed') return
-      set({ phase: 'loading', failure: null })
-      void first()
-    },
+    /** Asks again for the first page, after a failure: Try again. */
+    retry,
     /**
      * Asks for the page older than those shown, once, while there is one. Its answer is dropped
      * if a gap opened meanwhile (see above): it is from below the gap.
@@ -262,7 +265,9 @@ export function roomStore(
     },
     /**
      * Adds `message`, come live, in id order, once: a message shown already, from a page or come
-     * live before, is not added again. Says whether it was added.
+     * live before, is not added again. Says whether it was added where it shows: not while the
+     * first page has failed, as the room shows its failure then, so a screen reader hears none
+     * (RoomHistory). It shows with the page, asked for again.
      */
     live(message: Message) {
       if (message.roomKey !== key || stopped.signal.aborted) return false
@@ -270,12 +275,17 @@ export function roomStore(
       const messages = merge(state.messages, [message])
       if (messages.length === state.messages.length) return false
       set({ messages })
-      return true
+      return state.phase !== 'failed'
     },
-    /** Hears that the room's join was answered: the newest page is asked for again, if need be. */
+    /**
+     * Hears that the room's join was answered: the newest page is asked for again, if need be. A
+     * first page that failed is asked for again then, as chat can be reached again: asked for
+     * after the join, it misses nothing.
+     */
     joined() {
       behind = true
       if (state.phase === 'ready') void catchUp()
+      else retry()
     },
     /** Ends the store: an answer still out is dropped, and nothing more is asked. */
     stop() {

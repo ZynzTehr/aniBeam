@@ -55,6 +55,12 @@ export function RoomHistory({
 }) {
   const [state, setState] = useState<RoomState | null>(null)
   const store = useRef<ReturnType<typeof roomStore>>(null)
+  // Where focus goes next while Try again hands it on: the part of the room that takes it.
+  const spot = useRef<HTMLElement>(null)
+  const toSpot = useCallback((part: HTMLElement | null) => {
+    spot.current = part
+  }, [])
+  const handing = useRef(false)
   useEffect(() => {
     const room = roomStore(chatServer, roomKey, setState)
     store.current = room
@@ -75,7 +81,12 @@ export function RoomHistory({
               : WORDS.heard(message.handle, message.body),
         )
       },
-      joined: () => room.joined(),
+      // A first page that failed is asked for again as the join is answered (history.ts), and
+      // Try again goes: if it had focus, it hands focus on, as when pressed.
+      joined() {
+        if (spot.current === document.activeElement) handing.current = true
+        room.joined()
+      },
     })
     return () => {
       off()
@@ -83,12 +94,6 @@ export function RoomHistory({
       onHeard('')
     }
   }, [roomKey, session, onHeard])
-  // Where focus goes next while Try again hands it on: the part of the room that takes it.
-  const spot = useRef<HTMLElement>(null)
-  const toSpot = useCallback((part: HTMLElement | null) => {
-    spot.current = part
-  }, [])
-  const handing = useRef(false)
   const phase = state?.phase
   useLayoutEffect(() => {
     if (!handing.current) return
