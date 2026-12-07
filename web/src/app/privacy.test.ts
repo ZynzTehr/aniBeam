@@ -762,6 +762,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // ways (the test written into each list, or as a regular expression, or by the scene the
 // animation plays in, or in the closing's list alone), none weighed less. With no chat address
 // 95,265 B or less.
+// Then the chat's line set at its measure (the plan's PR 3, item 8), now that socket.io-client is
+// in the chat's file: 17,957 B, so 18,000 B, the first 50 B step over it. PR 2 had left the line at
+// the 21,000 B D17 allows the chat at most, which kept 3,000 B no one had asked for. Any change to a
+// line needs the user's word. The built site's browser check (e2e/chat-built.e2e.ts) adds no code.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -769,7 +773,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_000,
+  'the chat': 18_000,
   'the chat’s CSS': 3_000,
   'every other file': 500,
 }
