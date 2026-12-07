@@ -2,8 +2,8 @@
 // two Chromes on Frieren's episode 5, one signed in with the dev sign-in and one signed out; the
 // signed-in one posts, the signed-out one reads it within a second, and the sender sees it once.
 // Then the composer's own rules: Shift and Enter make a line, a 6th message within 10 s waits and
-// Post comes back, 500 emoji send and 501 are stopped before sending, and a blocked word keeps the
-// text. Then the iPhone fit (item 5): on a phone, the card following the room the keyboard leaves
+// Post comes back, 500 emoji send and 501 are stopped before sending, a blocked word keeps the
+// text, and an input method's Enter picks its word and sends nothing. Then the iPhone fit (item 5): on a phone, the card following the room the keyboard leaves
 // while the text box has focus. And core flow 3 by keyboard alone (item 8), from a title's page to
 // a posted message read in the signed-out window. No check signs in with Google. The pages' chat
 // is the file's own chat server (see chatServer.ts); each check signs in as a name of its own, as
@@ -307,6 +307,46 @@ test('a blocked word says so in words, keeps the text, and posts nothing', async
     await poster.evaluate(`document.querySelectorAll('.ab-chat-msg').length`),
     before,
     'something was posted',
+  )
+})
+
+test('Enter while an input method is composing a word picks the word and sends nothing, as does the Enter Safari sends as it ends one (keyCode 229); a plain Enter then posts once', async () => {
+  await signedIn('ren')
+  const before = await poster.evaluate<number>(`${BODIES}.length`)
+  /** Presses Enter as an input method's own: its key alone, with no line of its own to type. */
+  const imeEnter = async (keyCode: number) => {
+    for (const type of ['rawKeyDown', 'keyUp'])
+      await poster.send('Input.dispatchKeyEvent', {
+        type,
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: keyCode,
+      })
+  }
+  // しん, still being composed, as a Japanese input method shows it: Enter is the input method's,
+  // and Chrome marks it composing.
+  await poster.send('Input.imeSetComposition', { text: 'しん', selectionStart: 2, selectionEnd: 2 })
+  await imeEnter(13)
+  const composing = await composer()
+  // The word picked, then the Enter Safari sends after it, as keyCode 229, composing no more.
+  await poster.send('Input.insertText', { text: '新' })
+  await imeEnter(229)
+  const safari = await composer()
+  // A plain Enter posts the word, once.
+  await enter()
+  assert.deepEqual(
+    { composing, safari, after: await composer() },
+    {
+      composing: { text: 'しん', said: '', waits: false },
+      safari: { text: '新', said: '', waits: false },
+      after: { text: '', said: '', waits: true },
+    },
+    'an input method’s Enter sent the message',
+  )
+  assert.deepEqual(
+    (await poster.evaluate<string[]>(BODIES)).slice(before),
+    ['新'],
+    'not one message, the word picked',
   )
 })
 

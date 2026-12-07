@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { confirmsWord } from '../../lib/ime.ts'
 import { composer, lengthOf, MOST, sends, type Posting } from './composer.ts'
 import type { Sent } from './session.ts'
 import { refusalLine, WORDS } from './words.ts'
@@ -58,6 +59,14 @@ test('Enter sends; Shift and Enter, any other key, and an Enter that picks an in
     ],
     [false, false, false, false, false],
   )
+  // The same rule as the search box's (lib/ime.ts's confirmsWord), which sends keeps a copy of.
+  for (const isComposing of [false, true])
+    for (const keyCode of [13, 229])
+      assert.equal(
+        press('Enter', { isComposing, keyCode }),
+        !confirmsWord({ isComposing, keyCode }),
+        `isComposing ${isComposing}, keyCode ${keyCode}`,
+      )
 })
 
 test('the composer counts as the server does, in code points once trimmed: 500 emoji fit, 501 don’t', () => {

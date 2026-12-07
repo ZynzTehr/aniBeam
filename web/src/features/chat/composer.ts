@@ -23,7 +23,9 @@ export type Press = { key: string; shiftKey: boolean; isComposing: boolean; keyC
  * Whether a key press in the text box sends: Enter alone, as Shift and Enter make a new line, and
  * never while an input method is composing a word (isComposing, or keyCode 229, which Safari gives
  * the Enter that ends a word), so a fan typing Japanese, Chinese or Korean can press Enter to pick
- * a word without sending half a message.
+ * a word without sending half a message. The search box's rule (lib/ime.ts's confirmsWord), copied:
+ * imported into the chat's file, it would weigh 107 B more on every visit, as the build would share
+ * lib/ime.ts between the two. composer.test.ts holds the two alike.
  */
 export const sends = ({ key, shiftKey, isComposing, keyCode }: Press) =>
   key === 'Enter' && !shiftKey && !isComposing && keyCode !== 229
