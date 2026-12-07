@@ -11,7 +11,9 @@ import { isListPath, isMoodPath, titleIdFrom } from '../lib/route.ts'
 // page not found, web/public/404.html, with a real 404. `npm run dev` and `vite preview` answer
 // every address with index.html themselves, so neither can catch a rule that is missing or too
 // wide: only this check can. Vercel looks for a file first, so the built scripts, styles and fonts,
-// / (index.html) and 404.html itself are still served as themselves.
+// / (index.html) and 404.html itself are still served as themselves. Checked on the live site
+// after the merge (2026-12-06): an address under /api gets Vercel's own NOT_FOUND page, not
+// 404.html, still with a 404 status, which nothing here can change or check.
 const web = fileURLToPath(new URL('../../', import.meta.url))
 const config = JSON.parse(readFileSync(`${web}vercel.json`, 'utf8'))
 
@@ -19,9 +21,10 @@ const config = JSON.parse(readFileSync(`${web}vercel.json`, 'utf8'))
  * A rewrite's source as the regular expression Vercel matches an address's path against. Vercel
  * reads a source with path-to-regexp, strict, as its own code does (sourceToRegex in
  * @vercel/build-utils, read in the Vercel CLI 65.2.0): the whole path, from start to end, with no
- * last slash taken as optional, so each address has its twin with the slash. Its matching ignores
- * case (Vercel's docs say so, and vercel dev's router adds the i flag), so /LIST reaches the app
- * too, which turns it into /, as any address it doesn't know: a known gap. This reads only the
+ * last slash taken as optional, so each address has its twin with the slash, and with case
+ * mattering, so /LIST gets the page not found as /banana does. The live site, checked after the
+ * merge (2026-12-06), answers /LIST and /Anime/154587 with a 404, though Vercel's docs say
+ * matching ignores case and vercel dev's router adds the i flag. This reads only the
  * simple sources vercel.json holds, plain words, slashes and unnamed groups, which path-to-regexp
  * reads as the regular expression they spell; anything else fails here, to be read by hand.
  */
@@ -30,7 +33,7 @@ function sourceToRegExp(source: string) {
   for (const [index, part] of parts.entries())
     if (index % 2 === 0)
       assert.match(part, /^[\w/-]*$/, `${source}: more than this check can read as Vercel does`)
-  return new RegExp(`^${parts.join('')}$`, 'i')
+  return new RegExp(`^${parts.join('')}$`)
 }
 
 const rewrites: { source: string; destination: string }[] = config.rewrites
@@ -90,8 +93,9 @@ test('Vercel gives the app only the addresses it knows, and answers the rest wit
   for (const address of KNOWN) assert.ok(reachesApp(address), `${address} should reach the app`)
   for (const address of UNKNOWN)
     assert.ok(!reachesApp(address), `${address} should get the page not found, not the app`)
-  // The known gap: Vercel ignores case, the app doesn't (see sourceToRegExp).
-  assert.ok(reachesApp('/LIST'), '/LIST reaches the app, which turns it into /')
+  // Case matters, as on the live site (see sourceToRegExp).
+  for (const address of ['/LIST', '/List/', '/MOOD', '/Anime/154587', '/ANIME/154587/'])
+    assert.ok(!reachesApp(address), `${address} should get the page not found, as on the live site`)
   assert.ok(existsSync(`${web}index.html`), 'the rewrites need web/index.html, the app’s page')
 })
 
