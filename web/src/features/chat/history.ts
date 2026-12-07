@@ -131,7 +131,14 @@ export async function askPage(
  * the page and the socket joining: it came to the room before the socket was in it. So once the
  * newest page asked for before a join has come, the store asks for the newest page again, and
  * merges it by id with what it has, live messages and all, each once. A page asked for after the
- * join's answer misses nothing, and needs no second asking.
+ * join's answer misses nothing, and needs no second asking. The same happens on each new
+ * connection, as the socket joins the room again after a drop: what came while it was out comes
+ * with that page (fixed choice 15).
+ *
+ * A message hidden after reports is left out of history (server/src/routes/history.ts), so one
+ * shown here and hidden while the socket was out is not in that page. So a message shown inside
+ * the page's reach, from its oldest up, or every one with no page older than it, that the page
+ * lacks is taken out, unless it came live while the page was on its way, after the server read it.
  */
 export function roomStore(
   address: string,
@@ -154,14 +161,24 @@ export function roomStore(
   // Whether a join was answered after the newest page was asked for: the page may miss what came
   // between, so it is asked for again once it is here.
   let behind = false
+  // How many times the newest page has been asked for again, and the ids come live since the
+  // last: only the last asked counts, as it misses nothing an earlier one has.
+  let catchUps = 0
+  let cameLive = new Set<number>()
 
-  // Asks for the newest page again, and merges it by id with what is shown. A failure changes
-  // nothing: what is shown stays, and the live messages still come.
+  // Asks for the newest page again, and merges it by id with what is shown, less what the page
+  // lacks within its reach (see above). A failure changes nothing: what is shown stays, and the
+  // live messages still come.
   const catchUp = async () => {
     behind = false
+    const asked = ++catchUps
+    const since = (cameLive = new Set())
     const page = await askPage(address, key, null, stopped.signal, fetcher)
-    if (stopped.signal.aborted || 'kind' in page) return
-    set({ messages: merge(state.messages, page.messages) })
+    if (stopped.signal.aborted || asked !== catchUps || 'kind' in page) return
+    const from = page.nextBefore === null ? -Infinity : (page.messages[0]?.id ?? -Infinity)
+    const kept = new Set(page.messages.map(({ id }) => id))
+    const shown = state.messages.filter(({ id }) => id < from || kept.has(id) || since.has(id))
+    set({ messages: merge(shown, page.messages) })
   }
 
   const first = async () => {
@@ -221,6 +238,7 @@ export function roomStore(
      */
     live(message: Message) {
       if (message.roomKey !== key || stopped.signal.aborted) return false
+      cameLive.add(message.id)
       const messages = merge(state.messages, [message])
       if (messages.length === state.messages.length) return false
       set({ messages })

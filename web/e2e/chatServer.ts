@@ -156,6 +156,45 @@ export class ChatServer {
     return ((await answer.json()) as { message: ChatMessage }).message
   }
 
+  /**
+   * Drops every socket open to it, as the server ends one (`server`: io server disconnect) or as
+   * a network or a deploy does beneath it (`transport`: transport close); returns how many.
+   */
+  async drop(how: 'server' | 'transport') {
+    const answer = await fetch(`${this.address}/demo/test/drop?how=${how}`, { method: 'POST' })
+    if (!answer.ok) throw new Error(`Dropping sockets answered ${answer.status}`)
+    return ((await answer.json()) as { dropped: number }).dropped
+  }
+
+  /**
+   * Opens a connection of its own to it, over polling, from a page of BASE_URL's origin as far as
+   * it can tell, which asks for no socket: so it counts against the connections it allows each
+   * address (DEMO_MAX_CONNECTIONS) until let go, and is never refused itself. Returns what lets
+   * it go, once, however often called: Engine.IO's close packet, after which the server closes it
+   * at once.
+   */
+  async hold() {
+    const origin = new URL(BASE_URL).origin
+    const at = `${this.address}/socket.io/?EIO=4&transport=polling`
+    const opened = await fetch(at, { headers: { origin } })
+    const text = await opened.text()
+    if (!opened.ok)
+      throw new Error(`Opening a connection to hold answered ${opened.status}: ${text}`)
+    // Engine.IO's open packet: 0, then { sid, ... }.
+    const { sid } = JSON.parse(text.slice(1)) as { sid: string }
+    let gone = false
+    return async () => {
+      if (gone) return
+      gone = true
+      const closed = await fetch(`${at}&sid=${sid}`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'text/plain;charset=UTF-8' },
+        body: '1',
+      })
+      if (!closed.ok) throw new Error(`Letting the held connection go answered ${closed.status}`)
+    }
+  }
+
   /** What it has refused for its limits since it started: connections, and REST requests. */
   async counts() {
     const answer = await fetch(`${this.address}/demo/test/counts`)

@@ -318,8 +318,8 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
 | My List's page, a file of its own            | 2,340 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 17,246 of 21,000 B |
-| The chat's CSS, a file of its own            | 1,447 of 3,000 B   |
+| The chat, a file of its own                  | 17,885 of 21,000 B |
+| The chat's CSS, a file of its own            | 1,531 of 3,000 B   |
 | Every other file                             | 457 of 500 B       |
 
 ## Notes
@@ -601,6 +601,8 @@ Before a room is picked, the room says "Pick the episode you just watched. Each 
 
 **Live messages.** A message posted in the open room shows within a second. It joins the history by its id, so each message shows once, in order, whichever way it came. A page of history asked for before the room's join was answered could miss a message posted in between, so once it has come the newest page is asked for again (`web/src/features/chat/history.ts`). At the list's foot, new messages keep the view at the foot; scrolled up, nothing moves, and "3 new messages" over the foot takes you down to them. That button is not a Tab stop, so new messages never add one: End in the list goes to the newest. A screen reader hears each new message politely, between what it is saying, as "aki: and that ending!", a spoiler as "aki posted a spoiler", and several within 3 s of each other as "3 new messages". The list has no `role="log"`, which would read every message out over someone typing.
 
+**When the socket stops.** socket.io-client connects again by itself after a network drop, or when a deploy closes the server's connections, but not when the server ends a socket (`io server disconnect`) or refuses one as it connects (`connect_error`), so chat does then (`web/src/features/chat/session.ts`). Ended by the server, it connects again at once. Refused `server-error` or `too-many-connections`, it says so over the room, as "Chat hit a problem on its side. Trying again in 2 s.", tries again after 2, 4, 8, 16, then every 30 s, and Try again tries at once. Refused `bad-token`, it asks for a fresh token once, then connects signed out, so the reader can still read, and says "Your sign-in ended. Sign in again to post." (signed out until sign-in comes, chat sends no token yet). Out for more than a second after it had connected, "Reconnecting…" shows over the room's top, and goes as the socket is back. When the tab comes back to the front, a socket that is out connects at once, as a phone may drop it while the tab is behind. On each new connection the room is joined again first, and then its newest page is asked for and merged by id, so a message posted while the socket was out shows, once. A message the page lacks within its reach, from its oldest up, was hidden after reports while the socket was out, and goes (`web/src/features/chat/history.ts`).
+
 **Trying it on your Mac.** Two terminals, from the repo root:
 
 ```bash
@@ -612,6 +614,12 @@ Open http://localhost:5173/anime/1 (Cowboy Bebop) and press Chat about it. Its r
 
 ```bash
 curl -X POST -H 'Content-Type: application/json' -d '{"roomKey":"anime:1:ep:5","handle":"aki","body":"See you, space cowboy."}' http://127.0.0.1:3001/demo/test/messages
+```
+
+To watch a room through a drop, drop every socket the server has open, as a lost network does (`how=server` ends them as the server would, which socket.io-client never recovers from by itself). The socket is back within about a second and a half, so "Reconnecting…" may not show; to hold it out, set the Network panel of Chrome's DevTools to Offline first, post a message with the line above, then set it back to No throttling: the message shows, once.
+
+```bash
+curl -X POST 'http://127.0.0.1:3001/demo/test/drop?how=transport'
 ```
 
 Ctrl-C in the first terminal stops the server and deletes its Postgres, messages and all. Without `npm run demo:chat`, a room says chat can't be reached.

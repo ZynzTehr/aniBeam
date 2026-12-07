@@ -1,4 +1,4 @@
-// A chat scene's session (the Phase 7 plan's PR 3, items 1 and 2): one socket to the chat server
+// A chat scene's session (the Phase 7 plan's PR 3, items 1 to 3): one socket to the chat server
 // while the scene shows, and the one room it is in. The socket comes from `open`, passed in, so
 // that unit tests drive the session with a fake one (session.test.ts), and chat's scene with
 // socket.io-client's (see ChatScene). It imports nothing of the browser's, nor socket.io-client.
@@ -10,17 +10,44 @@
 // is left only once the new one's join is answered, as the server's demo page does. So a reader
 // is never out of every room while switching, and the socket is never in more than 2, however
 // fast the presses come.
+//
+// And it expects the socket to stop (fixed choice 16). socket.io-client connects again by itself
+// after a network or transport drop, but not when the server ends the socket (io server
+// disconnect), nor when the server refuses it as it connects (connect_error): then the session
+// does. Ended by the server, it connects again at once. Refused bad-token, it asks for a fresh
+// token once, then connects signed out. Refused for any other reason (server-error,
+// too-many-connections), it tries again after 2, 4, 8, 16, then every 30 s, and says so, with a
+// way to try at once (reconnect(), which the scene calls for Try again, and as the tab comes back
+// to the front). Out for over 1 s once it had connected, it says Reconnecting. Each new connection
+// joins the room again, and its listeners hear the answer, so the room asks for its newest page
+// again then, after the join, never before (fixed choice 15).
 
 import { isMessage, type Message } from './history.ts'
 
 /** A join's or a leave's answer, as the chat server sends it (server/src/sockets/rooms.ts). */
 type Answer = { ok?: true; error?: string } | null | undefined
 
+/**
+ * What a socket sends the server as it connects, asked for at each connect, a reconnect too, as
+ * socket.io-client's `auth` option asks: { token } signed in, or {} signed out.
+ */
+export type Auth = (send: (data: object) => void) => void
+
+/**
+ * Where a sign-in's token comes from: a fresh one if `fresh`, else the one at hand, or null
+ * signed out. Until posting comes (the plan's PR 4) the scene gives none, so every socket reads
+ * signed out.
+ */
+export type Token = (fresh: boolean) => Promise<string | null>
+
 /** What the session uses of a socket: socket.io-client's Socket has all of it. */
 export interface RoomSocket {
   readonly connected: boolean
+  /** Whether socket.io-client will connect it again by itself: not once refused, or ended. */
+  readonly active: boolean
+  /** connect_error's payload is an Error, its message the refusal's code; disconnect's, why. */
   on(
-    event: 'connect' | 'disconnect' | 'message:new',
+    event: 'connect' | 'disconnect' | 'connect_error' | 'message:new',
     listener: (payload?: unknown) => void,
   ): unknown
   connect(): unknown
@@ -40,12 +67,35 @@ export interface RoomListener {
 /** How long a join or a leave waits for its answer before the session stops waiting. */
 export const ANSWER_MS = 10_000
 
+/** How long a socket that had connected is out before the scene says Reconnecting. */
+export const RECONNECTING_MS = 1_000
+
+/** The waits before trying again after each refusal in a row, the last for every one after. */
+export const RETRY_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
+
 /**
- * A session, its socket made by `open` (not connected: the session connects it), and `changed`
- * told the room the socket is in each time that changes: a room key once a join is answered, or
- * null as the socket drops, the scene leaves, or no room is asked for.
+ * What the scene says of its socket: nothing while it is connected, or connecting for the first
+ * time; Reconnecting, once out for RECONNECTING_MS; or why the server refused it, by its code, and
+ * in how many seconds it tries again. And whether a sign-in the server refused left it reading
+ * signed out.
  */
-export function chatSession(open: () => RoomSocket, changed: (joined: string | null) => void) {
+export type Link = {
+  line: null | { kind: 'reconnecting' } | { kind: 'refused'; code: string; seconds: number }
+  signedOut: boolean
+}
+
+/**
+ * A session, its socket made by `open` with the `auth` it sends (not connected: the session
+ * connects it), and `changed` told the room the socket is in each time that changes: a room key
+ * once a join is answered, or null as the socket drops, the scene leaves, or no room is asked for.
+ * `link` is told what the scene says of the socket each time that changes, and `token` is where a
+ * sign-in's token comes from: with none, it reads signed out.
+ */
+export function chatSession(
+  open: (auth: Auth) => RoomSocket,
+  changed: (joined: string | null) => void,
+  { link: told = () => {}, token }: { link?: (link: Link) => void; token?: Token } = {},
+) {
   let socket: RoomSocket | null = null
   // The room asked for, and the room the socket is in, its join answered on this connection.
   let wanted: string | null = null
@@ -56,6 +106,50 @@ export function chatSession(open: () => RoomSocket, changed: (joined: string | n
   let busy = false
   // Each room's listeners, by its key.
   const listeners = new Map<string, Set<RoomListener>>()
+
+  // What the scene says of the socket, and whether it had connected once, and the timers: the
+  // second before Reconnecting shows, and the wait before trying again after a refusal.
+  let link: Link = { line: null, signedOut: false }
+  let connectedOnce = false
+  let slow: ReturnType<typeof setTimeout> | undefined
+  let later: ReturnType<typeof setTimeout> | undefined
+  // Refusals in a row, for the next wait; whether the token was renewed since the last connect,
+  // and whether the next connect asks for a fresh one; and whether it reads signed out for good.
+  let refusals = 0
+  let renewed = false
+  let fresh = false
+  let signedOut = false
+
+  const tell = (next: Partial<Link>) => {
+    link = { ...link, ...next }
+    told(link)
+  }
+  const stopTimers = () => {
+    clearTimeout(slow)
+    clearTimeout(later)
+    slow = later = undefined
+  }
+  // Out, and connecting again: Reconnecting shows if it stays out for RECONNECTING_MS, once it
+  // had connected. A first connect that takes long says nothing: the room says what is happening.
+  const out = () => {
+    if (!connectedOnce || slow !== undefined || later !== undefined) return
+    slow = setTimeout(() => {
+      slow = undefined
+      if (socket && !socket.connected && later === undefined)
+        tell({ line: { kind: 'reconnecting' } })
+    }, RECONNECTING_MS)
+  }
+
+  // Sent as each connect opens: the token, fresh after a bad-token refusal, or none signed out.
+  const auth: Auth = (send) => {
+    const renew = fresh
+    fresh = false
+    if (signedOut || !token) return send({})
+    token(renew).then(
+      (given) => send(given === null ? {} : { token: given }),
+      () => send({}),
+    )
+  }
 
   const into = (room: string | null) => {
     if (joined === room) return
@@ -106,18 +200,53 @@ export function chatSession(open: () => RoomSocket, changed: (joined: string | n
     /** Opens the socket, once: started again before stop(), it does nothing. */
     start() {
       if (socket) return
-      const made = open()
+      const made = open(auth)
       socket = made
+      connectedOnce = renewed = fresh = false
+      refusals = 0
       made.on('connect', () => {
         if (socket !== made) return
+        stopTimers()
+        connectedOnce = true
+        refusals = 0
+        renewed = false
+        if (link.line !== null) tell({ line: null })
         epoch++
         joined = null
         void settle()
       })
-      made.on('disconnect', () => {
+      // Ended by the server, it connects again at once; any other way it stops but by stop(),
+      // socket.io-client connects it again.
+      made.on('disconnect', (reason) => {
         if (socket !== made) return
         epoch++
         into(null)
+        out()
+        if (reason === 'io server disconnect') made.connect()
+      })
+      // A connect that failed: socket.io-client tries again by itself unless the server refused it.
+      made.on('connect_error', (error) => {
+        if (socket !== made) return
+        if (made.active) return out()
+        const code = error instanceof Error ? error.message : 'server-error'
+        if (code === 'bad-token') {
+          // A token the server can't read: a fresh one once, then signed out, so it can read.
+          if (renewed) {
+            signedOut = true
+            tell({ signedOut: true })
+          } else renewed = fresh = true
+          made.connect()
+          return
+        }
+        const wait = RETRY_MS[Math.min(refusals, RETRY_MS.length - 1)]
+        refusals++
+        stopTimers()
+        tell({ line: { kind: 'refused', code, seconds: wait / 1000 } })
+        later = setTimeout(() => {
+          later = undefined
+          tell({ line: { kind: 'reconnecting' } })
+          made.connect()
+        }, wait)
       })
       // A new message goes to the room asked for alone: while the socket is in the room before it
       // too, between the new one's join and the old one's leave, that room's are dropped. One of
@@ -133,9 +262,25 @@ export function chatSession(open: () => RoomSocket, changed: (joined: string | n
       const made = socket
       if (!made) return
       socket = null
+      stopTimers()
+      if (link.line !== null) tell({ line: null })
       epoch++
       into(null)
       made.disconnect()
+    },
+    /**
+     * Connects at once a socket that is out, waiting to try again or connecting again by itself:
+     * for Try again, and as the tab comes back to the front. Connected, it does nothing.
+     */
+    reconnect() {
+      const made = socket
+      if (!made || made.connected) return
+      // A first connect still on its way says nothing, as out() does.
+      if (connectedOnce || later !== undefined) tell({ line: { kind: 'reconnecting' } })
+      stopTimers()
+      // socket.io-client's own wait before its next try ends, and it tries at once.
+      if (made.active) made.disconnect()
+      made.connect()
     },
     /** Asks for the room `roomKey`, or for none with null: the newest asked for wins. */
     room(roomKey: string | null) {

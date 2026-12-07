@@ -299,6 +299,45 @@
   box-shadow: 3px 3px 0 var(--ink);
 }
 
+/* While the socket is out: Reconnecting, or a refusal with Try again (see ChatScene), a pill over
+   the room's top, clear of "3 new messages" at its foot. Its status is there all along, empty and
+   with no box while the socket is connected, so that a screen reader hears it as it fills. Its
+   border, the ink's own colour, shows in a forced-colours theme, which takes the ink away. */
+.ab-chat-link {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  align-items: center;
+  gap: 10px;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.ab-chat-link:has(p:not(:empty)) {
+  padding: 6px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 22px;
+  background: var(--ink);
+  box-shadow: 3px 3px 0 var(--hot);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
+  pointer-events: auto;
+}
+
+.ab-chat-link:has(button) {
+  padding-right: 6px;
+}
+
+.ab-chat-link p {
+  margin: 0;
+}
+
 /* Where the composer will be: who is reading, and Sign in to post, the composer's height, clear of
    an iPhone's home bar. */
 .ab-chat-foot {

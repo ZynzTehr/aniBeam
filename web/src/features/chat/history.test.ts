@@ -302,3 +302,46 @@ test('a newest page asked for after the join’s answer is not asked for again',
   assert.deepEqual([state!.phase, asked.length], ['ready', 2])
   room.stop()
 })
+
+test('a message hidden while the socket was out is gone once the room is joined again; what came meanwhile is added, and what came live as the page was on its way stays', async () => {
+  const { fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  await answer(range(1, 5))
+  // Out, and in again: 3 was hidden after reports meanwhile, and 6 posted. 7 comes live as the
+  // page is on its way, after the server read it.
+  room.joined()
+  room.live(message(7))
+  await answer([...range(1, 2), ...range(4, 6)])
+  assert.deepEqual(ids(state!.messages), [1, 2, 4, 5, 6, 7])
+  // The page's reach is from its oldest up, while there are older pages: a message shown older
+  // than that, from Show earlier messages, is not the page's to take out.
+  room.joined()
+  await answer(range(5, 7), 4)
+  assert.deepEqual(ids(state!.messages), [1, 2, 4, 5, 6, 7])
+  // Every message hidden: an empty room takes them all out.
+  room.joined()
+  await answer([])
+  assert.deepEqual(ids(state!.messages), [])
+  room.stop()
+})
+
+test('of two newest pages asked for one after the other, only the later counts, whichever comes last', async () => {
+  const waiting: ((response: Response) => void)[] = []
+  const fetcher = (() => new Promise<Response>((resolve) => waiting.push(resolve))) as typeof fetch
+  const page = (messages: Message[]) =>
+    new Response(JSON.stringify({ messages: messages.toReversed(), nextBefore: null }))
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  waiting[0](page(range(1, 3)))
+  await settled()
+  room.joined()
+  room.joined()
+  // The later page, which has 4, comes first; the earlier, read before 4 was posted, after it.
+  waiting[2](page(range(1, 4)))
+  await settled()
+  waiting[1](page(range(1, 3)))
+  await settled()
+  assert.deepEqual(ids(state!.messages), [1, 2, 3, 4])
+  room.stop()
+})

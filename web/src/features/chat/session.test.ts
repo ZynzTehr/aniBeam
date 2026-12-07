@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import type { Message } from './history.ts'
-import { chatSession, type RoomSocket } from './session.ts'
+import { test, type TestContext } from 'node:test'
+import { roomStore, type Message } from './history.ts'
+import {
+  chatSession,
+  RECONNECTING_MS,
+  RETRY_MS,
+  type Auth,
+  type Link,
+  type RoomSocket,
+  type Token,
+} from './session.ts'
 
 // The most rooms the chat server lets one socket be in at once (server/src/sockets/rooms.ts).
 const MAX_ROOMS = 5
@@ -10,16 +18,32 @@ const MAX_ROOMS = 5
  * A socket and the chat server's side of it, as server/src/sockets/rooms.ts answers: a join puts
  * it in the room, refused past MAX_ROOMS, a leave takes it out. Each answer comes a turn of the
  * event loop later, as one over the network does, and a drop refuses those still out, as
- * socket.io-client does. `log` notes each join and leave sent, each answer, and the most rooms the
- * socket was in at once. `send` sends the socket a message:new, as the server does a room's.
+ * socket.io-client does. `log` notes each connect, each join and leave sent, each answer, and the
+ * most rooms the socket was in at once. `send` sends the socket a message:new, as the server does
+ * a room's. Each connect sends the session's auth, kept in `sent`; the server refuses it with the
+ * next code in `refusing`, if any, as its middleware does (connect_error, and no more tries by
+ * itself), or else connects it. `active` is as socket.io-client's: true from connect() until the
+ * client disconnects it, the server refuses it or ends it. Dropped beneath it, socket.io-client
+ * waits to try again by itself, which a check does with back(), and connect() does nothing
+ * meanwhile, as socket.io-client's does while it waits.
  */
 class FakeSocket implements RoomSocket {
   connected = false
+  active = false
   rooms = new Set<string>()
   most = 0
   log: string[] = []
+  sent: object[] = []
+  refusing: string[] = []
+  #auth: Auth
+  #waiting = false
   #listeners = new Map<string, ((payload?: unknown) => void)[]>()
   #out = new Set<(reason: Error) => void>()
+
+  /** With no auth, as a socket.io-client socket made with none, it sends none. */
+  constructor(auth: Auth = (send) => send({})) {
+    this.#auth = auth
+  }
 
   on(event: string, listener: (payload?: unknown) => void) {
     this.#listeners.set(event, [...(this.#listeners.get(event) ?? []), listener])
@@ -31,19 +55,56 @@ class FakeSocket implements RoomSocket {
     this.#emit('message:new', message)
   }
   connect() {
-    this.connected = true
-    this.#emit('connect')
+    if (this.connected || this.#waiting) return
+    this.active = true
+    this.log.push('connect')
+    this.#auth((data) => {
+      this.sent.push(data)
+      const refused = this.refusing.shift()
+      if (refused !== undefined) {
+        this.active = false
+        this.#emit('connect_error', new Error(refused))
+        return
+      }
+      this.connected = true
+      this.#emit('connect')
+    })
   }
   disconnect() {
-    this.drop()
+    this.active = false
+    this.#waiting = false
+    if (this.connected) this.#close('io client disconnect')
   }
-  /** The connection lost: the server forgets the socket's rooms, and answers still out never come. */
+  /**
+   * The connection lost beneath it (transport close): socket.io-client waits, then connects it
+   * again by itself, which a check does with back().
+   */
   drop() {
+    this.#waiting = true
+    this.#close('transport close')
+  }
+  /** socket.io-client trying again by itself, its wait over. */
+  back() {
+    this.#waiting = false
+    this.connect()
+  }
+  /** Ended by the server, as its expiry timer does: socket.io-client never connects it again. */
+  end() {
+    this.active = false
+    this.#close('io server disconnect')
+  }
+  /** A try that failed beneath it, as with the network down: socket.io-client tries again. */
+  fail() {
+    this.#waiting = true
+    this.#emit('connect_error', new Error('websocket error'))
+  }
+  // The server forgets the socket's rooms, and answers still out never come.
+  #close(reason: string) {
     this.connected = false
     this.rooms.clear()
     for (const refuse of this.#out) refuse(new Error('socket has been disconnected'))
     this.#out.clear()
-    this.#emit('disconnect')
+    this.#emit('disconnect', reason)
   }
   timeout() {
     return {
@@ -73,20 +134,26 @@ async function settled() {
   for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => setImmediate(resolve))
 }
 
-/** A session whose sockets are fakes, kept in `sockets`, and the rooms it said it is in. */
-function session() {
+/**
+ * A session whose sockets are fakes, kept in `sockets`, the rooms it said it is in, and what it
+ * said of its socket, the last in `link()`; its tokens from `token`, if given.
+ */
+function session(token?: Token) {
   const sockets: FakeSocket[] = []
   const joined: (string | null)[] = []
+  const links: Link[] = []
   const made = chatSession(
-    () => {
-      const socket = new FakeSocket()
+    (auth) => {
+      const socket = new FakeSocket(auth)
       sockets.push(socket)
       return socket
     },
     (room) => joined.push(room),
+    { link: (link) => links.push(link), token },
   )
   const open = () => sockets.filter((socket) => socket.connected).length
-  return { session: made, sockets, joined, open }
+  const link = () => links.at(-1) ?? { line: null, signedOut: false }
+  return { session: made, sockets, joined, open, links, link }
 }
 
 const ROOM = (episode: number) => `anime:154587:ep:${episode}`
@@ -164,7 +231,7 @@ test('presses while the socket is still connecting join only the last', async ()
   for (let episode = 1; episode <= 10; episode++) chat.room(ROOM(episode))
   chat.start()
   await settled()
-  assert.deepEqual(sockets[0].log, [`join ${ROOM(10)}`, `answered join ${ROOM(10)}`])
+  assert.deepEqual(sockets[0].log, ['connect', `join ${ROOM(10)}`, `answered join ${ROOM(10)}`])
   assert.deepEqual(joined, [ROOM(10)])
 })
 
@@ -187,7 +254,7 @@ test('a dropped socket is in no room; as it connects again it joins the room ask
   const [socket] = sockets
   socket.drop()
   assert.deepEqual(joined, [ROOM(3), null])
-  socket.connect()
+  socket.back()
   await settled()
   assert.deepEqual(joined, [ROOM(3), null, ROOM(3)])
   assert.deepEqual([...socket.rooms], [ROOM(3)])
@@ -201,7 +268,7 @@ test('a join out as the socket drops counts for nothing, and the room is joined 
   socket.drop()
   await settled()
   assert.deepEqual(joined, [])
-  socket.connect()
+  socket.back()
   await settled()
   assert.deepEqual(joined, [ROOM(3)])
 })
@@ -250,7 +317,7 @@ test('a room’s listener hears its new messages, and each answer to its join; a
   assert.deepEqual(late, ['joined'])
   // Dropped and connected again, it hears the join's answer again.
   socket.drop()
-  socket.connect()
+  socket.back()
   await settled()
   assert.deepEqual(heard.at(-1), 'joined')
   stop()
@@ -274,4 +341,196 @@ test('switching rooms, the room before’s messages are dropped while the socket
   socket.send(message(2, ROOM(3)))
   socket.send(message(3, ROOM(4)))
   assert.deepEqual(heard, [3])
+})
+
+// Every way a socket stops (the plan's fixed choices 15 and 16). The session's timers run on a
+// clock the check moves (`t.mock.timers`); the answers still come a turn of the event loop later.
+
+/** The session's clock, the check's to move. */
+const clock = (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  return (ms: number) => t.mock.timers.tick(ms)
+}
+
+test('a transport close says Reconnecting once out for 1 s, never sooner, and nothing once connected again, in the room again', async (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets, joined, link } = session()
+  chat.start()
+  chat.room(ROOM(3))
+  await settled()
+  const [socket] = sockets
+  // Back within the second: nothing said.
+  socket.drop()
+  tick(RECONNECTING_MS - 1)
+  socket.back()
+  tick(1)
+  assert.equal(link().line, null)
+  await settled()
+  // Out for the second: Reconnecting, until it connects again by itself.
+  socket.drop()
+  socket.fail()
+  tick(RECONNECTING_MS - 1)
+  assert.equal(link().line, null, 'Reconnecting came before 1 s')
+  tick(1)
+  assert.deepEqual(link().line, { kind: 'reconnecting' })
+  socket.back()
+  assert.equal(link().line, null)
+  await settled()
+  assert.deepEqual(joined, [ROOM(3), null, ROOM(3), null, ROOM(3)])
+  assert.deepEqual([...socket.rooms], [ROOM(3)])
+  assert.equal(sockets.length, 1)
+})
+
+test('a first connect that takes long says nothing: the room says what is happening', (t) => {
+  const tick = clock(t)
+  // A token that never comes: the socket never gets as far as connecting.
+  const { session: chat, sockets, links } = session(() => new Promise(() => {}))
+  chat.start()
+  sockets[0].fail()
+  tick(10 * RECONNECTING_MS)
+  assert.deepEqual(links, [])
+})
+
+test('ended by the server (io server disconnect), the socket connects again at once and joins its room', async () => {
+  const { session: chat, sockets, joined } = session()
+  chat.start()
+  chat.room(ROOM(3))
+  await settled()
+  const [socket] = sockets
+  socket.end()
+  assert.equal(socket.connected, true, 'the session left the socket ended')
+  await settled()
+  assert.deepEqual(joined, [ROOM(3), null, ROOM(3)])
+  assert.deepEqual([...socket.rooms], [ROOM(3)])
+  assert.equal(sockets.length, 1)
+})
+
+test('refused bad-token, it asks once for a fresh token; refused again, it connects signed out and says so', async () => {
+  const asked: boolean[] = []
+  const token: Token = async (fresh) => {
+    asked.push(fresh)
+    return fresh ? 'fresh' : 'stale'
+  }
+  // The token comes a moment after each connect, so each refusal is set before the server reads it.
+  // A fresh token the server takes: signed in, and nothing said.
+  const taken = session(token)
+  taken.session.start()
+  taken.sockets[0].refusing = ['bad-token']
+  await settled()
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(taken.sockets[0].sent, [{ token: 'stale' }, { token: 'fresh' }])
+  assert.equal(taken.sockets[0].connected, true)
+  assert.equal(taken.link().signedOut, false)
+  // Refused with the fresh one too: it asks no more, and reads signed out, in its room, saying so.
+  asked.length = 0
+  const { session: chat, sockets, link } = session(token)
+  chat.room(ROOM(3))
+  chat.start()
+  sockets[0].refusing = ['bad-token', 'bad-token']
+  await settled()
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(sockets[0].sent, [{ token: 'stale' }, { token: 'fresh' }, {}])
+  assert.equal(sockets[0].connected, true, 'left with no socket')
+  assert.equal(link().signedOut, true)
+  assert.deepEqual([...sockets[0].rooms], [ROOM(3)])
+})
+
+test('refused server-error, it tries again at 2, 4, 8, 16 and 30 s, saying when, and again every 30 s; a connect starts the count again', (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets, link } = session()
+  chat.start()
+  const [socket] = sockets
+  const tries = () => socket.log.filter((line) => line === 'connect').length
+  socket.drop()
+  socket.refusing = ['too-many-connections', ...Array(6).fill('server-error')]
+  socket.back()
+  const waits = [...RETRY_MS, 30_000, 30_000]
+  for (const [i, wait] of waits.entries()) {
+    const code = i === 0 ? 'too-many-connections' : 'server-error'
+    assert.deepEqual(link().line, { kind: 'refused', code, seconds: wait / 1000 })
+    const before = tries()
+    tick(wait - 1)
+    assert.equal(tries(), before, `tried again before ${wait} ms`)
+    tick(1)
+    assert.equal(tries(), before + 1, `didn't try again at ${wait} ms`)
+  }
+  assert.equal(socket.connected, true)
+  assert.equal(link().line, null)
+  socket.drop()
+  socket.refusing = ['server-error']
+  socket.back()
+  assert.deepEqual(link().line, { kind: 'refused', code: 'server-error', seconds: 2 })
+})
+
+test('Try again, and the tab come back to the front, connect at once: waiting after a refusal, or connecting again by itself', async (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets, link } = session()
+  chat.start()
+  chat.room(ROOM(3))
+  await settled()
+  const [socket] = sockets
+  socket.drop()
+  socket.refusing = ['server-error']
+  socket.back()
+  assert.equal(link().line?.kind, 'refused')
+  chat.reconnect()
+  assert.equal(socket.connected, true, "Try again didn't connect at once")
+  assert.equal(link().line, null)
+  // Its wait was stopped: it doesn't try again at 2 s.
+  const tries = socket.log.filter((line) => line === 'connect').length
+  tick(RETRY_MS[0])
+  assert.equal(socket.log.filter((line) => line === 'connect').length, tries)
+  // Connecting again by itself, waiting on socket.io-client's own clock: at once too.
+  socket.drop()
+  socket.fail()
+  tick(RECONNECTING_MS)
+  assert.deepEqual(link().line, { kind: 'reconnecting' })
+  chat.reconnect()
+  assert.equal(socket.connected, true)
+  assert.equal(link().line, null)
+  await settled()
+  assert.deepEqual([...socket.rooms], [ROOM(3)])
+  // Connected, it does nothing.
+  chat.reconnect()
+  assert.equal(socket.log.filter((line) => line === 'connect').length, tries + 1)
+})
+
+test('stopped while waiting to try again, it never tries, and says nothing', (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets, link } = session()
+  chat.start()
+  const [socket] = sockets
+  socket.drop()
+  socket.refusing = ['server-error']
+  socket.back()
+  chat.stop()
+  assert.equal(link().line, null)
+  tick(30_000)
+  assert.equal(socket.log.filter((line) => line === 'connect').length, 2)
+  assert.equal(socket.active, false)
+})
+
+test('on a new connection the room is joined first, and its newest page asked for after the join’s answer, never before', async () => {
+  const { session: chat, sockets } = session()
+  const log: string[] = []
+  // Each page asked for is noted in the socket's log, and answered at once with the newest page.
+  const fetcher = (async () => {
+    log.push('fetch')
+    return new Response(JSON.stringify({ messages: [message(1, ROOM(3))], nextBefore: null }))
+  }) as typeof fetch
+  chat.start()
+  chat.room(ROOM(3))
+  const room = roomStore('http://chat.test', ROOM(3), () => {}, fetcher)
+  chat.listen(ROOM(3), { message: (got) => room.live(got), joined: () => room.joined() })
+  await settled()
+  const [socket] = sockets
+  log.length = 0
+  socket.log = log
+  socket.drop()
+  await settled()
+  assert.deepEqual(log, [], 'asked for the page while out of the room')
+  socket.back()
+  await settled()
+  assert.deepEqual(log, ['connect', `join ${ROOM(3)}`, `answered join ${ROOM(3)}`, 'fetch'])
+  room.stop()
 })
