@@ -830,6 +830,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // over it, 700 B past the 21,000 B D17 allows the chat at most, and the sign-in 24,720 B, so
 // 24,750 B, within the 25,264 B D17 A allows it, both of which need the user's word. The JS every
 // visit loads 95,259 B, as before.
+// Then the sign-in sheet centred in the window (margin: auto in chat.css): the chat 21,700 B by
+// the hashed name of its stylesheet alone, its whole line, so 21,750 B, the first 50 B step over
+// it, 750 B past the 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS
+// 2,136 B. The JS every visit loads 95,259 B, 148 B under main's 95,407 B with the same code: the
+// file differs only in its list of exports at its end, one more for the sign-in's file, which
+// Brotli packs the whole file around. My List's page 2,342 B, every other file 450 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -837,7 +843,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_700,
+  'the chat': 21_750,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_750,
   'every other file': 500,
