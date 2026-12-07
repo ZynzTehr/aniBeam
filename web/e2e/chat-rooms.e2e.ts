@@ -425,16 +425,28 @@ test('Forward to the entry a closed trailer left ahead opens no trailer over the
     focus: ${FOCUS},
     scene: ${SCENE},
   })`
-  const before = await browser.evaluate<{ trailer: boolean; address: string }>(state)
+  const before = await browser.evaluate<{ trailer: boolean; address: string; at: number }>(state)
   assert.deepEqual(
     { trailer: before.trailer, address: before.address },
     { trailer: false, address: `/anime/${FRIEREN}?ep=all` },
   )
+  // Forward, then the scene's Back, are two moves the browser makes one after the other, each in
+  // its own time, which a busy machine stretches. So the check waits for history to come back to
+  // the room's entry and stay there, and meanwhile watches the page: a trailer that showed for a
+  // moment, even one closed again by the time the moves end, fails it.
   await browser.evaluate(
-    `window.moved = 0; addEventListener('popstate', () => window.moved++); history.forward(); true`,
+    `window.sawTrailer = false; new MutationObserver(() => { if (document.querySelector('dialog.ab-trailer')) window.sawTrailer = true }).observe(document.body, { childList: true, subtree: true }); window.moved = 0; addEventListener('popstate', () => window.moved++); history.forward(); true`,
   )
   assert.ok(await browser.waitFor(`window.moved > 0`, 5000), 'Forward went nowhere')
+  assert.ok(
+    await browser.waitFor(
+      `navigation.currentEntry.index === ${before.at} && location.search === '?ep=all'`,
+      5000,
+    ),
+    "the scene didn't go Back to the room's entry",
+  )
   await browser.animationsDone()
+  assert.equal(await browser.evaluate(`window.sawTrailer`), false, 'a trailer showed over chat')
   assert.deepEqual(await browser.evaluate(state), before, 'after Forward')
 })
 

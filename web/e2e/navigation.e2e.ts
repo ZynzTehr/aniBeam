@@ -1916,6 +1916,12 @@ test('below 320px, as on a phone zoomed to 125% or more, the search takes a row 
       mobile: true,
     })
     await twoFrames()
+    // The header hears the new width a frame or more later on a busy machine. One that never
+    // takes its rows, or keeps the other placeholder, still fails, once the wait ends.
+    await browser.waitFor(
+      `(() => { const seen = ${look}; return (${width} < 320 ? seen.height > 78 : seen.height === 78) && seen.topH === seen.height + 'px' && seen.placeholder === '${placeholder}' })()`,
+      5000,
+    )
     const seen = await browser.evaluate<Look>(look)
     const tall = width < 320 ? seen.height > 78 : seen.height === 78
     if (!tall || seen.topH !== `${seen.height}px` || seen.placeholder !== placeholder)
@@ -3923,6 +3929,12 @@ test('on a phone, with a long title in the box and focus gone, the header hiding
   )
   await browser.evaluate(`${BOX}.blur(); true`)
   await scrollAndSettle(1000)
+  // The header hides as the page hears the scroll, a frame or more later on a busy machine. A
+  // header that never hides still fails, once the wait ends.
+  await browser.waitFor(
+    `(() => { const seen = ${BUBBLE}; return document.querySelector('.ab-top').hasAttribute('data-hide') && seen?.bubble === 50 && seen.bottom + 14 <= 0 })()`,
+    5000,
+  )
   const { hidden } = await browser.evaluate<Top>(TOP)
   const { bubble, bottom } = await bubbleNow()
   // Its tail hangs 14px below it.

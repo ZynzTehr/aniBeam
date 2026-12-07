@@ -739,6 +739,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // That is 150 B over main's 95,100 B, and needs the user's word. The CSS 13,256 B, within its
 // 13,300 B, its step already. Every other file 456 B, 1 B more than at the crash screen's title,
 // by the new hashed names in index.html alone. Every other line as it was.
+// Then the fix for a trailer that showed for a moment over chat on Forward (TitleCard asks
+// whether the scene shows): the JS 95,246 B, 11 B more, within its 95,250 B, which the user
+// approved with the error screens; with no chat address 95,170 B, as before, as the build folds
+// the fix away there. Only 4 B are left, so the next raise is due with Phase 7's PR 3. My List's
+// page 2,348 B, the chat 5,001 B and every other file 455 B move by their hashed names alone.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_250,
