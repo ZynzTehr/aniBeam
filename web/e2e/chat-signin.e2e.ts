@@ -16,7 +16,8 @@ let browser: Browser
 let requests: { url: string; error?: string }[]
 before(async () => {
   server = await ChatServer.start()
-  for (const handle of ['nao', 'kaito']) await server.seed(ROOM, handle, `Hi from ${handle}`)
+  // aki has a handle, so no one else can pick it.
+  for (const handle of ['nao', 'kaito', 'aki']) await server.seed(ROOM, handle, `Hi from ${handle}`)
   browser = await Browser.open()
   await server.use(browser)
   requests = await browser.watchRequests()
@@ -119,6 +120,27 @@ const shown = () =>
 const ready = () =>
   browser.waitFor(`${CONTINUE} && !${CONTINUE}.hasAttribute('aria-disabled')`, 10_000)
 
+/** Types `text` into the sheet's box, in place of what is there. */
+async function type(text: string) {
+  const box = `${SHEET}.querySelector('input')`
+  await browser.evaluate(`(() => { ${box}.focus(); ${box}.select(); return true })()`)
+  await browser.press('Backspace')
+  for (const character of text) await browser.send('Input.insertText', { text: character })
+}
+
+// The handle picker, the sheet's second step: its heading, and its line under the box.
+const PICKING = `${SHEET}?.querySelector('h3')?.textContent === 'Pick your handle'`
+const HANDLE_LINE = `${SHEET}.querySelector('#ab-chat-handle-line').textContent`
+
+/** Signs in with the dev sign-in as `name`, from Sign in to post, and waits for the handle picker. */
+async function signIn(name: string) {
+  await press('Sign in to post')
+  assert.ok(await ready(), 'Continue never became ready')
+  await type(name)
+  await press('Continue with Google', 'dialog.ab-chat-signin')
+  assert.ok(await browser.waitFor(PICKING, 5000), `signed in as ${name}, no handle picker`)
+}
+
 test('Sign in to post loads the sign-in’s file only as it opens the sheet, a modal dialog in the card that takes focus; Esc and Cancel close it and not the card, focus back on Sign in to post', async () => {
   const from = requests.length
   await room()
@@ -180,6 +202,54 @@ test('Sign in to post loads the sign-in’s file only as it opens the sheet, a m
   assert.equal(asked(DEV_FILE), 1, 'the sign-in’s file loaded again')
 })
 
+test('the handle picker shows its rule before anything is typed, and says why a handle can’t be had: taken, a blocked word, not by the rule; closed before one is picked, Pick your handle opens it again', async () => {
+  await room()
+  await signIn('mio')
+  assert.equal(await browser.evaluate(HANDLE_LINE), '3 to 20 letters, numbers or _')
+  const lines: string[] = []
+  for (const handle of ['aki', 'AKI', 'fuck_you', 'ab', 'mio chan']) {
+    // Typing again puts the rule back in the refusal's place.
+    await type(handle)
+    assert.equal(await browser.evaluate(HANDLE_LINE), '3 to 20 letters, numbers or _')
+    await press('Save handle', 'dialog.ab-chat-signin')
+    assert.ok(
+      await browser.waitFor(
+        `${SHEET}.querySelector('input[aria-invalid="true"]') && ${HANDLE_LINE} !== '3 to 20 letters, numbers or _'`,
+        5000,
+      ),
+      `picking ${handle} said nothing`,
+    )
+    lines.push(await browser.evaluate<string>(HANDLE_LINE))
+  }
+  assert.deepEqual(lines, [
+    'Someone has that handle. Try another.',
+    'Someone has that handle. Try another.',
+    'That handle has a word chat doesn’t allow. Try another.',
+    'Use 3 to 20 letters, numbers or _, with no spaces.',
+    'Use 3 to 20 letters, numbers or _, with no spaces.',
+  ])
+  // Closed with no handle: still signed in, and the foot says to pick one.
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'Esc didn’t close the sheet')
+  assert.deepEqual(
+    {
+      focus: (await shown()).focus,
+      button: await browser.evaluate(`document.querySelector('.ab-chat-sign-in')?.textContent`),
+    },
+    { focus: 'Pick your handle to post.', button: 'Pick your handle' },
+  )
+  await press('Pick your handle')
+  assert.ok(await browser.waitFor(PICKING, 5000), 'Pick your handle opened no handle picker')
+  await type('mio')
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'picking a handle didn’t close the sheet')
+  assert.ok(
+    await browser.waitFor(`document.activeElement?.textContent === 'Signed in as mio'`, 5000),
+    'the line didn’t say who is signed in',
+  )
+  assert.equal(await browser.evaluate(`document.querySelector('.ab-chat-sign-in')`), null)
+})
+
 test('a sign-in file that fails to load says so in the sheet, with Try again, which loads it', async () => {
   await room()
   await browser.failRequests(DEV_FILE)
@@ -208,27 +278,26 @@ test('a sign-in file that fails to load says so in the sheet, with Try again, wh
   assert.ok(await browser.waitFor(`!${SHEET}`, 5000))
 })
 
-test('the dev sign-in: a name signs in, the sheet closes and the line says so with focus; nothing of it is kept but chat’s flag, which reads it back as chat opens again', async () => {
+test('the dev sign-in: a name signs in, a free handle is picked, the sheet closes and the line says so with focus; nothing of it is kept but chat’s flag, which reads it back as chat opens again', async () => {
   const from = requests.length
   await room()
   await press('Sign in to post')
   assert.ok(await ready(), 'Continue never became ready')
   // The name is the dev sign-in's: one the dev entry can't take is refused in the sheet.
-  const name = `${SHEET}.querySelector('input')`
-  const type = async (text: string) => {
-    await browser.evaluate(`(() => { ${name}.focus(); ${name}.select(); return true })()`)
-    await browser.press('Backspace')
-    for (const character of text) await browser.send('Input.insertText', { text: character })
-  }
   await type('no spaces')
   await browser.press('Enter')
   assert.ok(await browser.waitFor(SAID, 5000), 'a bad name said nothing')
   assert.equal((await shown()).line, 'Dev sign-in: a name of 1 to 20 letters, numbers or _.')
   await type('rei')
   await press('Continue with Google', 'dialog.ab-chat-signin')
-  assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'signing in didn’t close the sheet')
+  // Signed in, with no handle yet: the sheet goes on to pick one, focus on its heading.
+  assert.ok(await browser.waitFor(PICKING, 5000), 'no handle picker')
+  assert.equal((await shown()).focus, 'Pick your handle')
+  await type('rei')
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'picking a handle didn’t close the sheet')
   assert.ok(
-    await browser.waitFor(`document.activeElement?.textContent === 'You’re signed in.'`, 5000),
+    await browser.waitFor(`document.activeElement?.textContent === 'Signed in as rei'`, 5000),
     'focus didn’t go to the line that says who is signed in',
   )
   assert.equal(

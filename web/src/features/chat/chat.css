@@ -462,6 +462,12 @@
   border: 3px solid var(--ink);
   border-radius: 12px;
   font: inherit;
+  /* 16px, so an iPhone doesn't zoom in as the box takes focus. */
+  font-size: 16px;
+}
+
+.ab-chat-signin input[aria-invalid='true'] {
+  border-color: var(--hot-deep);
 }
 
 .ab-chat-signin-line {

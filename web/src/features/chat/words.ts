@@ -1,6 +1,7 @@
 // The chat scene's words, in one place: those the user approved in the chat lab (draft #49, the
 // plan's D11 A: the lab's wordings over the plan's). Each part of the scene says them from here.
 import type { Failure } from '../signin/account.ts'
+import { HANDLE_RULE } from './handle.ts'
 import type { Room } from './rooms.ts'
 
 export const WORDS = {
@@ -24,6 +25,7 @@ export const WORDS = {
   guest: 'You’re reading as a guest.',
   signIn: 'Sign in to post',
   signedIn: 'You’re signed in.',
+  signedInAs: (handle: string) => `Signed in as ${handle}`,
 
   // The sign-in sheet (D6 A, fixed choice 39), in the lab's words: its title is signIn's.
   sheetLine: 'Sign in with Google to post. AniBeam keeps your handle, never your email.',
@@ -31,6 +33,15 @@ export const WORDS = {
   preparing: 'Getting sign-in ready…',
   signInFailed: 'Sign-in couldn’t load. Try again.',
   cancel: 'Cancel',
+  // The sheet's second step, the handle picker (fixed choice 39), in the lab's words, with its rule
+  // shown before anything is typed (handle.ts), and its own line for a limit's wait.
+  pickHandle: 'Pick your handle',
+  handleLine: 'Others see it beside your messages. You pick it once.',
+  handleLabel: 'Handle',
+  handleRule: HANDLE_RULE,
+  handleChars: `Use ${HANDLE_RULE}, with no spaces.`,
+  handleWait: (seconds: number) => `Slow down: you can try again in ${seconds} s.`,
+  handleSave: 'Save handle',
 
   // The room's own line, where no messages show. The lab wrote the empty room's line as one
   // sentence, "Nothing in Episode 5 yet. Be the first to say something.", whose second half is
@@ -92,6 +103,23 @@ export const REFUSALS = {
   'token-expired': 'Your sign-in ended. Sign in again to post.',
   'server-error': WORDS.serverError(8),
 }
+
+/**
+ * Why the chat server said no, by its code (shared/src/errors.ts), with the ms to wait for a
+ * limit's; or 'unreachable' when no answer came, and 'offline' when the browser is.
+ */
+export type Refusal = { error: string; retryAfterMs?: number }
+
+/**
+ * A refusal from the chat server in words: a limit's as `wait` says it, with its seconds rounded
+ * up, no answer, the browser offline, or the code's own words.
+ */
+export const refusalLine = ({ error, retryAfterMs }: Refusal, wait: (seconds: number) => string) =>
+  error === 'rate-limited' && retryAfterMs !== undefined
+    ? wait(Math.ceil(retryAfterMs / 1000))
+    : error === 'offline'
+      ? WORDS.offline
+      : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)

@@ -5,8 +5,9 @@ import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
 import type { Account } from '../signin/account.ts'
-import { loadAccount, remember, remembered } from './account.ts'
+import { loadAccount, meOf, remember, remembered } from './account.ts'
 import { chatServer } from './address.ts'
+import type { Me } from './me.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
@@ -170,8 +171,11 @@ export function ChatScene({
   const [link, setLink] = useState<Link>({ line: null, signedOut: false })
   // Who is signed in, if anyone (the plan's PR 4): the sign-in sheet's, or, for a browser chat
   // remembers was signed in, the sign-in's file loaded as the scene opens, to read it back from
-  // where Firebase kept it. Its token is what each connect sends from then on (session.ts).
+  // where Firebase kept it. Its token is what each connect sends from then on (session.ts). And
+  // their chat account (me.ts), with its handle, or none picked yet: the sheet's, or asked for as
+  // the sign-in is read back. Not given, the foot says only that they are signed in.
   const [account, setAccount] = useState<Account | null>(null)
+  const [me, setMe] = useState<Me | null>(null)
   const [holder] = useState(holding)
   useLayoutEffect(() => holder.hold(account), [holder, account])
   useEffect(() => {
@@ -180,8 +184,9 @@ export function ChatScene({
     loadAccount().then(
       (found) => {
         if (!live) return
-        if (found.signedIn) setAccount(found)
-        else remember(false)
+        if (!found.signedIn) return remember(false)
+        setAccount(found)
+        void meOf(found).then((given) => live && !('error' in given) && setMe(given))
       },
       // The file didn't load: Sign in to post asks for it again.
       () => {},
@@ -190,13 +195,14 @@ export function ChatScene({
       live = false
     }
   }, [])
-  // The sign-in sheet, open or not, and whether focus goes to the line that says who is signed in
-  // once it shows, as a finished sign-in removes Sign in to post (fixed choice 39).
+  // The sign-in sheet, open or not, and how many times it closed signed in: each time, once drawn,
+  // focus goes to the line that says who is signed in, as a finished sign-in removes the button
+  // that opened it (fixed choice 39).
   const [sheet, setSheet] = useState(false)
-  const [toWho, setToWho] = useState(false)
+  const [toWho, setToWho] = useState(0)
   useEffect(() => {
-    if (toWho && account) who.current?.focus({ preventScroll: true })
-  }, [toWho, account])
+    if (toWho) who.current?.focus({ preventScroll: true })
+  }, [toWho])
   const [session] = useState(() =>
     chatSession(openSocket, setJoined, {
       link: setLink,
@@ -295,27 +301,32 @@ export function ChatScene({
       </div>
       {/* Where the composer will be, once posting comes (the plan's PR 4): who is reading, and
           Sign in to post, which opens the sign-in sheet. It keeps the composer's height, so the
-          room keeps its own as posting comes. Signed in, the line says so, and takes focus as the
-          sheet closes. */}
+          room keeps its own as posting comes. Signed in, the line says so, with the handle once
+          picked, and takes focus as the sheet closes; with none picked yet, Pick your handle
+          opens the sheet at its handle. */}
       {room !== null && (
         <div className="ab-chat-foot">
-          {account ? (
-            <p ref={who} className="ab-chat-who" tabIndex={-1}>
-              {WORDS.signedIn}
-            </p>
-          ) : (
-            <>
-              <p className="ab-chat-who">{link.signedOut ? REFUSALS['bad-token'] : WORDS.guest}</p>
-              <button
-                ref={signIn}
-                type="button"
-                className="ab-chat-sign-in"
-                aria-haspopup="dialog"
-                onClick={() => setSheet(true)}
-              >
-                {WORDS.signIn}
-              </button>
-            </>
+          <p ref={who} className="ab-chat-who" tabIndex={account ? -1 : undefined}>
+            {!account
+              ? link.signedOut
+                ? REFUSALS['bad-token']
+                : WORDS.guest
+              : me?.handle
+                ? WORDS.signedInAs(me.handle)
+                : me
+                  ? REFUSALS['handle-required']
+                  : WORDS.signedIn}
+          </p>
+          {(!account || me?.handle === null) && (
+            <button
+              ref={signIn}
+              type="button"
+              className="ab-chat-sign-in"
+              aria-haspopup="dialog"
+              onClick={() => setSheet(true)}
+            >
+              {account ? WORDS.pickHandle : WORDS.signIn}
+            </button>
           )}
         </div>
       )}
@@ -327,8 +338,9 @@ export function ChatScene({
             setSheet(false)
             if (!found) return signIn.current?.focus({ preventScroll: true })
             remember(true)
-            setAccount(found)
-            setToWho(true)
+            setAccount(found.account)
+            if (found.me) setMe(found.me)
+            setToWho((times) => times + 1)
           }}
         />
       )}

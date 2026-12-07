@@ -800,6 +800,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // sign-in fails, the dev sign-in's loader, and the line once signed in): 19,405 B, so 19,450 B,
 // which needs it too. Its CSS 1,852 B, within its 3,000 B. The JS every visit loads 95,259 B, as
 // Brotli packs it, with chat off 95,216 B; every other file 454 B.
+// Then the handle picker (the plan's PR 4, item 2), the sheet's second step, in the chat's file
+// alone: GET /me as chat opens for a browser signed in before, POST /me/handle, the handle rule
+// and its words, and each refusal in words. The chat 20,228 B, 823 B more, so 20,250 B, the first
+// 50 B step over it, within the 21,000 B D17 allows the chat at most, which needs the user's word.
+// Its CSS 1,868 B. The JS every visit loads 95,259 B, as before; every other file 453 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -807,7 +812,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 19_450,
+  'the chat': 20_250,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_700,
   'every other file': 500,
