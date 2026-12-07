@@ -141,6 +141,11 @@ function readNotFound() {
 }
 const indexCss = readFileSync(`${web}src/styles/index.css`, 'utf8')
 const componentsCss = readFileSync(`${web}src/components/components.css`, 'utf8')
+// Tailwind's base, which the site's pages have from Tailwind (index.css imports it).
+const preflightCss = readFileSync(
+  fileURLToPath(import.meta.resolve('tailwindcss/preflight.css')),
+  'utf8',
+)
 
 type Rule = { selectors: string[]; declarations: Map<string, string> }
 
@@ -199,6 +204,38 @@ test('the page not found runs no script and links to Discover and My List', () =
   )
 })
 
+// The checks below read the page's look from its one <style> block, its rules outside any at-rule
+// and its @font-face rules. So its look is all there: no other <style> block, no stylesheet linked,
+// no style attribute, and no @media or other at-rule, whose rules those checks would never read.
+test('the page not found’s look is all in its one <style> block, with no at-rule but its fonts', () => {
+  const notFound = readNotFound()
+  assert.deepEqual(
+    [...notFound.matchAll(/<style\b[^>]*>/gi)].map(([tag]) => tag),
+    ['<style>'],
+    'the page not found should have one <style> block, with nothing on its tag',
+  )
+  assert.deepEqual(
+    [...notFound.matchAll(/<link\b[^>]*\srel="([^"]*)"/gi)].map(([, rel]) => rel),
+    ['icon', 'preload', 'preload', 'preload'],
+    'the page not found should link its icon and preload its fonts, and link no stylesheet',
+  )
+  assert.equal(
+    [...notFound.matchAll(/<link\b/gi)].length,
+    4,
+    'each <link> of the page not found has a rel',
+  )
+  assert.doesNotMatch(notFound, /\sstyle\s*=/i, 'the page not found should have no style attribute')
+  const css = (/<style>([\s\S]*?)<\/style>/.exec(notFound)?.[1] ?? '').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  )
+  assert.deepEqual(
+    [...css.matchAll(/@[\w-]+/g)].map(([name]) => name),
+    ['@font-face', '@font-face', '@font-face'],
+    'the page not found’s CSS should have no at-rule but its three @font-face rules',
+  )
+})
+
 test('the page not found draws in the site’s colors and fonts', () => {
   const notFound = readNotFound()
   // Each token its :root declares has index.css's value, whichever it copies.
@@ -227,19 +264,26 @@ test('the page not found draws in the site’s colors and fonts', () => {
 })
 
 // What the page not found leaves out of a rule of the site's on purpose, or adds, each with its
-// reason; and the rules it has from Tailwind's base, which the site has from Tailwind, not from its
-// own stylesheets, so nothing here can read them.
+// reason and, for what it adds, its value.
 const LEFT_OUT: Record<string, string[]> = {
   // The speed lines: it is on the site's plain paper, as the page for JavaScript off is.
   '.ab-crash': ['background'],
   // A place for the crash screen's burst, which it has none of.
   '.ab-crash-card': ['position'],
 }
-const ADDED: Record<string, string[]> = {
+const ADDED: Record<string, Record<string, string>> = {
   // Tailwind's base (its preflight.css) takes every element's margin away on the site's pages.
-  body: ['margin'],
+  body: { margin: '0' },
 }
-const TAILWIND_BASE = ['*', '::before', '::after', 'html']
+// And the rules it has from Tailwind's base, which the site has from Tailwind, not from its own
+// stylesheets: these values, each of them preflight.css's own (checked below), and no other.
+const BORDER_BOX = { 'box-sizing': 'border-box' }
+const TAILWIND_BASE: Record<string, Record<string, string>> = {
+  '*': BORDER_BOX,
+  '::before': BORDER_BOX,
+  '::after': BORDER_BOX,
+  html: { 'line-height': '1.5', '-webkit-text-size-adjust': '100%' },
+}
 
 test('the page not found’s paper, card and buttons are the site’s own rules, as they are now', () => {
   const site = [...rulesOf(indexCss), ...rulesOf(componentsCss)]
@@ -259,12 +303,23 @@ test('the page not found’s paper, card and buttons are the site’s own rules,
     value.replace(/var\((--[\w-]+)\)/g, (whole, name: string) =>
       copiedTokens.has(name) ? whole : (tokens[name] ?? whole),
     )
+  // Each value it takes from Tailwind's base is preflight.css's own.
+  const preflight = rulesOf(preflightCss)
+  for (const [selector, declarations] of Object.entries(TAILWIND_BASE))
+    for (const [property, value] of Object.entries(declarations))
+      assert.ok(
+        preflight.some(
+          (rule) => rule.selectors.includes(selector) && rule.declarations.get(property) === value,
+        ),
+        `${selector} { ${property}: ${value} } is not Tailwind's base`,
+      )
   const held = []
   for (const rule of rules)
     for (const selector of rule.selectors) {
-      if (selector === ':root' || TAILWIND_BASE.includes(selector)) continue
-      // The site's declarations for this selector, as its rules of that name give them, in order.
-      const theirs = new Map<string, string>()
+      if (selector === ':root') continue
+      // The site's declarations for this selector, as its rules of that name give them, in order,
+      // or Tailwind's base's.
+      const theirs = new Map<string, string>(Object.entries(TAILWIND_BASE[selector] ?? {}))
       for (const siteRule of site.filter((siteRule) => siteRule.selectors.includes(selector)))
         for (const [property, value] of siteRule.declarations) theirs.set(property, resolved(value))
       assert.ok(
@@ -272,10 +327,10 @@ test('the page not found’s paper, card and buttons are the site’s own rules,
         `the site has no rule for ${selector}, which the page not found copies`,
       )
       for (const property of LEFT_OUT[selector] ?? []) theirs.delete(property)
-      const mine = new Map(rule.declarations)
-      for (const property of ADDED[selector] ?? []) mine.delete(property)
+      for (const [property, value] of Object.entries(ADDED[selector] ?? {}))
+        theirs.set(property, value)
       assert.deepEqual(
-        Object.fromEntries(mine),
+        Object.fromEntries(rule.declarations),
         Object.fromEntries(theirs),
         `${selector}: the page not found's, then the site's`,
       )
@@ -287,6 +342,10 @@ test('the page not found’s paper, card and buttons are the site’s own rules,
   assert.deepEqual(
     held,
     [
+      '*',
+      '::before',
+      '::after',
+      'html',
       'body',
       '.ab-crash',
       '.ab-crash-card',
