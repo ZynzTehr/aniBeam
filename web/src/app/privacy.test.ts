@@ -816,7 +816,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // once more.", and the composer waiting while Reconnecting shows. The chat 21,422 B, 249 B more,
 // so 21,450 B, the first 50 B step over it, 450 B past the 21,000 B D17 allows the chat at most,
 // which needs the user's word. Its CSS 2,098 B. The JS every visit loads 95,259 B, as before;
-// every other file 458 B.
+// every other file 458 B. Then a banned account's line in the composer's place (item 6): the chat
+// 21,424 B, within its line, its CSS 2,122 B; every other file 454 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

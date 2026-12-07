@@ -331,7 +331,7 @@ export function ChatScene({
           picked, and takes focus as the sheet closes; with none picked yet, Pick your handle
           opens the sheet at its handle. Signed in, Sign out shows at the line's end, after the
           composer in the Tab order. While the socket is out, the composer waits (spec section
-          3I). */}
+          3I). An account GET /me says is banned has a line in the composer's place. */}
       {room !== null && (
         <div className="ab-chat-foot">
           <p ref={who} className="ab-chat-who" tabIndex={account ? -1 : undefined}>
@@ -345,7 +345,10 @@ export function ChatScene({
                   ? REFUSALS['handle-required']
                   : WORDS.signedIn}
           </p>
-          {me?.handle ? (
+          {me?.banned ? (
+            // A banned account reads, and posts nothing: one line in the composer's place.
+            <p className="ab-chat-banned">{REFUSALS.banned}</p>
+          ) : me?.handle ? (
             // A composer of each room's own: text typed in one room never goes to another.
             <Composer
               key={room}

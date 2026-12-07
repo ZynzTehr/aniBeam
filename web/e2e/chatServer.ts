@@ -159,6 +159,17 @@ export class ChatServer {
     return ((await answer.json()) as { message: ChatMessage }).message
   }
 
+  /** Bans the user with `handle`, as the README's psql line does; returns how many it banned. */
+  async ban(handle: string) {
+    const answer = await fetch(`${this.address}/demo/test/ban`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ handle }),
+    })
+    if (!answer.ok) throw new Error(`Banning ${handle} answered ${answer.status}`)
+    return ((await answer.json()) as { banned: number }).banned
+  }
+
   /**
    * Drops every socket open to it, as the server ends one (`server`: io server disconnect) or as
    * a network or a deploy does beneath it (`transport`: transport close); returns how many.

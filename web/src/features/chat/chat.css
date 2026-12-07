@@ -497,6 +497,17 @@
   white-space: nowrap;
 }
 
+/* A banned account's line, in the composer's place, its height. */
+.ab-chat-banned {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
 /* Sign out, at the end of the line over the composer: 13px words to see, 44px to tap, over the
    foot's top, so the foot is as tall signed in as out. The line leaves it room. */
 .ab-chat-out {

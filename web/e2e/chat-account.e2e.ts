@@ -293,6 +293,45 @@ test('while Reconnecting shows, the text box and Post wait, the text kept; once 
   assert.equal(await shown('half a thought'), 1)
 })
 
+test('banned through the dev route, a send from a tab signed in before is refused in words, the text kept; signed in afresh, the composer’s place says the account can’t post', async () => {
+  const BANNED = 'This account can’t post. You can still read.'
+  await signedIn('ren')
+  assert.equal(await server.ban('ren'), 1)
+  // The tab signed in before the ban still has its composer: its send is refused banned.
+  await typeHere('Can I still post?')
+  await enter()
+  assert.deepEqual(await browser.evaluate(`[${BOX}.value, ${SAID}.textContent]`), [
+    'Can I still post?',
+    BANNED,
+  ])
+  assert.equal(await shown('Can I still post?'), 0, 'a banned account posted')
+  // Chat opened afresh and signed in again: GET /me says banned, and the line takes the composer's
+  // place; the handle and Sign out stay.
+  await room()
+  await press('Sign in to post')
+  assert.ok(
+    await browser.waitFor(
+      `[...${SHEET}?.querySelectorAll('button') ?? []].some((button) => button.textContent === 'Continue with Google' && !button.hasAttribute('aria-disabled'))`,
+      10_000,
+    ),
+    'Continue never became ready',
+  )
+  await typeInSheet('ren')
+  await press('Continue with Google', 'dialog.ab-chat-signin')
+  assert.ok(
+    await browser.waitFor(`!${SHEET} && ${WHO} === 'Signed in as ren'`, 10_000),
+    'the sheet never closed signed in',
+  )
+  assert.deepEqual(
+    await browser.evaluate(`({
+      banned: document.querySelector('.ab-chat-foot .ab-chat-banned')?.textContent ?? null,
+      box: ${BOX} !== null,
+      signOut: document.querySelector('.ab-chat-out')?.textContent ?? null,
+    })`),
+    { banned: BANNED, box: false, signOut: 'Sign out' },
+  )
+})
+
 test('the file’s chat server refused nothing for its limits', async () => {
   assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
 })
