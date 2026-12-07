@@ -298,11 +298,11 @@ test("the production stylesheet is made from the app's own code, not its tests o
   )
 })
 
-// The site's own stylesheet, which every visit loads, byte for byte as main built it before chat
-// (b433f3b), by its SHA-256 (the plan's fixed choice 6): chat's look lives in chat's own
-// stylesheet, and Tailwind never reads chat's code, so no chat PR of Phase 7 changes a byte of it,
-// whether the build has chat or not. A later change to the site's own look puts the new file's
-// SHA-256 here, with its reason.
+// The site's own stylesheet, which every visit loads, held by its SHA-256, which changes only with
+// a reason written here. At first it was byte for byte as main built it before chat (b433f3b) (the
+// plan's fixed choice 6): chat's look lives in chat's own stylesheet, and Tailwind never reads
+// chat's code, so no chat PR of Phase 7 changes a byte of it, whether the build has chat or not. A
+// later change to the site's own look puts the new file's SHA-256 here, with its reason.
 // Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06), in the site's own
 // stylesheet, as it must show when the app itself has gone: its comic panel, speed lines and
 // burst (.ab-crash and its parts in components.css).
@@ -314,7 +314,7 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
 const SITE_CSS = '91d0190c52db18b3aaa3d832b83467bd50c920e6bd75935934a0e9382196d757'
 
-test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
+test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
     built
       .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
@@ -733,9 +733,14 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then the crash screen's buttons starting under its words on a phone too, where the phone's rule
 // centred them (.ab-crash-card .ab-row-actions): the CSS 13,256 B, 9 B more, within its 13,300 B,
 // again the first 50 B step over it, as the crash screen's raise set it.
+// Then the review's fixes, which change none of the code the build holds: the JS 95,235 B, with no
+// chat address 95,170 B, so its budget comes down to 95,250 B, the first 50 B step over it (the
+// crash screen's raise set 95,450 B over 95,409 B, and Brotli has packed its code smaller since).
+// That is 150 B over main's 95,100 B, and needs the user's word. The CSS 13,256 B, within its
+// 13,300 B, its step already; every other line as it was.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_450,
+  'the JS every visit loads': 95_250,
   'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
