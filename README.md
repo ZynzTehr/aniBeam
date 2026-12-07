@@ -313,14 +313,14 @@ Each part of the production build, compressed with Brotli at quality 11, against
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,246 of 95,250 B |
+| The JS every visit loads                     | 95,363 of 95,400 B |
 | The CSS                                      | 13,256 of 13,300 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,348 of 2,500 B   |
+| My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 5,001 of 21,000 B  |
+| The chat, a file of its own                  | 16,763 of 21,000 B |
 | The chat's CSS, a file of its own            | 1,420 of 3,000 B   |
-| Every other file                             | 455 of 500 B       |
+| Every other file                             | 456 of 500 B       |
 
 ## Notes
 
@@ -596,6 +596,8 @@ A production build leaves the switch out (`web/src/app/privacy.test.ts` checks).
 Before a room is picked, the room says "Pick the episode you just watched. Each room talks only up to its episode." A title with General only skips that.
 
 **A room.** Its history comes over plain HTTP: the newest 50, with "Show earlier messages" at the top for 50 more. Each message is a manga panel, with its sender and time on a black tag across its top edge; a second message in a row from the same sender has no tag. In a short room the newest sits just over Sign in to post. While history is on its way, rows the height of a message show, with "Loading messages…"; after 3 s, "Waking up the chat. This can take up to a minute.", as the free host sleeps; after 75 s, or a failure, "Chat can't be reached right now." with Try again. Messages stay in chat's own memory, never in the saved cache or localStorage. The list is one Tab stop: Up and Down move from message to message, Home to the oldest shown, End to the newest, and Page Up and Page Down by a screen.
+
+**The socket.** While the scene shows, it keeps one socket to the chat server (socket.io-client, in chat's own file), and closes it as the scene goes. The open room is joined on it (`web/src/features/chat/session.ts`). Room switches take turns: one join at a time, the last room picked wins, and the room before is left only once the new one's join is answered, so the socket is never in more than 2 rooms (the server allows 5) and the reader is never in none on the way.
 
 **Trying it on your Mac.** Two terminals, from the repo root:
 

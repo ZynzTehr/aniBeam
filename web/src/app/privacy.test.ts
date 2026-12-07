@@ -744,9 +744,17 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // approved with the error screens; with no chat address 95,170 B, as before, as the build folds
 // the fix away there. Only 4 B are left, so the next raise is due with Phase 7's PR 3. My List's
 // page 2,348 B, the chat 5,001 B and every other file 455 B move by their hashed names alone.
+// Then Phase 7's PR 3, the chat's socket (socket.io-client 4.8.4, in the chat's file alone): the
+// chat 16,763 B, within its 21,000 B. But the JS every visit loads grew 117 B, to 95,363 B, with
+// none of the chat's code in it: socket.io-client's manager.js imports socket.io-parser as a
+// namespace (import * as) and uses that as a value, so the build makes it an object with a helper
+// of Rolldown's own, which lives in the code every visit loads, where the build keeps its helpers
+// for every file (a trial with that import written as named ones weighed 95,246 B, as before). So
+// 95,400 B, the first 50 B step over it, which needs the user's word. With no chat address
+// 95,170 B, as before. My List's page 2,342 B and every other file 456 B by their names alone.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_250,
+  'the JS every visit loads': 95_400,
   'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,

@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { io } from 'socket.io-client'
 import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
+import { chatServer } from './address.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
+import { chatSession } from './session.ts'
 import { roomName, WORDS } from './words.ts'
 
 // Tailwind never reads this folder (see styles/index.css), so the name of a utility here, such as
@@ -22,6 +25,20 @@ function address(room: Room | undefined) {
   const ep = room === undefined ? rest : `${rest ? `${rest}&` : '?'}ep=${room}`
   replace(`${location.pathname}${ep}${location.hash}`)
 }
+
+/**
+ * A socket to the chat server, for the scene's session (session.ts), which connects it. A socket of
+ * its own each time (forceNew), never one socket.io-client keeps for the address, which a scene
+ * gone could leave behind. Its auth is asked for at each connect, a reconnect too, so that from
+ * the plan's PR 4 each sends the sign-in's token of the moment; signed out, it sends none.
+ */
+const openSocket = () =>
+  io(chatServer, {
+    autoConnect: false,
+    forceNew: true,
+    transports: ['websocket'],
+    auth: (send) => send({}),
+  })
 
 /**
  * The chat scene, the title card's second face (DESIGN.md's "Chat home"), in a file of its own,
@@ -103,12 +120,24 @@ export function ChatScene({
     setEpisode(next)
   }
 
+  // The scene's session: one socket while the scene shows, closed as it goes (back to the details,
+  // or the card closing), and the open room joined, one join at a time (session.ts). The room
+  // says, as data-live, when its join is answered, so that it gets the room's new messages.
+  const key = room === null ? null : roomKey(media.id, room)
+  const [joined, setJoined] = useState<string | null>(null)
+  const [session] = useState(() => chatSession(openSocket, setJoined))
+  useEffect(() => {
+    session.start()
+    return () => session.stop()
+  }, [session])
+  useEffect(() => session.room(key), [session, key])
+
   return (
     <section
       ref={scene}
       className="ab-chat-scene"
       aria-labelledby="ab-chat-title"
-      data-room={room === null ? undefined : roomKey(media.id, room)}
+      data-room={key ?? undefined}
     >
       <div className="ab-chat-bar">
         <button
@@ -127,7 +156,7 @@ export function ChatScene({
         </h2>
       </div>
       {picker !== 'none' && <Picker kind={picker} aired={aired} room={room} onPick={pick} />}
-      <div className="ab-chat-room">
+      <div className="ab-chat-room" data-live={(key !== null && joined === key) || undefined}>
         {room === null ? (
           <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>
         ) : (
