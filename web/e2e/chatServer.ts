@@ -34,7 +34,7 @@ export type ChatMessage = {
 }
 
 /** A port no one is listening on, as the system hands one out for the asking. */
-async function freePort() {
+export async function freePort() {
   const probe = createServer()
   probe.listen(0, '127.0.0.1')
   await once(probe, 'listening')
@@ -57,13 +57,14 @@ export class ChatServer {
   }
 
   /**
-   * Starts the dev entry on a free port, with its own Postgres (never a DATABASE_URL from this
-   * process), allowing the pages of BASE_URL's origin, and `env`'s settings besides, such as
-   * DEMO_MAX_CONNECTIONS. Resolves once its /health answers; throws, naming the port and what it
-   * printed, if it exits first, or if nothing answers there within a minute.
+   * Starts the dev entry on a free port, or on `env`'s PORT, with its own Postgres (never a
+   * DATABASE_URL from this process), allowing the pages of BASE_URL's origin, or `env`'s
+   * DEMO_WEB_ORIGIN, and `env`'s settings besides, such as DEMO_MAX_CONNECTIONS. Resolves once its
+   * /health answers; throws, naming the port and what it printed, if it exits first (as with its
+   * port taken since it was picked), or if nothing answers there within a minute.
    */
   static async start(env: Record<string, string> = {}) {
-    const port = await freePort()
+    const port = env.PORT ? Number(env.PORT) : await freePort()
     const address = `http://127.0.0.1:${port}`
     const settings: NodeJS.ProcessEnv = {
       ...process.env,
