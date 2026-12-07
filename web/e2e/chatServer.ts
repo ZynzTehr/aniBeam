@@ -72,7 +72,9 @@ export class ChatServer {
       DEMO_WEB_ORIGIN: new URL(BASE_URL).origin,
       ...env,
     }
-    // Its own Postgres, and a development run: never the test runner's own context.
+    // Its own Postgres, a development run, never the test runner's own context, and the dev
+    // sign-in, never real Google sign-ins (DEMO_FIREBASE_PROJECT_ID), unless `env` asks.
+    if (!env.DEMO_FIREBASE_PROJECT_ID) delete settings.DEMO_FIREBASE_PROJECT_ID
     delete settings.DATABASE_URL
     delete settings.NODE_ENV
     delete settings.NODE_TEST_CONTEXT

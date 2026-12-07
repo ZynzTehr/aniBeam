@@ -1,12 +1,14 @@
 // npm run demo:chat: the chat server for trying it on this computer, with the dev sign-in
-// (verify.ts), where the token dev:<name> signs in as that name. Its database is a throwaway
-// Postgres of its own (src/db/cluster.ts), deleted when it stops, or DATABASE_URL's if one is
-// given; either way it runs the migrations first. It serves the two-tab demo's page at /demo
-// (page.ts), and the web app's browser checks' routes under /demo/test/ (test-routes.ts), and
-// takes its own settings, DEMO_WEB_ORIGIN, DEMO_MAX_CONNECTIONS and DEMO_TRANSPORTS (settings.ts).
-// Since anyone can sign in as anyone, it listens on 127.0.0.1 only, which no other computer
-// reaches, refuses NODE_ENV=production, and is left out of dist/. Ctrl-C (SIGINT), SIGTERM or
-// closing its terminal (SIGHUP) stops it.
+// (verify.ts), where the token dev:<name> signs in as that name, or with DEMO_FIREBASE_PROJECT_ID
+// set, real Google sign-ins from that Firebase project, checked as the real server checks them.
+// Its database is a throwaway Postgres of its own (src/db/cluster.ts), deleted when it stops, or
+// DATABASE_URL's if one is given; either way it runs the migrations first. It serves the two-tab
+// demo's page at /demo (page.ts), and the web app's browser checks' routes under /demo/test/
+// (test-routes.ts), and takes its own settings, DEMO_WEB_ORIGIN, DEMO_MAX_CONNECTIONS,
+// DEMO_TRANSPORTS and DEMO_FIREBASE_PROJECT_ID (settings.ts). Since anyone can sign in as anyone
+// with the dev sign-in, it listens on 127.0.0.1 only, which no other computer reaches, refuses
+// NODE_ENV=production, and is left out of dist/. Ctrl-C (SIGINT), SIGTERM or closing its terminal
+// (SIGHUP) stops it.
 import pg from 'pg'
 import { startCluster } from '../db/cluster.ts'
 import { migrate } from '../db/migrate.ts'
@@ -80,7 +82,9 @@ try {
   )
   await app.listen({ port, host: '127.0.0.1' })
   log.info(
-    `The two-tab demo: http://127.0.0.1:${port}/demo. Dev sign-in: send Authorization: Bearer dev:<name>. Ctrl-C stops the server.`,
+    settings.firebaseProjectId
+      ? `Sign-in: Google, checked against the Firebase project ${settings.firebaseProjectId} (DEMO_FIREBASE_PROJECT_ID); dev:<name> is refused, so the two-tab demo at http://127.0.0.1:${port}/demo can only read. Ctrl-C stops the server.`
+      : `The two-tab demo: http://127.0.0.1:${port}/demo. Dev sign-in: send Authorization: Bearer dev:<name>. Ctrl-C stops the server.`,
   )
   log.info(
     `Also allowed: ${settings.webOrigin}'s pages. Connections per address: ${settings.maxConnectionsPerIp}. Sockets: ${settings.transports ? 'polling alone, WebSockets refused' : 'polling and WebSocket'}.`,

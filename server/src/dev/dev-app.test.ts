@@ -89,6 +89,34 @@ test("another website's page can't call the routes under /demo/test/, and the we
   assert.deepEqual((await drop({})).json(), { dropped: 0 })
 })
 
+test('with DEMO_FIREBASE_PROJECT_ID set, the dev sign-in is refused bad-token, over REST and as a socket connects; unset, it signs in', async (t) => {
+  const asDev = { authorization: 'Bearer dev:aki' }
+  // Unset: the dev sign-in, so dev:aki is the user dev:aki, with no handle yet.
+  const dev = app(t)
+  const me = await dev.inject({ method: 'GET', url: '/me', headers: asDev })
+  assert.equal(me.statusCode, 200, me.body)
+  const devAddress = await listen(t, dev)
+  await within(
+    connected(client(t, devAddress, { origin: DEMO_WEB_ORIGIN, auth: { token: 'dev:aki' } })),
+    'the dev sign-in connected',
+  )
+  // Set: Firebase's sign-ins alone, checked as the real server checks them, so dev:aki, which is
+  // no token Google signed, is refused before any key is fetched (no network in these tests).
+  const real = app(t, {
+    settings: demoSettings({ DEMO_FIREBASE_PROJECT_ID: 'anibeam-stand-in' }),
+  })
+  const refused = await real.inject({ method: 'GET', url: '/me', headers: asDev })
+  assert.deepEqual([refused.statusCode, refused.json()], [401, { error: 'bad-token' }])
+  const realAddress = await listen(t, real)
+  await assert.rejects(
+    within(
+      connected(client(t, realAddress, { origin: DEMO_WEB_ORIGIN, auth: { token: 'dev:aki' } })),
+      'refused',
+    ),
+    { message: 'bad-token' },
+  )
+})
+
 test("the real server's app has none of the routes under /demo/test/, nor any under /demo", async () => {
   // buildApp, as src/index.ts calls it, with everything that turns routes on.
   const real = buildApp({ pool: db.pool, verify: devVerifier })

@@ -3,14 +3,20 @@ import { test } from 'node:test'
 import { REST_LIMITS } from '../moderation/rest-limits.ts'
 import { DEMO_REST_LIMITS, demoSettings } from './settings.ts'
 
-test('unset, the dev entry allows the web dev server, 10 connections per address, and both transports', () => {
+test('unset, the dev entry allows the web dev server, 10 connections per address, both transports, and the dev sign-in', () => {
   assert.deepEqual(demoSettings({}), {
     webOrigin: 'http://localhost:5173',
     maxConnectionsPerIp: 10,
     transports: undefined,
+    firebaseProjectId: undefined,
   })
   assert.deepEqual(
-    demoSettings({ DEMO_WEB_ORIGIN: ' ', DEMO_MAX_CONNECTIONS: '', DEMO_TRANSPORTS: '' }),
+    demoSettings({
+      DEMO_WEB_ORIGIN: ' ',
+      DEMO_MAX_CONNECTIONS: '',
+      DEMO_TRANSPORTS: '',
+      DEMO_FIREBASE_PROJECT_ID: ' ',
+    }),
     demoSettings({}),
   )
 })
@@ -70,6 +76,17 @@ test('DEMO_TRANSPORTS=polling keeps to polling, and anything else stops the star
     )
 })
 
+test("DEMO_FIREBASE_PROJECT_ID takes a Firebase project's id, and anything else stops the start", () => {
+  for (const id of ['anibeam-12345', 'my-project', 'a12345', `a${'b'.repeat(29)}`])
+    assert.equal(demoSettings({ DEMO_FIREBASE_PROJECT_ID: ` ${id} ` }).firebaseProjectId, id)
+  for (const id of ['AniBeam', 'short', '1project', 'project-', 'my_project', `a${'b'.repeat(30)}`])
+    assert.throws(
+      () => demoSettings({ DEMO_FIREBASE_PROJECT_ID: id }),
+      new RegExp(`DEMO_FIREBASE_PROJECT_ID has "${id}", which isn't a Firebase project's id`),
+      id,
+    )
+})
+
 test('every bad setting is named at once, one per line', () => {
   assert.throws(
     () =>
@@ -77,13 +94,14 @@ test('every bad setting is named at once, one per line', () => {
         DEMO_WEB_ORIGIN: 'https://localhost:5173',
         DEMO_MAX_CONNECTIONS: '0',
         DEMO_TRANSPORTS: 'websocket',
+        DEMO_FIREBASE_PROJECT_ID: 'No Such Project',
       }),
     (err: Error) => {
       const lines = err.message.split('\n')
       assert.equal(lines[0], "The dev entry can't start:")
       assert.deepEqual(
         lines.slice(1).map((line) => line.split(' ')[1]),
-        ['DEMO_WEB_ORIGIN', 'DEMO_MAX_CONNECTIONS', 'DEMO_TRANSPORTS'],
+        ['DEMO_WEB_ORIGIN', 'DEMO_MAX_CONNECTIONS', 'DEMO_TRANSPORTS', 'DEMO_FIREBASE_PROJECT_ID'],
       )
       return true
     },
