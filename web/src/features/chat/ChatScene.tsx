@@ -4,11 +4,14 @@ import { io } from 'socket.io-client'
 import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
+import type { Account } from '../signin/account.ts'
+import { loadAccount, remember, remembered } from './account.ts'
 import { chatServer } from './address.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
 import { chatSession, type Auth, type Link } from './session.ts'
+import { SignInSheet } from './SignInSheet.tsx'
 import { REFUSALS, roomName, WORDS } from './words.ts'
 
 // Tailwind never reads this folder (see styles/index.css), so the name of a utility here, such as
@@ -42,6 +45,20 @@ const openSocket = (auth: Auth) =>
     tryAllTransports: true,
     auth,
   })
+
+/**
+ * Who is signed in, held for the session (session.ts), which asks for their token at each connect:
+ * fresh if `fresh`, or null signed out.
+ */
+function holding() {
+  let held: Account | null = null
+  return {
+    hold: (account: Account | null) => {
+      held = account
+    },
+    token: (fresh: boolean) => held?.token(fresh) ?? Promise.resolve(null),
+  }
+}
 
 /** What the room's line says of the socket (session.ts's Link): a refusal's code in words. */
 function linkLine(line: Link['line']) {
@@ -79,6 +96,7 @@ export function ChatScene({
   const scene = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const signIn = useRef<HTMLButtonElement>(null)
+  const who = useRef<HTMLParagraphElement>(null)
   // The details, Chat about it among them, hide as the scene shows, and come back as it goes. Gone
   // by Details, which had focus, it hands focus to Chat about it; gone as the card closes, it
   // leaves focus where the card's closing put it. The scene fits the card to the window, which
@@ -150,7 +168,41 @@ export function ChatScene({
   const key = room === null ? null : roomKey(media.id, room)
   const [joined, setJoined] = useState<string | null>(null)
   const [link, setLink] = useState<Link>({ line: null, signedOut: false })
-  const [session] = useState(() => chatSession(openSocket, setJoined, { link: setLink }))
+  // Who is signed in, if anyone (the plan's PR 4): the sign-in sheet's, or, for a browser chat
+  // remembers was signed in, the sign-in's file loaded as the scene opens, to read it back from
+  // where Firebase kept it. Its token is what each connect sends from then on (session.ts).
+  const [account, setAccount] = useState<Account | null>(null)
+  const [holder] = useState(holding)
+  useLayoutEffect(() => holder.hold(account), [holder, account])
+  useEffect(() => {
+    if (!remembered()) return
+    let live = true
+    loadAccount().then(
+      (found) => {
+        if (!live) return
+        if (found.signedIn) setAccount(found)
+        else remember(false)
+      },
+      // The file didn't load: Sign in to post asks for it again.
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  // The sign-in sheet, open or not, and whether focus goes to the line that says who is signed in
+  // once it shows, as a finished sign-in removes Sign in to post (fixed choice 39).
+  const [sheet, setSheet] = useState(false)
+  const [toWho, setToWho] = useState(false)
+  useEffect(() => {
+    if (toWho && account) who.current?.focus({ preventScroll: true })
+  }, [toWho, account])
+  const [session] = useState(() =>
+    chatSession(openSocket, setJoined, {
+      link: setLink,
+      token: holder.token,
+    }),
+  )
   useEffect(() => {
     session.start()
     const back = () => document.visibilityState === 'visible' && session.reconnect()
@@ -242,15 +294,43 @@ export function ChatScene({
         )}
       </div>
       {/* Where the composer will be, once posting comes (the plan's PR 4): who is reading, and
-          Sign in to post, which says it does nothing yet. It keeps the composer's height, so the
-          room keeps its own as posting comes. */}
+          Sign in to post, which opens the sign-in sheet. It keeps the composer's height, so the
+          room keeps its own as posting comes. Signed in, the line says so, and takes focus as the
+          sheet closes. */}
       {room !== null && (
         <div className="ab-chat-foot">
-          <p className="ab-chat-who">{link.signedOut ? REFUSALS['bad-token'] : WORDS.guest}</p>
-          <button ref={signIn} type="button" className="ab-chat-sign-in" aria-disabled="true">
-            {WORDS.signIn}
-          </button>
+          {account ? (
+            <p ref={who} className="ab-chat-who" tabIndex={-1}>
+              {WORDS.signedIn}
+            </p>
+          ) : (
+            <>
+              <p className="ab-chat-who">{link.signedOut ? REFUSALS['bad-token'] : WORDS.guest}</p>
+              <button
+                ref={signIn}
+                type="button"
+                className="ab-chat-sign-in"
+                aria-haspopup="dialog"
+                onClick={() => setSheet(true)}
+              >
+                {WORDS.signIn}
+              </button>
+            </>
+          )}
         </div>
+      )}
+      {/* The sign-in sheet (fixed choice 39), over the card. Closed, focus goes back to Sign in to
+          post, or, signed in, to the line that says so. */}
+      {sheet && (
+        <SignInSheet
+          onClose={(found) => {
+            setSheet(false)
+            if (!found) return signIn.current?.focus({ preventScroll: true })
+            remember(true)
+            setAccount(found)
+            setToWho(true)
+          }}
+        />
       )}
       {/* What a screen reader hears as new messages come, politely, between what it is saying
           (fixed choice 19): no role="log" on the list, which would read every message out. */}

@@ -1,5 +1,6 @@
 // The chat scene's words, in one place: those the user approved in the chat lab (draft #49, the
 // plan's D11 A: the lab's wordings over the plan's). Each part of the scene says them from here.
+import type { Failure } from '../signin/account.ts'
 import type { Room } from './rooms.ts'
 
 export const WORDS = {
@@ -22,6 +23,14 @@ export const WORDS = {
   // Where the composer will be (the plan's PR 4): who is posting, and the way to.
   guest: 'You’re reading as a guest.',
   signIn: 'Sign in to post',
+  signedIn: 'You’re signed in.',
+
+  // The sign-in sheet (D6 A, fixed choice 39), in the lab's words: its title is signIn's.
+  sheetLine: 'Sign in with Google to post. AniBeam keeps your handle, never your email.',
+  google: 'Continue with Google',
+  preparing: 'Getting sign-in ready…',
+  signInFailed: 'Sign-in couldn’t load. Try again.',
+  cancel: 'Cancel',
 
   // The room's own line, where no messages show. The lab wrote the empty room's line as one
   // sentence, "Nothing in Episode 5 yet. Be the first to say something.", whose second half is
@@ -86,3 +95,15 @@ export const REFUSALS = {
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)
+
+/**
+ * Why a sign-in didn't finish, in the sheet, each in a line of its own (the plan's PR 4, item 1):
+ * the dev sign-in's own line is the sheet's, in development alone.
+ */
+export const SIGN_IN_FAILED: Record<Exclude<Failure, 'dev-name'>, string> = {
+  blocked: 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.',
+  closed: 'Google’s window closed before you signed in. Try again when you’re ready.',
+  offline: 'Sign-in needs a connection. Check yours and try again.',
+  'in-app': 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.',
+  other: 'Sign-in didn’t work. Try again.',
+}

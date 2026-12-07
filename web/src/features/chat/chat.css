@@ -92,7 +92,9 @@
 
 .ab-chat-title:focus-visible,
 .ab-chat-chip:focus-visible,
-.ab-chat-sign-in:focus-visible {
+.ab-chat-sign-in:focus-visible,
+.ab-chat-who:focus-visible,
+.ab-chat-signin h3:focus-visible {
   outline: 4px solid var(--hot);
   outline-offset: 2px;
 }
@@ -419,6 +421,63 @@
   color: #fff;
   font: 800 16px var(--body);
   cursor: pointer;
+}
+
+/* The sign-in sheet (see SignInSheet): a dialog over the card, the card dimmed behind it, its
+   buttons the site's own. Continue waits in grey until the sign-in's file has loaded. */
+.ab-chat-signin {
+  width: min(420px, calc(100% - 32px));
+  padding: 20px;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 6px 6px 0 var(--ink);
+  color: var(--ink);
+  font: 15px/1.4 var(--body);
+}
+
+.ab-chat-signin::backdrop {
+  background: rgb(20 20 20 / 0.6);
+}
+
+.ab-chat-signin h3 {
+  margin: 0 0 8px;
+  font: 400 22px var(--display);
+}
+
+.ab-chat-signin p {
+  margin: 0 0 12px;
+}
+
+.ab-chat-signin label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-weight: 800;
+}
+
+.ab-chat-signin input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  font: inherit;
+}
+
+.ab-chat-signin-line {
+  min-height: 21px;
+  font-weight: 800;
+}
+
+.ab-chat-signin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ab-chat-signin [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 /* The room's own line, where no messages show: on its way, waking up, out of reach, an empty
