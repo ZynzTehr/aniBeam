@@ -5,9 +5,11 @@
   and that no rewrite in web/vercel.json sends to the app. It runs no JavaScript and needs no
   build: Vite copies web/public as it is, so everything it draws is here, the site's fonts, colors,
   paper, card and buttons copied from web/src/styles/index.css and web/src/components/components.css
-  (the crash screen's card and .ab-btn). web/src/app/vercel.test.ts holds its colors and fonts to
-  the site's; web/e2e/error-screens.e2e.ts checks it in a browser. npm run dev and vite preview
-  send every address to the app instead, so there it shows only at /404.html.
+  (the crash screen's card and .ab-btn). web/src/app/vercel.test.ts holds each token, font and rule
+  here to the site's own of the same name, but for what a rule leaves out or adds on purpose, which
+  it names, and Tailwind's base, which it can't read; web/e2e/error-screens.e2e.ts checks it in a
+  browser. npm run dev and vite preview send every address to the app instead, so there it shows
+  only at /404.html.
 -->
 <html lang="en">
   <head>

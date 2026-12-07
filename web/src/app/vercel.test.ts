@@ -119,7 +119,9 @@ test('Vercel changes no address on the way: no redirect, clean URLs or trailing-
 
 // The page not found (the user's pick 2B): Vercel serves web/public/404.html, copied to the site as
 // it is, for any address no file and no rewrite answers. It runs no JavaScript, so it costs a
-// normal visit nothing, and carries its own copy of the site's look, held here to index.css.
+// normal visit nothing, and carries its own copy of the site's look, held here to the site's own
+// stylesheets: its tokens and fonts to index.css, its paper, card and buttons to the rules of the
+// same names there and in components.css.
 function readNotFound() {
   assert.ok(
     existsSync(`${web}public/404.html`),
@@ -128,7 +130,54 @@ function readNotFound() {
   return readFileSync(`${web}public/404.html`, 'utf8')
 }
 const indexCss = readFileSync(`${web}src/styles/index.css`, 'utf8')
+const componentsCss = readFileSync(`${web}src/components/components.css`, 'utf8')
 
+type Rule = { selectors: string[]; declarations: Map<string, string> }
+
+/**
+ * A stylesheet's plain rules, in order, each with its selectors and its declarations, its values
+ * with their spaces made alike. Those inside @layer count, as index.css's body rule is one; those
+ * inside any other at-rule (@media, @font-face, @keyframes and the like) are left out, as the page
+ * not found copies none of them but the @font-face rules, held on their own.
+ */
+function rulesOf(css: string): Rule[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules: Rule[] = []
+  let at = 0
+  while (at < text.length) {
+    const open = text.indexOf('{', at)
+    if (open < 0) break
+    // The selectors, or the at-rule, before the block, past any statement such as @import before it.
+    const prelude = text
+      .slice(at, open)
+      .replace(/^[\s\S]*;/, '')
+      .trim()
+    // The block's end, past any blocks inside it.
+    let depth = 1
+    let end = open + 1
+    for (; depth > 0 && end < text.length; end++)
+      depth += text[end] === '{' ? 1 : text[end] === '}' ? -1 : 0
+    const body = text.slice(open + 1, end - 1)
+    if (prelude.startsWith('@layer')) rules.push(...rulesOf(body))
+    else if (!prelude.startsWith('@')) {
+      const declarations = new Map<string, string>()
+      for (const declaration of body.split(';')) {
+        const colon = declaration.indexOf(':')
+        if (colon < 0) continue
+        const value = declaration.slice(colon + 1).replace(/\s+/g, ' ')
+        declarations.set(
+          declaration.slice(0, colon).trim(),
+          value.replace(/\( /g, '(').replace(/ \)/g, ')').trim(),
+        )
+      }
+      rules.push({ selectors: prelude.split(',').map((selector) => selector.trim()), declarations })
+    }
+    at = end
+  }
+  return rules
+}
+
+const notFoundRules = () => rulesOf(/<style>([\s\S]*?)<\/style>/.exec(readNotFound())?.[1] ?? '')
 test('the page not found runs no script and links to Discover and My List', () => {
   const notFound = readNotFound()
   assert.doesNotMatch(notFound, /<script\b/i, 'the page not found should run no script')
@@ -142,13 +191,19 @@ test('the page not found runs no script and links to Discover and My List', () =
 
 test('the page not found draws in the site’s colors and fonts', () => {
   const notFound = readNotFound()
-  // A custom property's value as a :root { } in this text declares it.
-  const token = (text: string, name: string) =>
-    new RegExp(`:root\\s*{[^}]*?--${name}:\\s*([^;]+);`).exec(text)?.[1].trim()
-  for (const name of ['paper', 'ink', 'hot', 'hot-text']) {
-    assert.ok(token(indexCss, name), `index.css should declare --${name}`)
-    assert.equal(token(notFound, name), token(indexCss, name), `--${name}`)
-  }
+  // Each token its :root declares has index.css's value, whichever it copies.
+  const root = (rules: Rule[]) =>
+    Object.fromEntries(
+      rules
+        .filter((rule) => rule.selectors.includes(':root'))
+        .flatMap((rule) => [...rule.declarations]),
+    )
+  const site = root(rulesOf(indexCss))
+  const copied = root(notFoundRules())
+  for (const name of ['--paper', '--ink', '--hot', '--hot-text', '--border', '--display', '--body'])
+    assert.ok(name in copied, `the page not found should declare ${name}`)
+  for (const [name, value] of Object.entries(copied))
+    assert.equal(value, site[name], `${name}: the page not found's, then index.css's`)
   // Its @font-face rules are index.css's own, and each file they and the preloads name is there.
   const fontFaces = (text: string) =>
     [...text.matchAll(/@font-face\s*{([^}]*)}/g)].map(([, rule]) =>
@@ -159,4 +214,74 @@ test('the page not found draws in the site’s colors and fonts', () => {
   const files = [...notFound.matchAll(/(?:url\(')?(\/fonts\/[^')"]+)/g)].map(([, path]) => path)
   assert.equal(files.length, 6, 'three @font-face rules and three preloads')
   for (const path of files) assert.ok(existsSync(`${web}public${path}`), `no ${path} in web/public`)
+})
+
+// What the page not found leaves out of a rule of the site's on purpose, or adds, each with its
+// reason; and the rules it has from Tailwind's base, which the site has from Tailwind, not from its
+// own stylesheets, so nothing here can read them.
+const LEFT_OUT: Record<string, string[]> = {
+  // The speed lines: it is on the site's plain paper, as the page for JavaScript off is.
+  '.ab-crash': ['background'],
+  // A place for the crash screen's burst, which it has none of.
+  '.ab-crash-card': ['position'],
+}
+const ADDED: Record<string, string[]> = {
+  // Tailwind's base (its preflight.css) takes every element's margin away on the site's pages.
+  body: ['margin'],
+}
+const TAILWIND_BASE = ['*', '::before', '::after', 'html']
+
+test('the page not found’s paper, card and buttons are the site’s own rules, as they are now', () => {
+  const site = [...rulesOf(indexCss), ...rulesOf(componentsCss)]
+  const tokens = Object.fromEntries(
+    site
+      .filter((rule) => rule.selectors.includes(':root'))
+      .flatMap((rule) => [...rule.declarations]),
+  )
+  const rules = notFoundRules()
+  const copiedTokens = new Set(
+    rules
+      .filter((rule) => rule.selectors.includes(':root'))
+      .flatMap((rule) => [...rule.declarations.keys()]),
+  )
+  // A token the page not found doesn't declare, such as --text-label, as its value, which it copies.
+  const resolved = (value: string) =>
+    value.replace(/var\((--[\w-]+)\)/g, (whole, name: string) =>
+      copiedTokens.has(name) ? whole : (tokens[name] ?? whole),
+    )
+  const held = []
+  for (const rule of rules)
+    for (const selector of rule.selectors) {
+      if (selector === ':root' || TAILWIND_BASE.includes(selector)) continue
+      // The site's declarations for this selector, as its rules of that name give them, in order.
+      const theirs = new Map<string, string>()
+      for (const siteRule of site.filter((siteRule) => siteRule.selectors.includes(selector)))
+        for (const [property, value] of siteRule.declarations) theirs.set(property, resolved(value))
+      assert.ok(
+        theirs.size > 0,
+        `the site has no rule for ${selector}, which the page not found copies`,
+      )
+      for (const property of LEFT_OUT[selector] ?? []) theirs.delete(property)
+      const mine = new Map(rule.declarations)
+      for (const property of ADDED[selector] ?? []) mine.delete(property)
+      assert.deepEqual(
+        Object.fromEntries(mine),
+        Object.fromEntries(theirs),
+        `${selector}: the page not found's, then the site's`,
+      )
+      held.push(selector)
+    }
+  // The paper's, the card's and the buttons' rules are each held here, so none drops out unseen.
+  for (const selector of [
+    'body',
+    '.ab-crash',
+    '.ab-crash-card',
+    '.ab-crash-card h1',
+    '.ab-btn',
+    '.ab-btn:hover',
+    '.ab-btn-ink',
+    '.ab-btn:focus-visible',
+    '.ab-row-actions',
+  ])
+    assert.ok(held.includes(selector), `${selector} should be held to the site's`)
 })
