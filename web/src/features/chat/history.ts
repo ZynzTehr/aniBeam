@@ -170,16 +170,27 @@ export function roomStore(
   let cameLive = new Set<number>()
   // The newest id the newest pages have had: the room shows every message up to it.
   let top = -Infinity
+  // The wait before asking again for a newest page that failed, and how many failed in a row.
+  let again: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
 
   // Asks for the newest page again, and merges it by id with what is shown, less what the page
-  // lacks within its reach (see above). A failure changes nothing: what is shown stays, and the
-  // live messages still come.
+  // lacks within its reach (see above). A failure leaves what is shown, and the live messages still
+  // come, but what came while the socket was out comes with that page alone: so it is asked for
+  // again after 2, 4, 8, 16, then every 30 s, as the session tries its socket (session.ts), until
+  // it comes.
   const catchUp = async () => {
+    clearTimeout(again)
     behind = false
     const asked = ++catchUps
     const since = (cameLive = new Set())
     const page = await askPage(address, key, null, stopped.signal, fetcher)
-    if (stopped.signal.aborted || asked !== catchUps || 'kind' in page) return
+    if (stopped.signal.aborted || asked !== catchUps) return
+    if ('kind' in page) {
+      again = setTimeout(catchUp, Math.min(2_000 * 2 ** failures++, 30_000))
+      return
+    }
+    failures = 0
     const from = page.nextBefore === null ? -Infinity : (page.messages[0]?.id ?? -Infinity)
     const gap = from > top
     top = page.messages.at(-1)?.id ?? top
@@ -269,6 +280,7 @@ export function roomStore(
     /** Ends the store: an answer still out is dropped, and nothing more is asked. */
     stop() {
       stopped.abort()
+      clearTimeout(again)
     },
   }
 }

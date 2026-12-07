@@ -380,3 +380,58 @@ test('more than a page posted while the socket was out: what showed below the ne
   assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(1, 190)), null])
   room.stop()
 })
+
+test('a newest page asked for again that fails is asked for again after 2, 4, 8 s, until it comes, with what came while the socket was out', async () => {
+  const asked: string[] = []
+  const page = (messages: Message[]) =>
+    new Response(JSON.stringify({ messages: messages.toReversed(), nextBefore: null }))
+  const busy = () => new Response(JSON.stringify({ error: 'rate-limited' }), { status: 429 })
+  const replies = [
+    () => page(range(1, 2)),
+    busy,
+    () => new Response(JSON.stringify({ error: 'server-error' }), { status: 500 }),
+    () => Promise.reject(new TypeError('Failed to fetch')),
+    () => page(range(1, 5)),
+    busy,
+    busy,
+  ]
+  const fetcher = (async (address: string) => {
+    asked.push(address)
+    return replies.shift()!()
+  }) as typeof fetch
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  await settled()
+  // Out, and in again: 3 and 4 posted meanwhile. The newest page, asked for again, is refused.
+  room.joined()
+  await settled()
+  assert.equal(asked.length, 2)
+  room.live(message(5))
+  const after = async (ms: number) => {
+    mock.timers.tick(ms)
+    await settled()
+    return asked.length
+  }
+  assert.equal(await after(1_999), 2, 'asked again before 2 s')
+  assert.equal(await after(1), 3, 'not asked again at 2 s')
+  assert.equal(await after(3_999), 3, 'asked again before 4 s')
+  // Joined again meanwhile, on another connection: asked for at once, and only then.
+  room.joined()
+  await settled()
+  assert.equal(asked.length, 4)
+  assert.equal(await after(1), 4, 'asked again by the wait before')
+  assert.equal(await after(7_998), 4, 'asked again before 8 s')
+  assert.equal(await after(1), 5, 'not asked again at 8 s')
+  assert.deepEqual(
+    [ids(state!.messages), state!.phase, state!.failure],
+    [[1, 2, 3, 4, 5], 'ready', null],
+  )
+  assert.equal(await after(60_000), 5, 'asked again once the page came')
+  // Refused again later: the waits start over at 2 s, and end as the room does.
+  room.joined()
+  await settled()
+  assert.equal(await after(1_999), 6)
+  assert.equal(await after(1), 7, 'the waits didn’t start over')
+  room.stop()
+  assert.equal(await after(60_000), 7, 'asked again after the room ended')
+})
