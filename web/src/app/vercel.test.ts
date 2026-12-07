@@ -281,17 +281,24 @@ test('the page not found’s paper, card and buttons are the site’s own rules,
       )
       held.push(selector)
     }
-  // The paper's, the card's and the buttons' rules are each held here, so none drops out unseen.
-  for (const selector of [
-    'body',
-    '.ab-crash',
-    '.ab-crash-card',
-    '.ab-crash-card h1',
-    '.ab-btn',
-    '.ab-btn:hover',
-    '.ab-btn-ink',
-    '.ab-btn:focus-visible',
-    '.ab-row-actions',
-  ])
-    assert.ok(held.includes(selector), `${selector} should be held to the site's`)
+  // Its rules are these and only these, each once and in this order, so none drops out unseen, as
+  // the card's words would lose their margins and the label its color if theirs did, and none comes
+  // in unseen: a rule the page doesn't copy from the site has no site's rule to be held to.
+  assert.deepEqual(
+    held,
+    [
+      'body',
+      '.ab-crash',
+      '.ab-crash-card',
+      '.ab-crash-card h1',
+      '.ab-crash-card p',
+      '.ab-crash-card .ab-crash-label',
+      '.ab-row-actions',
+      '.ab-btn',
+      '.ab-btn:hover',
+      '.ab-btn-ink',
+      '.ab-btn:focus-visible',
+    ],
+    'the rules the page not found holds to the site’s',
+  )
 })
