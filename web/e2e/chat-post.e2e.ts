@@ -3,13 +3,16 @@
 // signed-in one posts, the signed-out one reads it within a second, and the sender sees it once.
 // Then the composer's own rules: Shift and Enter make a line, a 6th message within 10 s waits and
 // Post comes back, 500 emoji send and 501 are stopped before sending, and a blocked word keeps the
-// text. No check signs in with Google. The pages' chat is the file's own chat server (see
-// chatServer.ts); each check signs in as a name of its own, as the limit of 5 messages in 10 s
-// counts per user.
+// text. Then the iPhone fit (item 5): on a phone, the card following the room the keyboard leaves
+// while the text box has focus. No check signs in with Google. The pages' chat is the file's own
+// chat server (see chatServer.ts); each check signs in as a name of its own, as the limit of 5
+// messages in 10 s counts per user.
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
-import { BASE_URL, Browser } from './browser.ts'
+import { QUERIES, type Media } from '../src/features/anime/queries.ts'
+import { BASE_URL, Browser, type Answer } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
+import { copyIn } from './recordings.ts'
 
 let server: ChatServer
 // The Chrome that posts, signed in, and the one that reads, signed out.
@@ -18,11 +21,19 @@ let reader: Browser
 before(async () => {
   server = await ChatServer.start()
   await server.seed(ROOM, 'nao', 'Who else cried?')
+  await server.seed(BEBOP_ROOM, 'nao', 'See you, space cowboy.')
   // One after the other: Chromes started at the same moment, beside other files' own, have failed
   // to start here.
   poster = await Browser.open()
   reader = await Browser.open()
   await Promise.all([server.use(poster), server.use(reader)])
+  // Only Frieren's own answer is recorded (title-154587.json), so Cowboy Bebop's, asked for at its
+  // address, is its list's copy, with the status the room rules need.
+  await poster.rewriteAniList(({ request }: Answer) =>
+    request.query === QUERIES.title && request.variables.id === BEBOP.id
+      ? { status: 200, body: { data: { Media: { ...BEBOP, status: 'FINISHED' } } } }
+      : null,
+  )
 })
 after(async () => {
   try {
@@ -51,7 +62,10 @@ afterEach(() => {
 })
 
 const ROOM = 'anime:154587:ep:5'
+const BEBOP: Media = copyIn('list-12', 1)!
+const BEBOP_ROOM = 'anime:1:ep:5'
 const DESKTOP = { width: 1440, height: 900 }
+const PHONE = { width: 390, height: 844, phone: true }
 const SHEET = `document.querySelector('dialog.ab-chat-signin')`
 const BOX = `document.querySelector('#ab-chat-say')`
 const POST = `[...document.querySelectorAll('.ab-chat-composer button')].find((button) => button.textContent === 'Post')`
@@ -62,17 +76,21 @@ const BODIES = `[...document.querySelectorAll('.ab-chat-msg .ab-chat-text')].map
 const shown = (browser: Browser, body: string) =>
   browser.evaluate<number>(`${BODIES}.filter((text) => text === ${JSON.stringify(body)}).length`)
 
-/** Loads Frieren's episode 5 in `browser` afresh, and waits until it is live, its messages in. */
-async function room(browser: Browser) {
+/**
+ * Loads Frieren's episode 5 in `browser` afresh, or the room at `path`, its key `key`, at `size`,
+ * and waits until it is live, its messages in.
+ */
+async function room(
+  browser: Browser,
+  path = '/anime/154587?ep=5',
+  key = ROOM,
+  size: object = DESKTOP,
+) {
   await browser.forget()
-  await browser.load({
-    ...DESKTOP,
-    reduceMotion: true,
-    url: new URL(`/anime/154587?ep=5`, BASE_URL).href,
-  })
+  await browser.load({ ...size, reduceMotion: true, url: new URL(path, BASE_URL).href })
   assert.ok(
     await browser.waitFor(
-      `document.querySelector('.ab-chat-scene[data-room="${ROOM}"] .ab-chat-room[data-live]') && document.querySelector('.ab-chat-msg')`,
+      `document.querySelector('.ab-chat-scene[data-room="${key}"] .ab-chat-room[data-live]') && document.querySelector('.ab-chat-msg')`,
       10_000,
     ),
     'the room never went live with its messages',
@@ -104,11 +122,12 @@ async function typeInSheet(text: string) {
 }
 
 /**
- * Opens the room in the poster's Chrome, signs in there with the dev sign-in as `name`, and picks
- * `name` as the handle; waits until the composer shows, its socket signed in, the room live.
+ * Opens the room in the poster's Chrome, or the one room() opens with `where`, signs in there with
+ * the dev sign-in as `name`, and picks `name` as the handle; waits until the composer shows, its
+ * socket signed in, the room live.
  */
-async function signedIn(name: string) {
-  await room(poster)
+async function signedIn(name: string, ...where: [string?, string?, object?]) {
+  await room(poster, ...where)
   await press('Sign in to post')
   assert.ok(
     await poster.waitFor(
@@ -288,4 +307,82 @@ test('a blocked word says so in words, keeps the text, and posts nothing', async
     before,
     'something was posted',
   )
+})
+
+test('on a phone, while the composer has focus, the card follows the part of the page the keyboard leaves, 390 × 508, with the composer and the picker in view, for Cowboy Bebop’s chips and Frieren’s long-series picker; Android’s keyboard fit is set only while chat is open', async (t) => {
+  const VIEWPORT = `document.querySelector('meta[name=viewport]').content`
+  // The page's own, as index.html has it.
+  const first = 'width=device-width, initial-scale=1.0'
+  const fits: Record<string, unknown> = {}
+  const whole: Record<string, unknown> = {}
+  // An iPhone's home bar, 34 px at the screen's foot, which the foot keeps clear of, but not while
+  // the keyboard covers it.
+  await poster.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } })
+  t.after(() => poster.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }))
+  const FOOT = `getComputedStyle(document.querySelector('.ab-chat-foot')).paddingBottom`
+  for (const [name, path, key] of [
+    ['yui', '/anime/1?ep=5', BEBOP_ROOM],
+    ['emi', '/anime/154587?ep=5', ROOM],
+  ] as const) {
+    await signedIn(name, path, key, PHONE)
+    const where = `${path} at 390 × 508`
+    const open = await poster.evaluate<string>(VIEWPORT)
+    // The keyboard opens over the lower part of the screen: here the window shrinks with it, as
+    // Chrome can't shrink only the visual viewport, which the card follows (fit.ts).
+    await poster.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 508,
+      deviceScaleFactor: 2,
+      mobile: true,
+    })
+    const followed = await poster.waitFor(
+      `document.querySelector('dialog.ab-card[open]').style.height === '508px'`,
+      5000,
+    )
+    const measured = await poster.evaluate<Record<string, unknown>>(`(() => {
+        const card = document.querySelector('dialog.ab-card[open]')
+        const top = visualViewport.offsetTop
+        const bottom = top + visualViewport.height
+        const inView = (selector) => {
+          const box = document.querySelector(selector).getBoundingClientRect()
+          return box.top >= top && box.bottom <= bottom && box.height > 0
+        }
+        return {
+          box: inView('#ab-chat-say'),
+          post: inView('.ab-chat-post'),
+          picker: inView('.ab-chat-picker'),
+          list: inView('.ab-chat-list'),
+          foot: ${FOOT},
+        }
+      })()`)
+    fits[where] = { open, followed, ...measured }
+    whole[where] = {
+      open: `${first}, interactive-widget=resizes-content`,
+      followed: true,
+      box: true,
+      post: true,
+      picker: true,
+      list: true,
+      foot: '12px',
+    }
+    // Focus leaves the text box, as the keyboard closes: the card is the window's size again.
+    await poster.press('Tab', true)
+    await poster.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    })
+    fits[`${path}, the text box left`] = await poster.evaluate(`(() => {
+      const card = document.querySelector('dialog.ab-card[open]')
+      return [card.style.top, card.style.height, ${FOOT}]
+    })()`)
+    whole[`${path}, the text box left`] = ['', '', '46px']
+    // Closed, the card leaves the page's viewport setting as it found it.
+    await poster.press('Escape')
+    assert.ok(await poster.waitFor(`!document.querySelector('dialog.ab-card')`), 'the card stayed')
+    fits[`${path}, closed`] = await poster.evaluate(VIEWPORT)
+    whole[`${path}, closed`] = first
+  }
+  assert.deepEqual(fits, whole)
 })

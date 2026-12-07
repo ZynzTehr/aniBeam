@@ -318,10 +318,10 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
 | My List's page, a file of its own            | 2,345 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 21,424 of 21,450 B |
-| The chat's CSS, a file of its own            | 2,122 of 3,000 B   |
+| The chat, a file of its own                  | 21,619 of 21,650 B |
+| The chat's CSS, a file of its own            | 2,135 of 3,000 B   |
 | The sign-in, a file of its own               | 24,699 of 24,700 B |
-| Every other file                             | 454 of 500 B       |
+| Every other file                             | 456 of 500 B       |
 
 ## Notes
 
@@ -585,7 +585,7 @@ localStorage.removeItem('anibeam:chat:dev') // back to http://127.0.0.1:3001
 
 A production build leaves the switch out (`web/src/app/privacy.test.ts` checks). Each browser check file sets it to its own chat server (`web/e2e/chatServer.ts`).
 
-**The scene.** "Chat about it" loads chat's own file and its stylesheet, only then (`web/src/lib/chat.ts`): before the press, nothing asks the chat server for anything. The scene takes the details' place in the card: a bar with Details and the title's name, the episode picker, the room, and "Sign in to post" where the composer will be. Details brings the details back, with focus on Chat about it. Esc and Back close the card, as before. The card fits the window: only the room's messages scroll, so the picker and Sign in to post stay in view. If chat's file can't load, a line under the button says "Chat couldn't load." with Try again.
+**The scene.** "Chat about it" loads chat's own file and its stylesheet, only then (`web/src/lib/chat.ts`): before the press, nothing asks the chat server for anything. The scene takes the details' place in the card: a bar with Details and the title's name, the episode picker, the room, and "Sign in to post" where the composer will be. Details brings the details back, with focus on Chat about it. Esc and Back close the card, as before. The card fits the window: only the room's messages scroll, so the picker and Sign in to post stay in view. On a phone, while the text box has focus, the card keeps to the part of the screen the keyboard leaves, as an iPhone shrinks only the visual viewport for its keyboard (`web/src/features/chat/fit.ts`), and drops the room it keeps for the iPhone's home bar, which the keyboard covers; Android's own keyboard fit (`interactive-widget=resizes-content`) is set only while chat is open, so search's keyboard elsewhere is as before. `web/e2e/chat-post.e2e.ts` checks that at 390 × 508, the room a keyboard leaves on an iPhone, the text box, Post and the picker are in view. If chat's file can't load, a line under the button says "Chat couldn't load." with Try again.
 
 **Rooms and addresses.** Each room has its own address: `/anime/1?ep=5` is Cowboy Bebop's Episode 5 room, and `/anime/1?ep=all` its General room. Opened there, as from a shared link or a reload, the card goes straight into that room. Picking a room changes the address in place, with no new history entry, so Back still closes the card. Picking another room turns the page: a diagonal sweep in the title's color over the room, 0.6 s, on to a later episode and back to an earlier one or General, with none under reduced motion (the device's setting or the site's) or in a contrast theme. An `?ep` the title has no room for (`0`, `05`, an episode not aired yet) is taken out, and the picker shows. Which rooms a title has (`web/src/features/chat/rooms.ts`):
 

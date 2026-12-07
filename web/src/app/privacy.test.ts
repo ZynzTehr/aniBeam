@@ -818,6 +818,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // which needs the user's word. Its CSS 2,098 B. The JS every visit loads 95,259 B, as before;
 // every other file 458 B. Then a banned account's line in the composer's place (item 6): the chat
 // 21,424 B, within its line, its CSS 2,122 B; every other file 454 B.
+// Then the iPhone fit (item 5): while the text box has focus, the card follows the visual viewport,
+// which an iPhone's keyboard shrinks (fit.ts), and Android's keyboard fit is set while chat is
+// open. The chat 21,619 B, 195 B more, so 21,650 B, the first 50 B step over it, 650 B past the
+// 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS 2,135 B. The JS
+// every visit loads 95,259 B, as before; every other file 456 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -825,7 +830,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_450,
+  'the chat': 21_650,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_700,
   'every other file': 500,

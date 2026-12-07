@@ -120,6 +120,17 @@ export function ChatScene({
     }
   }, [button])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
+  // Android's keyboard fit, which shrinks the page as the keyboard opens (interactive-widget, D11
+  // A), only while chat is open, so search's keyboard on the rest of the site is as before. An
+  // iPhone ignores it; the composer's fit is what it needs (fit.ts).
+  useLayoutEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name=viewport]')!
+    const was = meta.content
+    meta.content += ', interactive-widget=resizes-content'
+    return () => {
+      meta.content = was
+    }
+  }, [])
 
   // The title's rooms (rooms.ts). A card opened from a list has no status, which they may need:
   // then the title is asked for on its own, as at its address (fixed choice 12), its answer kept
@@ -311,7 +322,7 @@ export function ChatScene({
             name={roomName(room)}
             session={session}
             own={me?.handle ?? null}
-            onFirst={() => signIn.current?.focus()}
+            onFirst={() => signIn.current?.focus({ preventScroll: true })}
             onHeard={hear}
           />
         )}

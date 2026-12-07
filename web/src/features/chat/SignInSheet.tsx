@@ -118,7 +118,7 @@ export function SignInSheet({
   // No cleanup for the dialog: taking it out of the page closes it.
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
     doings.open()
     return doings.stop
   }, [doings])
@@ -126,7 +126,7 @@ export function SignInSheet({
     if (done) dialog.current?.close()
   }, [done])
   useEffect(() => {
-    if (picking) heading.current?.focus()
+    if (picking) heading.current?.focus({ preventScroll: true })
   }, [picking])
 
   const ready = sheet.step === 'ready' && !sheet.busy

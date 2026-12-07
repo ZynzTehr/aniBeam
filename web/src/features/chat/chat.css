@@ -405,6 +405,12 @@
   padding: 0 0 calc(12px + env(safe-area-inset-bottom, 0px));
 }
 
+/* While the composer has focus, the keyboard is up (see fit.ts) and covers the home bar, so the
+   foot keeps no room for it (WebKit bug 217754 keeps the inset as the keyboard opens). */
+.ab-chat-foot:has(#ab-chat-say:focus) {
+  padding-bottom: 12px;
+}
+
 /* The composer (see Composer): the text box, which grows to four lines, in 16px text so an iPhone
    doesn't zoom, its count from 450, and Post. */
 .ab-chat-composer {
