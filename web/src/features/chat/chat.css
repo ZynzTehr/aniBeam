@@ -549,9 +549,11 @@
 }
 
 /* The sign-in sheet (see SignInSheet): a dialog over the card, the card dimmed behind it, its
-   buttons the site's own. Continue waits in grey until the sign-in's file has loaded. */
+   buttons the site's own. Continue waits in grey until the sign-in's file has loaded. Centred in
+   the window by margin: auto, as a modal dialog is, which the site's reset takes away. */
 .ab-chat-signin {
   width: min(420px, calc(100% - 32px));
+  margin: auto;
   padding: 20px;
   border: 3px solid var(--ink);
   border-radius: 16px;

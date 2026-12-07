@@ -67,10 +67,10 @@ const FOCUS = `(() => {
 })()`
 
 /** Loads Frieren's episode 5 afresh, and waits for its scene, in the room, its messages in. */
-async function room() {
+async function room(size: { width: number; height: number; phone?: boolean } = DESKTOP) {
   await browser.forget()
   await browser.load({
-    ...DESKTOP,
+    ...size,
     reduceMotion: true,
     url: new URL(`/anime/154587?ep=5`, BASE_URL).href,
   })
@@ -201,6 +201,31 @@ test('Sign in to post loads the sign-in’s file only as it opens the sheet, a m
     'Cancel should close the sheet alone, and give focus back to Sign in to post',
   )
   assert.equal(asked(DEV_FILE), 1, 'the sign-in’s file loaded again')
+})
+
+// A modal dialog centres itself with margin: auto, which the site's reset (margin: 0 on every
+// element) takes away, so the sheet must set it again: else it sits in the window's top left
+// corner, over the card's title on a wide screen and against the edges on a phone.
+test('the sheet sits in the middle of the window, on a phone and on a wide screen', async () => {
+  for (const size of [{ width: 390, height: 844, phone: true }, DESKTOP]) {
+    await room(size)
+    await press('Sign in to post')
+    assert.ok(await browser.waitFor(`${SHEET}?.open`, 5000), 'Sign in to post opened no sheet')
+    const off = await browser.evaluate<{ x: number; y: number }>(`(() => {
+      const box = ${SHEET}.getBoundingClientRect()
+      return {
+        x: Math.round(box.left - (innerWidth - box.right)),
+        y: Math.round(box.top - (innerHeight - box.bottom)),
+      }
+    })()`)
+    // Its room on the left and on the right, and above and below, differ by a pixel at most.
+    assert.ok(
+      Math.abs(off.x) <= 1 && Math.abs(off.y) <= 1,
+      `at ${size.width}px the sheet is off centre by ${off.x}px across and ${off.y}px down`,
+    )
+    await browser.press('Escape')
+    assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'Esc didn’t close the sheet')
+  }
 })
 
 test('the handle picker shows its rule before anything is typed, and says why a handle can’t be had: taken, a blocked word, not by the rule; closed before one is picked, Pick your handle opens it again', async () => {
