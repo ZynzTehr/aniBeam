@@ -38,5 +38,6 @@ export async function googleAccount(firebase: Firebase): Promise<Account> {
     token: (fresh) =>
       auth.currentUser ? firebase.getIdToken(auth.currentUser, fresh) : Promise.resolve(null),
     signOut: () => firebase.signOut(auth),
+    onChange: (listener) => auth.onAuthStateChanged((user) => listener(user !== null)),
   }
 }

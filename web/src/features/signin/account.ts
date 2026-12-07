@@ -31,4 +31,10 @@ export interface Account {
   token(fresh: boolean): Promise<string | null>
   /** Signs out. */
   signOut(): Promise<void>
+  /**
+   * Tells `listener` whether someone is signed in, each time that changes from now on: in this
+   * tab, in another tab of this browser, as Firebase keeps one sign-in for them all, or as
+   * Firebase drops it. Returns what stops it.
+   */
+  onChange(listener: (signedIn: boolean) => void): () => void
 }

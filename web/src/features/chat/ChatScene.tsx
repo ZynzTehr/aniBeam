@@ -50,7 +50,7 @@ const openSocket = (auth: Auth) =>
 
 /**
  * Who is signed in, held for the session (session.ts), which asks for their token at each connect:
- * fresh if `fresh`, or null signed out.
+ * fresh if `fresh`, or null signed out. `holds` says whether it is `account` still.
  */
 function holding() {
   let held: Account | null = null
@@ -58,6 +58,7 @@ function holding() {
     hold: (account: Account | null) => {
       held = account
     },
+    holds: (account: Account) => held === account,
     token: (fresh: boolean) => held?.token(fresh) ?? Promise.resolve(null),
   }
 }
@@ -243,19 +244,35 @@ export function ChatScene({
   useEffect(() => {
     if (account) session.renew()
   }, [session, account])
-  // Sign out: the token goes at once, and the socket connects again with none, so nothing more
-  // goes as the user; then the sign-in signs out (Firebase forgets it in this browser), chat
-  // forgets there was one, and the composer goes.
-  const signOut = () => {
-    if (!account) return
+  // Signed out: the token goes at once, and the socket connects again with none, so nothing more
+  // goes as the user; chat forgets there was a sign-in, and the composer goes.
+  const signedOut = useCallback(() => {
     holder.hold(null)
     session.renew()
-    void account.signOut()
     remember(false)
     setAccount(null)
     setMe(null)
+  }, [holder, session])
+  // Sign out: that, and the sign-in signs out (Firebase forgets it in this browser).
+  const signOut = () => {
+    if (!account) return
+    signedOut()
+    void account.signOut()
     setToSignIn((times) => times + 1)
   }
+  // Signed out in another tab of this browser, or the sign-in dropped by Firebase: the same, with
+  // focus going to Sign in to post if it was in the foot, as in the composer. Sign out's own, here,
+  // is done already.
+  useEffect(
+    () =>
+      account?.onChange((signedIn) => {
+        if (signedIn || !holder.holds(account)) return
+        if (who.current?.parentElement?.contains(document.activeElement))
+          setToSignIn((times) => times + 1)
+        signedOut()
+      }),
+    [account, holder, signedOut],
+  )
   // What the announcer says (see RoomHistory), and how many times it has been told: each time is a
   // new item in it, so that words the same as the last are heard again, which a change to the
   // same words would not be (React would leave the page as it was).

@@ -22,11 +22,22 @@ const user = new Proxy({ uid: 'google-uid' } as unknown as User, {
  */
 function standIns(popup: () => Promise<unknown> = async () => {}) {
   const calls: string[] = []
+  // Firebase's listeners for who is signed in, each told as it changes, here, in another tab, or
+  // as Firebase drops the sign-in, with changed().
+  const listeners = new Set<(user: User | null) => void>()
   const auth = {
     currentUser: null as User | null,
     authStateReady: async () => {
       calls.push('ready')
     },
+    onAuthStateChanged: (listener: (user: User | null) => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+  const changed = (to: User | null) => {
+    auth.currentUser = to
+    for (const listener of listeners) listener(to)
   }
   const firebase: Firebase = {
     start: () => {
@@ -50,7 +61,7 @@ function standIns(popup: () => Promise<unknown> = async () => {}) {
       auth.currentUser = null
     },
   }
-  return { firebase, calls }
+  return { firebase, calls, changed }
 }
 
 test('Firebase starts and reads back any sign-in kept before the sheet offers Continue, and the popup opens within signIn() itself', async () => {
@@ -110,4 +121,18 @@ test('each of Firebase’s codes for a popup that didn’t finish has its own li
   )
   for (const odd of [null, undefined, 'auth/popup-blocked', 42, {}, error(42)])
     assert.equal(failureOf(odd), 'other', String(odd))
+})
+
+test('onChange tells whether someone is signed in each time Firebase says it changed, as when another tab signs out, until it is stopped', async () => {
+  const { firebase, changed } = standIns()
+  const account = await googleAccount(firebase)
+  const heard: boolean[] = []
+  const stop = account.onChange((signedIn) => heard.push(signedIn))
+  changed(user)
+  changed(null)
+  assert.deepEqual(heard, [true, false])
+  assert.equal(account.signedIn, false)
+  stop()
+  changed(user)
+  assert.deepEqual(heard, [true, false], 'heard after it was stopped')
 })

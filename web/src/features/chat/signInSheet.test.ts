@@ -32,6 +32,7 @@ function standIn(answers: (Failure | null)[] = [null]) {
     signOut: async () => {
       signedIn = false
     },
+    onChange: () => () => {},
   }
   return { account, calls, answer: () => waiting.shift()?.() }
 }

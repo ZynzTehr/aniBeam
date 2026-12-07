@@ -823,6 +823,13 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // open. The chat 21,619 B, 195 B more, so 21,650 B, the first 50 B step over it, 650 B past the
 // 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS 2,135 B. The JS
 // every visit loads 95,259 B, as before; every other file 456 B.
+// Then the review's fixes to PR 4: a token that comes after Sign out sent on no connection, the
+// chat 21,640 B; Sign in to post kept while GET /me has not answered, 21,647 B; and a sign-in
+// ended in another tab, or dropped by Firebase, signing this tab out too (Firebase's
+// onAuthStateChanged, heard by the scene): the chat 21,696 B, so 21,700 B, the first 50 B step
+// over it, 700 B past the 21,000 B D17 allows the chat at most, and the sign-in 24,720 B, so
+// 24,750 B, within the 25,264 B D17 A allows it, both of which need the user's word. The JS every
+// visit loads 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -830,9 +837,9 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_650,
+  'the chat': 21_700,
   'the chat’s CSS': 3_000,
-  'the sign-in': 24_700,
+  'the sign-in': 24_750,
   'every other file': 500,
 }
 

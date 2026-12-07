@@ -1,6 +1,6 @@
 // A sign-in's life in the chat scene (the Phase 7 plan's PR 4, item 4; fixed choices 16 and 17):
 // Sign out connects the socket again with no token, so nothing more goes as the user, and the
-// composer goes; a socket the server ends connects again still signed in, and posts; and while
+// composer goes, and so does a sign-out in another tab of the browser; a socket the server ends connects again still signed in, and posts; and while
 // Reconnecting shows, the composer waits, its text kept (spec section 3I), and posts once the
 // socket is back. Each check signs in with the dev sign-in as a name of its own; none with Google.
 // The page's chat is the file's own chat server (see chatServer.ts). Frieren's card is recorded
@@ -187,6 +187,10 @@ test('Sign out connects the socket again with no token, the composer goes, and f
     '1',
     'chat never noted the sign-in',
   )
+  // What the dev sign-in tells the browser's other tabs, as Firebase signs out every tab.
+  await browser.evaluate(
+    `window.abTabs = []; new BroadcastChannel('anibeam:dev-sign-in').onmessage = ({ data }) => abTabs.push(data); true`,
+  )
   await press('Sign out')
   assert.ok(
     await browser.waitFor(
@@ -206,6 +210,10 @@ test('Sign out connects the socket again with no token, the composer goes, and f
     `after Sign out: ${JSON.stringify({ open: openSockets(from), signedInStillOpen: signedInSockets.filter((id) => !closed.has(id)).length })}`,
   )
   assert.ok(await browser.waitFor(LIVE, 5000), 'the room never went live again, signed out')
+  assert.ok(
+    await browser.waitFor(`abTabs.includes('rin')`, 5000),
+    'the other tabs were never told rin signed out',
+  )
   assert.equal(
     await browser.evaluate(`document.querySelector('.ab-chat-out')`),
     null,
@@ -221,6 +229,41 @@ test('Sign out connects the socket again with no token, the composer goes, and f
   assert.ok(
     await browser.waitFor(`${BODIES}.includes('After rin signed out.')`, 5000),
     'the room stopped reading',
+  )
+})
+
+test('signed out in another tab of this browser, the socket connects again with no token, the composer goes, and focus in it goes to Sign in to post', async () => {
+  const from = made.length
+  await signedIn('sou')
+  assert.ok(
+    await poll(async () => openSockets(from).every(({ token }) => token), 5000),
+    `the signed-in socket sent no token: ${JSON.stringify(openSockets(from))}`,
+  )
+  const signedInSockets = made.slice(from).filter((id) => connects.get(id)?.includes('"token"'))
+  // Another tab signs sou out: the dev sign-in tells this one, as Firebase tells every tab of the
+  // browser. Focus is in the composer.
+  await browser.evaluate(`new BroadcastChannel('anibeam:dev-sign-in').postMessage('sou'); true`)
+  assert.ok(
+    await browser.waitFor(
+      `${WHO} === 'You’re reading as a guest.' && !${BOX} && document.activeElement?.textContent === 'Sign in to post'`,
+      5000,
+    ),
+    `signed out in another tab, the foot says ${JSON.stringify(await browser.evaluate(WHO))}, focus on ${JSON.stringify(await browser.evaluate('document.activeElement?.textContent'))}`,
+  )
+  assert.ok(
+    await poll(
+      async () =>
+        signedInSockets.every((id) => closed.has(id)) &&
+        JSON.stringify(openSockets(from)) === JSON.stringify([{ token: false }]),
+      5000,
+    ),
+    `signed out in another tab: ${JSON.stringify({ open: openSockets(from), signedInStillOpen: signedInSockets.filter((id) => !closed.has(id)).length })}`,
+  )
+  assert.ok(await browser.waitFor(LIVE, 5000), 'the room never went live again, signed out')
+  assert.equal(
+    await browser.evaluate(`localStorage.getItem('anibeam:chat:signed-in')`),
+    null,
+    'chat still notes a sign-in',
   )
 })
 
