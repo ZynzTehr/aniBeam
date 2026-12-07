@@ -5,9 +5,12 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react'
 import { chatServer } from './address.ts'
+import { announcer } from './announcer.ts'
 import { roomStore, timeOf, type Failure, type Message, type RoomState } from './history.ts'
+import type { ChatSession } from './session.ts'
 import { REFUSALS, WORDS } from './words.ts'
 
 // The keys that move focus inside the room's list (the plan's fixed choice 38).
@@ -17,42 +20,68 @@ const KEYS = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']
 const EARLIER = 'earlier'
 
 /**
- * A room: its history, read as it opens (history.ts), shown as the room's list, which is its own
- * scroller; or, while there is none to show, the room's line. While the first page is on its way,
- * the list's place holds rows the height of a message, with a line that says so (spec §3I: never a
- * spinner alone), and the line says the chat may be waking after 3 s; it says the chat can't be
- * reached, with Try again, after 75 s or a failure. An empty room says so, with the way to post
- * first, which takes focus to Sign in to post (`onFirst`). The room's box keeps its size through
- * every state, so nothing outside it moves as history comes. Try again, pressed while it has focus,
- * hands focus on as it goes, as the site's RetryButton does, never to the page, which would lose a
- * keyboard user's place: to the line while history is asked for again, then to Try again if that
- * fails too, or to the list, or the empty room's line, as history comes. Focus moved elsewhere
- * meanwhile stays where it went.
+ * A room: its history, read as it opens (history.ts), and its new messages as they come over the
+ * scene's socket (`session`), each once, in id order, shown as the room's list, which is its own
+ * scroller; or, while there is none to show, the room's line. Each new message is heard, politely,
+ * through the scene's announcer (`onHeard`, fixed choice 19), at most once every 3 s: one as its
+ * sender and its words, a spoiler as its sender alone, and several within 3 s as how many
+ * (announcer.ts). While the first page is on its way, the list's place holds rows the height of a
+ * message, with a line that says so (spec §3I: never a spinner alone), and the line says the chat
+ * may be waking after 3 s; it says the chat can't be reached, with Try again, after 75 s or a
+ * failure. An empty room says so, with the way to post first, which takes focus to Sign in to post
+ * (`onFirst`). The room's box keeps its size through every state, so nothing outside it moves as
+ * history comes. Try again, pressed while it has focus, hands focus on as it goes, as the site's
+ * RetryButton does, never to the page, which would lose a keyboard user's place: to the line while
+ * history is asked for again, then to Try again if that fails too, or to the list, or the empty
+ * room's line, as history comes. Focus moved elsewhere meanwhile stays where it went.
  */
 export function RoomHistory({
   roomKey,
   name,
+  session,
   onFirst,
+  onHeard,
 }: {
   /** The room's key, as the chat server takes it: anime:154587:ep:5. */
   roomKey: string
   /** The room's name: General, or Episode 5. */
   name: string
+  session: ChatSession
   onFirst: () => void
+  /** Puts words in the scene's announcer, or takes them out with ''. */
+  onHeard: (words: string) => void
 }) {
   const [state, setState] = useState<RoomState | null>(null)
   const store = useRef<ReturnType<typeof roomStore>>(null)
-  useEffect(() => {
-    const room = roomStore(chatServer, roomKey, setState)
-    store.current = room
-    return () => room.stop()
-  }, [roomKey])
   // Where focus goes next while Try again hands it on: the part of the room that takes it.
   const spot = useRef<HTMLElement>(null)
   const toSpot = useCallback((part: HTMLElement | null) => {
     spot.current = part
   }, [])
   const handing = useRef(false)
+  useEffect(() => {
+    // With the socket connected, the room's history waits for its join (history.ts).
+    const room = roomStore(chatServer, roomKey, setState, undefined, session.connected())
+    store.current = room
+    const heard = announcer(onHeard)
+    const off = session.listen(roomKey, {
+      message(message) {
+        if (room.live(message)) heard.heard(message)
+      },
+      // A first page that failed is asked for again as the join is answered (history.ts), and
+      // Try again goes: if it had focus, it hands focus on, as when pressed.
+      joined() {
+        if (spot.current === document.activeElement) handing.current = true
+        room.joined()
+      },
+    })
+    return () => {
+      off()
+      room.stop()
+      heard.stop()
+      onHeard('')
+    }
+  }, [roomKey, session, onHeard])
   const phase = state?.phase
   useLayoutEffect(() => {
     if (!handing.current) return
@@ -131,7 +160,10 @@ const lineOf = (failure: Failure | null) =>
  * first item's top margin, so a long room still scrolls up to its oldest). It opens at its foot,
  * the newest, and stays there as the list grows shorter (as when an iPhone's keyboard comes up),
  * unless scrolled up to read. "Show earlier messages", at its top while older ones wait, brings 50
- * more above, keeping the reader's place.
+ * more above, keeping the reader's place. New messages come in at its foot: at the foot, the list
+ * follows them down; scrolled up, nothing moves, and "3 new messages" over the foot takes the
+ * reader down to them. That button is out of the Tab order, so that new messages add no Tab stop
+ * (fixed choice 38): the keyboard's End goes to the newest, and the announcer says they came.
  */
 function MessageList({
   name,
@@ -147,6 +179,11 @@ function MessageList({
 }) {
   const list = useRef<HTMLOListElement>(null)
   const { messages, nextBefore, earlier } = state
+  // The newest message's id, and the newest the reader has been at the foot for: those after it
+  // came while the reader was scrolled up.
+  const newest = messages.at(-1)?.id ?? 0
+  const [seen, setSeen] = useState(newest)
+  const unseen = messages.length - 1 - messages.findLastIndex(({ id }) => id <= seen)
 
   // At the foot as it opens, and as the list grows shorter, unless scrolled up to read. And the list
   // is where Try again hands focus once history has come (see RoomHistory).
@@ -162,6 +199,18 @@ function MessageList({
     resized.observe(scroller)
     return () => resized.disconnect()
   }, [onSpot])
+
+  // As newer messages come: at the foot, the list follows them down, before the browser draws;
+  // scrolled up, nothing moves. And the times are as of their coming.
+  const [now, setNow] = useState(Date.now)
+  useLayoutEffect(() => {
+    const scroller = list.current
+    if (!scroller || newest <= seen) return
+    setNow(Date.now())
+    if (!atFoot.current) return
+    scroller.scrollTop = scroller.scrollHeight
+    setSeen(newest)
+  }, [newest, seen])
 
   // The item the keyboard is on, by its id: the list's one Tab stop once there is one.
   const [active, setActive] = useState<string | null>(null)
@@ -236,50 +285,70 @@ function MessageList({
     onEarlier()
   }
 
-  // The times are as of when the room opened (PR 3 brings them up to date as messages come).
-  const [now] = useState(Date.now)
+  // "3 new messages": down to the foot, where the newest are. If it had focus, as a screen reader
+  // can give it, focus goes to the newest message, never to the page, as the button goes.
+  const toFoot = (event: MouseEvent<HTMLButtonElement>) => {
+    const scroller = list.current
+    if (!scroller) return
+    const focused = event.currentTarget === document.activeElement
+    scroller.scrollTop = scroller.scrollHeight
+    atFoot.current = true
+    setSeen(newest)
+    const last = items().at(-1)
+    if (focused && last) focusItem(last)
+  }
+
   return (
-    <ol
-      ref={list}
-      className="ab-chat-list"
-      tabIndex={on === null ? 0 : -1}
-      aria-label={WORDS.messagesIn(name)}
-      onKeyDown={move}
-      onScroll={(event) => {
-        const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
-        atFoot.current = scrollHeight - scrollTop - clientHeight < 24
-      }}
-    >
-      {nextBefore !== null && (
-        <li
-          className="ab-chat-earlier"
-          data-id={EARLIER}
-          tabIndex={tab(EARLIER)}
-          onFocus={() => setActive(EARLIER)}
-        >
-          <button
-            type="button"
-            className="ab-chat-chip"
+    <>
+      <ol
+        ref={list}
+        className="ab-chat-list"
+        tabIndex={on === null ? 0 : -1}
+        aria-label={WORDS.messagesIn(name)}
+        onKeyDown={move}
+        onScroll={(event) => {
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+          atFoot.current = scrollHeight - scrollTop - clientHeight < 24
+          if (atFoot.current && newest > seen) setSeen(newest)
+        }}
+      >
+        {nextBefore !== null && (
+          <li
+            className="ab-chat-earlier"
+            data-id={EARLIER}
             tabIndex={tab(EARLIER)}
-            aria-disabled={earlier === 'loading' || undefined}
-            onClick={() => earlier !== 'loading' && showEarlier()}
+            onFocus={() => setActive(EARLIER)}
           >
-            {earlier === 'loading' ? WORDS.loading : WORDS.earlier}
-          </button>
-          {earlier === 'failed' && <p role="status">{lineOf(state.failure)}</p>}
-        </li>
+            <button
+              type="button"
+              className="ab-chat-chip"
+              tabIndex={tab(EARLIER)}
+              aria-disabled={earlier === 'loading' || undefined}
+              onClick={() => earlier !== 'loading' && showEarlier()}
+            >
+              {earlier === 'loading' ? WORDS.loading : WORDS.earlier}
+            </button>
+            {earlier === 'failed' && <p role="status">{lineOf(state.failure)}</p>}
+          </li>
+        )}
+        {messages.map((message, i) => (
+          <Panel
+            key={message.id}
+            message={message}
+            same={messages[i - 1]?.handle === message.handle}
+            now={now}
+            tab={tab(`${message.id}`)}
+            onFocus={() => setActive(`${message.id}`)}
+          />
+        ))}
+      </ol>
+      {unseen > 0 && (
+        <button type="button" className="ab-chat-chip ab-chat-new" tabIndex={-1} onClick={toFoot}>
+          <span aria-hidden="true">↓</span>
+          {WORDS.newMessages(unseen)}
+        </button>
       )}
-      {messages.map((message, i) => (
-        <Panel
-          key={message.id}
-          message={message}
-          same={messages[i - 1]?.handle === message.handle}
-          now={now}
-          tab={tab(`${message.id}`)}
-          onFocus={() => setActive(`${message.id}`)}
-        />
-      ))}
-    </ol>
+    </>
   )
 }
 

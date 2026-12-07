@@ -744,14 +744,47 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // approved with the error screens; with no chat address 95,170 B, as before, as the build folds
 // the fix away there. Only 4 B are left, so the next raise is due with Phase 7's PR 3. My List's
 // page 2,348 B, the chat 5,001 B and every other file 455 B move by their hashed names alone.
+// Then Phase 7's PR 3, the chat's socket (socket.io-client 4.8.4, in the chat's file alone): the
+// chat 16,763 B, within its 21,000 B. But the JS every visit loads grew 117 B, to 95,363 B, with
+// none of the chat's code in it: socket.io-client's manager.js imports socket.io-parser as a
+// namespace (import * as) and uses that as a value, so the build makes it an object with a helper
+// of Rolldown's own, which lives in the code every visit loads, where the build keeps its helpers
+// for every file (a trial with that import written as named ones weighed 95,246 B, as before). So
+// 95,400 B, the first 50 B step over it, which needs the user's word. With no chat address
+// 95,170 B, as before. My List's page 2,342 B and every other file 456 B by their names alone.
+// Then the room's live messages, the announcer and "3 new messages", in the chat's file and its
+// CSS alone: the JS every visit loads 95,363 B, as before. The chat 17,246 B, its CSS 1,447 B.
+// Then the page turn between rooms, in the chat's file and its CSS alone: the JS every visit loads
+// 95,363 B, as before. The chat 17,957 B, its CSS 1,688 B.
+// Then the card's opening and closing leaving out chat's animations (TitleCard's playing), so a card
+// closed mid-turn before it has landed neither waits for the turn nor turns it around: 95,407 B,
+// 44 B more, so 95,450 B, the first 50 B step over it, which needs the user's word. Weighed four
+// ways (the test written into each list, or as a regular expression, or by the scene the
+// animation plays in, or in the closing's list alone), none weighed less. With no chat address
+// 95,265 B or less.
+// Then the chat's line set at its measure (the plan's PR 3, item 8), now that socket.io-client is
+// in the chat's file: 17,957 B, so 18,000 B, the first 50 B step over it. PR 2 had left the line at
+// the 21,000 B D17 allows the chat at most, which kept 3,000 B no one had asked for. Any change to a
+// line needs the user's word. The built site's browser check (e2e/chat-built.e2e.ts) adds no code.
+// Then the review's fixes to PR 3, in the chat's file alone: Show earlier messages bringing back
+// what came while the socket was out, past a page, 17,997 B; then a failed catch-up page asked for
+// again, 18,048 B, so 18,050 B, the first 50 B step over it, which needs the user's word. The JS
+// every visit loads 95,407 B, as before. Then a room whose first page failed read again as its
+// join is answered, focus handed on: 18,056 B, so 18,100 B, which needs the user's word too.
+// Then one request for a room's history where two were, the room waiting for its join with the
+// socket connected: 18,128 B, so 18,150 B, which needs the user's word too. Then the announcer
+// heard at most once every 3 s (announcer.ts): 18,214 B, so 18,250 B, which needs it too. Then
+// the same words heard twice, and presses through the Reconnecting pill: the chat 18,238 B, its CSS
+// 1,691 B. Every other file, index.html alone, weighed 454 to 468 B over these builds, by the
+// hashed names it holds alone: 455 B at the last. The JS every visit loads 95,407 B throughout.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_250,
+  'the JS every visit loads': 95_450,
   'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_000,
+  'the chat': 18_250,
   'the chat’s CSS': 3_000,
   'every other file': 500,
 }

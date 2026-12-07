@@ -313,13 +313,13 @@ Each part of the production build, compressed with Brotli at quality 11, against
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,246 of 95,250 B |
+| The JS every visit loads                     | 95,407 of 95,450 B |
 | The CSS                                      | 13,256 of 13,300 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,348 of 2,500 B   |
+| My List's page, a file of its own            | 2,343 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 5,001 of 21,000 B  |
-| The chat's CSS, a file of its own            | 1,420 of 3,000 B   |
+| The chat, a file of its own                  | 18,238 of 18,250 B |
+| The chat's CSS, a file of its own            | 1,691 of 3,000 B   |
 | Every other file                             | 455 of 500 B       |
 
 ## Notes
@@ -571,9 +571,9 @@ Tailwind v4 uses native CSS cascade layers, ordered `theme → base → componen
 
 ### Chat in the web app
 
-Phase 7 puts chat inside the title card (DESIGN.md's "Chat home"). So far you can read a room: live messages come next, then posting.
+Phase 7 puts chat inside the title card (DESIGN.md's "Chat home"). So far you can read a room, its new messages coming live as they are posted: posting comes next.
 
-**Turning it on.** A production build has chat only when `VITE_CHAT_API_URL` is set as it builds, as a Vercel setting: the chat server's address, `https://`, with no path and no `/` at its end, and the four `VITE_FIREBASE_*` settings beside it. `web/scripts/chat-env.ts` stops a build that has the address without them, naming each one missing, or an address of another form. Without the address, the card keeps "Chat about it Soon", the intro says chat is coming soon, and the build holds no chat code at all. So unsetting the address and building again turns chat off. `web/.env.example` lists the settings.
+**Turning it on.** A production build has chat only when `VITE_CHAT_API_URL` is set as it builds, as a Vercel setting: the chat server's address, `https://`, with no path and no `/` at its end, and the four `VITE_FIREBASE_*` settings beside it. `web/scripts/chat-env.ts` stops a build that has the address without them, naming each one missing, or an address of another form. Without the address, the card keeps "Chat about it Soon", the intro says chat is coming soon, and the build holds no chat code at all. So unsetting the address and building again turns chat off. `web/.env.example` lists the settings. `web/e2e/chat-built.e2e.ts` tries such a build in a browser, since every other browser check runs on `npm run dev`, which has no chat file of its own and keeps development code on. It starts its own chat server, builds the site with that server's address and stand-in Firebase settings into a temp folder (never `web/dist`), serves it with `vite preview`, and checks that the chat's file and its stylesheet load only as Chat about it is pressed, that a room's history shows in a list that scrolls on its own, that a message posted meanwhile comes live, and that the socket connects with no sign-in and the build holds no dev sign-in.
 
 **The dev switch.** In development (`npm run dev`) chat is on, at the address in the page's own dev switch, never one from a `.env` file: `anibeam:chat:dev` in the browser's localStorage. Unset, it is `http://127.0.0.1:3001`, where `npm run demo:chat` listens. Set it to another address, or to `off` to see "Chat about it Soon" again, in the browser's console, then reload, as the page reads it only as it loads:
 
@@ -586,7 +586,7 @@ A production build leaves the switch out (`web/src/app/privacy.test.ts` checks).
 
 **The scene.** "Chat about it" loads chat's own file and its stylesheet, only then (`web/src/lib/chat.ts`): before the press, nothing asks the chat server for anything. The scene takes the details' place in the card: a bar with Details and the title's name, the episode picker, the room, and "Sign in to post" where the composer will be. Details brings the details back, with focus on Chat about it. Esc and Back close the card, as before. The card fits the window: only the room's messages scroll, so the picker and Sign in to post stay in view. If chat's file can't load, a line under the button says "Chat couldn't load." with Try again.
 
-**Rooms and addresses.** Each room has its own address: `/anime/1?ep=5` is Cowboy Bebop's Episode 5 room, and `/anime/1?ep=all` its General room. Opened there, as from a shared link or a reload, the card goes straight into that room. Picking a room changes the address in place, with no new history entry, so Back still closes the card. An `?ep` the title has no room for (`0`, `05`, an episode not aired yet) is taken out, and the picker shows. Which rooms a title has (`web/src/features/chat/rooms.ts`):
+**Rooms and addresses.** Each room has its own address: `/anime/1?ep=5` is Cowboy Bebop's Episode 5 room, and `/anime/1?ep=all` its General room. Opened there, as from a shared link or a reload, the card goes straight into that room. Picking a room changes the address in place, with no new history entry, so Back still closes the card. Picking another room turns the page: a diagonal sweep in the title's color over the room, 0.6 s, on to a later episode and back to an earlier one or General, with none under reduced motion (the device's setting or the site's) or in a contrast theme. An `?ep` the title has no room for (`0`, `05`, an episode not aired yet) is taken out, and the picker shows. Which rooms a title has (`web/src/features/chat/rooms.ts`):
 
 - Movies, OVAs, specials, music videos, a title with one episode or no format, and one with no episode aired yet: General only, opened at once.
 - TV, TV short and ONA titles with up to 26 aired episodes: General and a chip for each aired episode. On a wide card the chips wrap onto rows. On a narrow card, as a phone's, they are one row that swipes sideways, with General pinned at its left and a fade at an edge with more beyond it; with a mouse, ‹ and › page it, and a touch screen shows no arrows. The open room's chip stays in view as the card's width changes.
@@ -596,6 +596,12 @@ A production build leaves the switch out (`web/src/app/privacy.test.ts` checks).
 Before a room is picked, the room says "Pick the episode you just watched. Each room talks only up to its episode." A title with General only skips that.
 
 **A room.** Its history comes over plain HTTP: the newest 50, with "Show earlier messages" at the top for 50 more. Each message is a manga panel, with its sender and time on a black tag across its top edge; a second message in a row from the same sender has no tag. In a short room the newest sits just over Sign in to post. While history is on its way, rows the height of a message show, with "Loading messages…"; after 3 s, "Waking up the chat. This can take up to a minute.", as the free host sleeps; after 75 s, or a failure, "Chat can't be reached right now." with Try again. Messages stay in chat's own memory, never in the saved cache or localStorage. The list is one Tab stop: Up and Down move from message to message, Home to the oldest shown, End to the newest, and Page Up and Page Down by a screen.
+
+**The socket.** While the scene shows, it keeps one socket to the chat server (socket.io-client, in chat's own file), and closes it as the scene goes, by Details or the card closing (Close, Esc or Back), which leaves the room too: a class shares one address, which the server lets hold only so many connections. Each connect tries a WebSocket first, and long-polling, plain HTTP requests, if that fails, as on a school or office network that blocks WebSockets (D12 A, socket.io-client's `tryAllTransports`); `DEMO_TRANSPORTS=polling npm run demo:chat` refuses WebSockets, to try it. The open room is joined on it (`web/src/features/chat/session.ts`). Room switches take turns: one join at a time, the last room picked wins, and the room before is left only once the new one's join is answered, so the socket is never in more than 2 rooms (the server allows 5) and the reader is never in none on the way.
+
+**Live messages.** A message posted in the open room shows within a second. It joins the history by its id, so each message shows once, in order, whichever way it came. A page of history asked for before the room's join was answered could miss a message posted in between, so once it has come the newest page is asked for again (`web/src/features/chat/history.ts`). At the list's foot, new messages keep the view at the foot; scrolled up, nothing moves, and "3 new messages" over the foot takes you down to them. That button is not a Tab stop, so new messages never add one: End in the list goes to the newest. A screen reader hears each new message politely, between what it is saying, as "aki: and that ending!", a spoiler as "aki posted a spoiler", and several within 3 s of each other as "3 new messages". The list has no `role="log"`, which would read every message out over someone typing.
+
+**When the socket stops.** socket.io-client connects again by itself after a network drop, or when a deploy closes the server's connections, but not when the server ends a socket (`io server disconnect`) or refuses one as it connects (`connect_error`), so chat does then (`web/src/features/chat/session.ts`). Ended by the server, it connects again at once. Refused `server-error` or `too-many-connections`, it says so over the room, as "Chat hit a problem on its side. Trying again in 2 s.", tries again after 2, 4, 8, 16, then every 30 s, and Try again tries at once. Refused `bad-token`, it asks for a fresh token once, then connects signed out, so the reader can still read, and says "Your sign-in ended. Sign in again to post." (signed out until sign-in comes, chat sends no token yet). Out for more than a second after it had connected, "Reconnecting…" shows over the room's top, and goes as the socket is back. When the tab comes back to the front, a socket that is out connects at once, as a phone may drop it while the tab is behind. On each new connection the room is joined again first, and then its newest page is asked for and merged by id, so a message posted while the socket was out shows, once. A message the page lacks within its reach, from its oldest up, was hidden after reports while the socket was out, and goes (`web/src/features/chat/history.ts`).
 
 **Trying it on your Mac.** Two terminals, from the repo root:
 
@@ -608,6 +614,14 @@ Open http://localhost:5173/anime/1 (Cowboy Bebop) and press Chat about it. Its r
 
 ```bash
 curl -X POST -H 'Content-Type: application/json' -d '{"roomKey":"anime:1:ep:5","handle":"aki","body":"See you, space cowboy."}' http://127.0.0.1:3001/demo/test/messages
+```
+
+To post as a person would, open http://localhost:5173/anime/154587?ep=5 (Frieren, Episode 5) in two browser windows, then http://127.0.0.1:3001/demo in a third: type `aki` in its name box, press Sign in and set handle, then Join (its room is `anime:154587:ep:5`) and send a message. It shows in both windows within a second, once each (see [the two-tab demo](#trying-it-the-two-tab-demo)).
+
+To watch a room through a drop, drop every socket the server has open, as a lost network does (`how=server` ends them as the server would, which socket.io-client never recovers from by itself). The socket is back within about a second and a half, so "Reconnecting…" may not show; to hold it out, set the Network panel of Chrome's DevTools to Offline first, post a message with the line above, then set it back to No throttling: the message shows, once.
+
+```bash
+curl -X POST 'http://127.0.0.1:3001/demo/test/drop?how=transport'
 ```
 
 Ctrl-C in the first terminal stops the server and deletes its Postgres, messages and all. Without `npm run demo:chat`, a room says chat can't be reached.

@@ -1,0 +1,282 @@
+// The built site with chat on, in a browser (the Phase 7 plan's fixed choice 4, and PR 3's item
+// 7). Every other check runs on npm run dev, where there are no chunks and development code is on,
+// so the chat's file as it ships, its stylesheet a file of its own, and the address a build takes
+// from VITE_CHAT_API_URL would otherwise only ever be tried by hand. So this file builds the site
+// itself, as Vercel does, with stand-ins for the chat's settings: the chat server's address is its
+// own chat server's (fixed choice 2 allows http:// to 127.0.0.1), and the Firebase settings are
+// stand-ins, which nothing here signs in with. In order: a temp folder of its own; two free ports,
+// A for the chat server and B for the site; the dev entry on A, allowing the site's pages on B;
+// the build, into the temp folder, never web/dist, so that runs at once and planted-bug copies
+// can't clash; then vite preview serving it on B. A port taken in between fails the file, naming
+// it. The temp folder goes in after(). Frieren's card is recorded (title-154587.json).
+import assert from 'node:assert/strict'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { build } from 'vite'
+import { Browser } from './browser.ts'
+import { ChatServer, freePort } from './chatServer.ts'
+
+// The web app's folder, which the build is made from, and Vite's own command, for vite preview.
+const WEB = fileURLToPath(new URL('../', import.meta.url))
+const VITE = join(dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'bin/vite.js')
+
+// How long vite preview may take to answer.
+const START_MS = 30_000
+
+let folder: string
+let site: string
+let server: ChatServer
+let preview: ChildProcess | undefined
+let browser: Browser
+// The built site's files, by their paths in its folder, and every request the page made.
+let files: string[]
+let requests: { url: string; error?: string }[]
+// What the page sent over its WebSockets to the chat server, each frame's text.
+const sent: string[] = []
+
+/** Starts vite preview on `port`, serving `out`; resolves once it answers, or throws naming it. */
+async function serve(out: string, port: number) {
+  const child = spawn(
+    process.execPath,
+    [
+      VITE,
+      'preview',
+      '--outDir',
+      out,
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--strictPort',
+    ],
+    { cwd: WEB, stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  preview = child
+  let output = ''
+  const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-4000))
+  child.stdout?.on('data', keep)
+  child.stderr?.on('data', keep)
+  const exited = once(child, 'exit').then(([code, signal]) => {
+    throw new Error(
+      `vite preview stopped (${signal ?? `exit ${code}`}) before it served the built site on port ${port}, which may have been taken since it was picked. It printed:\n${output}`,
+    )
+  })
+  exited.catch(() => {})
+  const started = Date.now()
+  while (Date.now() - started < START_MS) {
+    const answered = await Promise.race([
+      exited,
+      fetch(`http://127.0.0.1:${port}/`).then(
+        (answer) => answer.ok,
+        () => false,
+      ),
+    ])
+    if (answered) return
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))])
+  }
+  throw new Error(
+    `Nothing answered on port ${port} within ${START_MS / 1000} s, where vite preview was to serve the built site. It printed:\n${output}`,
+  )
+}
+
+/** Every file in `dir`, and in the folders in it, by its path from `dir`. */
+const listed = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+
+before(async () => {
+  folder = mkdtempSync(join(tmpdir(), 'anibeam-built-'))
+  // Two ports, one each, both free as they are picked.
+  const a = await freePort()
+  let b = await freePort()
+  while (b === a) b = await freePort()
+  site = `http://127.0.0.1:${b}`
+  server = await ChatServer.start({ PORT: String(a), DEMO_WEB_ORIGIN: site })
+  // More messages than the room shows at first, so its list has to scroll.
+  for (let i = 1; i <= 60; i++) await server.seed(GENERAL, ['nao', 'kaito'][i % 2], `Built ${i}`)
+
+  // The chat's settings, from a folder of their own, and none from this process or from web/'s
+  // .env files, which Vite would otherwise read: the build is what Vercel would make of them.
+  const settings = join(folder, 'settings')
+  const out = join(folder, 'site')
+  const env = {
+    VITE_CHAT_API_URL: server.address,
+    VITE_FIREBASE_API_KEY: 'stand-in-api-key',
+    VITE_FIREBASE_AUTH_DOMAIN: 'stand-in.example.test',
+    VITE_FIREBASE_PROJECT_ID: 'stand-in-project',
+    VITE_FIREBASE_APP_ID: 'stand-in-app-id',
+  }
+  mkdirSync(settings)
+  writeFileSync(
+    join(settings, '.env'),
+    Object.entries(env)
+      .map(([name, value]) => `${name}=${value}`)
+      .join('\n'),
+  )
+  for (const name of Object.keys(process.env))
+    if (name.startsWith('VITE_')) delete process.env[name]
+  // Vite builds for production only under NODE_ENV=production, or none.
+  process.env.NODE_ENV = 'production'
+  await build({
+    root: WEB,
+    envDir: settings,
+    logLevel: 'silent',
+    build: { outDir: out, emptyOutDir: true },
+  })
+  files = listed(out)
+  await serve(out, b)
+
+  browser = await Browser.open()
+  requests = await browser.watchRequests()
+  const host = new URL(server.address).host
+  const ours = new Set<string>()
+  browser.onEvent('Network.webSocketCreated', ({ requestId, url }) => {
+    if (new URL(url).host === host) ours.add(requestId)
+  })
+  browser.onEvent('Network.webSocketFrameSent', ({ requestId, response }) => {
+    if (ours.has(requestId)) sent.push(response.payloadData)
+  })
+})
+after(async () => {
+  try {
+    await browser?.close()
+  } finally {
+    try {
+      if (preview && preview.exitCode === null && preview.signalCode === null) {
+        const gone = once(preview, 'exit')
+        preview.kill('SIGTERM')
+        await gone
+      }
+      await server?.stop()
+    } finally {
+      if (folder) rmSync(folder, { recursive: true, force: true })
+    }
+  }
+})
+
+// Each check fails on an uncaught exception, or a console error or warning, from the page while it
+// ran (see Browser.problems).
+let problemsBefore = 0
+beforeEach(() => {
+  problemsBefore = browser.problems.length
+})
+afterEach(() => {
+  assert.deepEqual(browser.problems.slice(problemsBefore), [], 'the page reported problems')
+})
+
+const GENERAL = 'anime:154587:all'
+const SCENE = `document.querySelector('dialog.ab-card[open] .ab-chat-scene')`
+const LIST = `document.querySelector('.ab-chat-list:not(.ab-chat-skeleton)')`
+// The room's messages as the page shows them: each panel's words, in order.
+const BODIES = `[...document.querySelectorAll('.ab-chat-msg .ab-chat-text')].map((text) => text.textContent)`
+
+/** The open card's button whose words are `name`, pressed with the keyboard. */
+async function press(name: string, within = 'dialog.ab-card[open]') {
+  const found = await browser.evaluate<boolean>(`(() => {
+    const button = [...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((button) => button.textContent.trim() === ${JSON.stringify(name)})
+    button?.focus()
+    return Boolean(button)
+  })()`)
+  assert.ok(found, `no ${name} button`)
+  await browser.press('Enter')
+}
+
+test('the built site loads the chat’s file and its stylesheet only as Chat about it is pressed, shows a room’s history in its own scroller and a message as it is posted, and signs no one in', async () => {
+  // The chat's file and its stylesheet, as the build named them: one of each.
+  const chat = files.filter((file) => /^assets\/chat-[\w-]{8}\.js$/.test(file))
+  const sheet = files.filter((file) => /^assets\/chat-[\w-]{8}\.css$/.test(file))
+  assert.equal(chat.length, 1, `the build has ${chat.length} chat files: ${files.join(', ')}`)
+  assert.equal(
+    sheet.length,
+    1,
+    `the build has ${sheet.length} chat stylesheets: ${files.join(', ')}`,
+  )
+  const asked = (file: string) => requests.filter(({ url }) => url === `${site}/${file}`).length
+  const toChat = () => requests.filter(({ url }) => url.startsWith(`${server.address}/`)).length
+
+  await browser.load({ width: 1440, height: 900, reduceMotion: true, url: `${site}/anime/154587` })
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000),
+    'no card at /anime/154587',
+  )
+  assert.deepEqual(
+    { chat: asked(chat[0]), sheet: asked(sheet[0]), chatServer: toChat() },
+    { chat: 0, sheet: 0, chatServer: 0 },
+    'the page asked for chat before Chat about it',
+  )
+
+  await press('Chat about it')
+  assert.ok(await browser.waitFor(SCENE, 10_000), 'Chat about it opened no scene')
+  assert.deepEqual(
+    { chat: asked(chat[0]), sheet: asked(sheet[0]) },
+    { chat: 1, sheet: 1 },
+    'Chat about it didn’t load the chat’s file and its stylesheet, once each',
+  )
+
+  // General, from the long-series picker: its newest 50 messages, from the chat server the build
+  // was given, in a list that scrolls on its own, as the chat's stylesheet makes it.
+  await press('General', '.ab-chat-picker')
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-chat-scene[data-room="${GENERAL}"] .ab-chat-room[data-live]') && ${LIST}`,
+      10_000,
+    ),
+    'General never showed its history and went live',
+  )
+  const newest = Array.from({ length: 50 }, (_, i) => `Built ${i + 11}`)
+  assert.deepEqual(await browser.evaluate<string[]>(BODIES), newest)
+  const scroller = await browser.evaluate<{ overflow: string; scrolls: boolean; fits: boolean }>(
+    `({
+      overflow: getComputedStyle(${LIST}).overflowY,
+      scrolls: ${LIST}.scrollHeight > ${LIST}.clientHeight + 100,
+      fits: ${LIST}.getBoundingClientRect().bottom <= innerHeight,
+    })`,
+  )
+  assert.deepEqual(
+    scroller,
+    { overflow: 'auto', scrolls: true, fits: true },
+    'the room’s list isn’t its own scroller',
+  )
+
+  // A message posted while the reader watches, live over the socket, once.
+  await server.seed(GENERAL, 'aki', 'Posted to the built site.')
+  assert.ok(
+    await browser.waitFor(`${BODIES}.includes('Posted to the built site.')`, 5000),
+    'the posted message never showed',
+  )
+  assert.equal(
+    await browser.evaluate<number>(
+      `${BODIES}.filter((text) => text === 'Posted to the built site.').length`,
+    ),
+    1,
+  )
+
+  // No dev sign-in: the socket connected with no token (Socket.IO's connect packet, 40, carries the
+  // auth it sent), and nothing the build holds has the dev entry's dev:<name> or the dev switch.
+  const connects = sent.filter((frame) => frame.startsWith('40'))
+  assert.ok(connects.length > 0, 'the page sent the chat server no connect packet')
+  assert.deepEqual(
+    connects.filter((frame) => frame !== '40{}'),
+    [],
+    'the page connected with a token',
+  )
+  const out = join(folder, 'site')
+  const marked = files.filter((file) => {
+    if (!/\.(js|css|html)$/.test(file)) return false
+    const text = readFileSync(join(out, file), 'utf8')
+    return /dev:[A-Za-z0-9_]/.test(text) || text.includes('anibeam:chat:dev')
+  })
+  assert.deepEqual(marked, [], 'these built files hold a dev sign-in or the dev switch')
+})
+
+// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
+// itself here (fixed choice 26).
+test('the chat server refused no connection and no request', async () => {
+  assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
+})

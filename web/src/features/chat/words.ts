@@ -34,6 +34,19 @@ export const WORDS = {
   empty: (room: string) => `Nothing in ${room} yet.`,
   first: 'Be the first to say something.',
   earlier: 'Show earlier messages',
+  // Over the room while its socket is out (fixed choice 16): connecting again by itself, or refused
+  // by the server, and trying again in so many seconds.
+  reconnecting: 'Reconnecting…',
+  serverError: (seconds: number) => `Chat hit a problem on its side. Trying again in ${seconds} s.`,
+  tooManyConnections: (seconds: number) =>
+    `Too many chats are open on this network. Trying again in ${seconds} s.`,
+  /** Over the room's foot while scrolled up to read, as new messages come: it takes you down. */
+  newMessages: (count: number) => (count === 1 ? '1 new message' : `${count} new messages`),
+
+  // What a screen reader hears as a new message comes (fixed choice 19), politely: one, its sender
+  // and its words, or a spoiler's sender alone (fixed choice 18); several within 3 s, how many.
+  heard: (handle: string, body: string) => `${handle}: ${body}`,
+  heardSpoiler: (handle: string) => `${handle} posted a spoiler`,
 
   // In a message: a spoiler, its words not on the page, and as screen readers hear it in place of
   // its sender and time; and its time (D18), as history.ts's timeOf writes it.
@@ -62,13 +75,13 @@ export const REFUSALS = {
   'handle-required': 'Pick your handle to post.',
   'not-joined': 'Chat lost this room. Pick it again to post.',
   'rate-limited': 'Slow down: you can post again in 4 s.',
-  'too-many-connections': 'Too many chats are open on this network. Trying again in 8 s.',
+  'too-many-connections': WORDS.tooManyConnections(8),
   'message-blocked': 'That message has a word chat doesn’t allow. Nothing was posted.',
   'handle-blocked': 'That handle has a word chat doesn’t allow. Try another.',
   banned: 'This account can’t post. You can still read.',
   'cannot-report-own': 'You can’t report your own message.',
   'token-expired': 'Your sign-in ended. Sign in again to post.',
-  'server-error': 'Chat hit a problem on its side. Trying again in 8 s.',
+  'server-error': WORDS.serverError(8),
 }
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */

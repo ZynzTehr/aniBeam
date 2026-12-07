@@ -20,6 +20,21 @@ import { RetryButton } from './RetryButton.tsx'
 import { TitleDetails } from './TitleDetails.tsx'
 import { TrailerDialog } from './TrailerDialog.tsx'
 
+// The card's animations that play to an end on the page's clock, as its opening does: what its
+// landing waits for, and what closing it before it has landed turns around. Chat's, named ab-chat-,
+// as its page turn between rooms (features/chat), are the chat scene's own, so the card neither
+// waits for one nor turns it around with its own (the plan's fixed choice 9). The landing gathers
+// its list as the card opens, before chat's file can come, but closing early may meet a turn.
+const playing = (card: HTMLDialogElement) =>
+  card
+    .getAnimations({ subtree: true })
+    .filter(
+      (animation) =>
+        animation.timeline === document.timeline &&
+        animation.effect?.getComputedTiming().endTime !== Infinity &&
+        !(animation as CSSAnimation).animationName?.startsWith('ab-chat-'),
+    )
+
 /** Called with the title and the element it was opened from (for the opening animation). */
 export type OpenTitle = (media: Media, from: HTMLElement) => void
 
@@ -96,13 +111,7 @@ export function TitleCard({
     if (!card) return
     if (!card.open) card.showModal()
     let current = true
-    const opening = card
-      .getAnimations({ subtree: true })
-      .filter(
-        (animation) =>
-          animation.timeline === document.timeline &&
-          animation.effect?.getComputedTiming().endTime !== Infinity,
-      )
+    const opening = playing(card)
     void Promise.allSettled(opening.map((animation) => animation.finished)).then(() => {
       if (current && !turning.current) setLanded(true)
     })
@@ -149,14 +158,7 @@ export function TitleCard({
     const card = ref.current
     if (!card) return
     if (landed) return setLeaving(true)
-    const opening = card
-      .getAnimations({ subtree: true })
-      .filter(
-        (animation) =>
-          animation instanceof CSSAnimation &&
-          animation.timeline === document.timeline &&
-          animation.effect?.getComputedTiming().endTime !== Infinity,
-      )
+    const opening = playing(card).filter((animation) => animation instanceof CSSAnimation)
     const reached = Math.max(0, ...opening.map((animation) => Number(animation.currentTime ?? 0)))
     if (reached === 0) return card.close()
     if (opening.every((animation) => animation.playState === 'finished')) return setLeaving(true)

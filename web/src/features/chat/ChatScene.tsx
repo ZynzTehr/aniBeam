@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { io } from 'socket.io-client'
 import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
+import { chatServer } from './address.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
 import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
-import { roomName, WORDS } from './words.ts'
+import { chatSession, type Auth, type Link } from './session.ts'
+import { REFUSALS, roomName, WORDS } from './words.ts'
 
 // Tailwind never reads this folder (see styles/index.css), so the name of a utility here, such as
 // grayscale in this line, adds nothing to the site's stylesheet: privacy.test.ts keeps it as a
@@ -24,13 +27,40 @@ function address(room: Room | undefined) {
 }
 
 /**
+ * A socket to the chat server, for the scene's session (session.ts), which connects it. A socket of
+ * its own each time (forceNew), never one socket.io-client keeps for the address, which a scene
+ * gone could leave behind. Its auth, the session's, is asked for at each connect, a reconnect too,
+ * so that from the plan's PR 4 each sends the sign-in's token of the moment; signed out, none.
+ * Each connect tries a WebSocket first, and long-polling (plain HTTP requests) if that fails, as on
+ * a school or office network that blocks WebSockets (the plan's D12 A, tryAllTransports).
+ */
+const openSocket = (auth: Auth) =>
+  io(chatServer, {
+    autoConnect: false,
+    forceNew: true,
+    transports: ['websocket', 'polling'],
+    tryAllTransports: true,
+    auth,
+  })
+
+/** What the room's line says of the socket (session.ts's Link): a refusal's code in words. */
+function linkLine(line: Link['line']) {
+  if (line === null) return ''
+  if (line.kind === 'reconnecting') return WORDS.reconnecting
+  return line.code === 'too-many-connections'
+    ? WORDS.tooManyConnections(line.seconds)
+    : WORDS.serverError(line.seconds)
+}
+
+/**
  * The chat scene, the title card's second face (DESIGN.md's "Chat home"), in a file of its own,
  * which the card loads as `button`, its "Chat about it", is pressed (see lib/chat.ts). It takes the
  * place of the details, which the card keeps, out of sight and out of reach (inert), so the dialog
  * keeps its name, the title heading among them (the plan's fixed choice 9). Its bar has Details,
  * which brings them back (`onDetails`), with focus on Chat about it, and the title's name, a
  * heading that takes focus as the scene opens (fixed choice 10): never the text box, which on an
- * iPhone would bring up the keyboard by surprise. Then the episode picker (D8), and the room open.
+ * iPhone would bring up the keyboard by surprise. Then the episode picker (D8), and the room open,
+ * the page turning over it as another is picked.
  *
  * The address says which room is open, as ?ep= (see address above): read as the scene opens, so a
  * shared link or a reload opens its room, and on Back or Forward. A title with General alone opens
@@ -98,17 +128,54 @@ export function ChatScene({
   useLayoutEffect(() => {
     if (episodeFrom(location.search) !== named) address(named)
   }, [named])
+  // The page turn (D11 A, chat.css): each room picked in place of another plays one over the room,
+  // on to a later episode, back to an earlier one or General, a new one in place of one still
+  // playing. It goes as it ends. With reduced motion none plays, and it stays out of sight.
+  const [turn, setTurn] = useState<{ count: number; back: boolean } | null>(null)
   const pick = (next: Room) => {
+    if (room !== null && next !== room)
+      setTurn((last) => ({
+        count: (last?.count ?? 0) + 1,
+        back: next === 'all' || (room !== 'all' && next < room),
+      }))
     address(next)
     setEpisode(next)
   }
+
+  // The scene's session: one socket while the scene shows, closed as it goes (back to the details,
+  // or the card closing), and the open room joined, one join at a time (session.ts). The room
+  // says, as data-live, when its join is answered, so that it gets the room's new messages. As
+  // the tab comes back to the front, a socket that is out connects at once: a phone may have
+  // dropped it while the tab was behind (fixed choice 16).
+  const key = room === null ? null : roomKey(media.id, room)
+  const [joined, setJoined] = useState<string | null>(null)
+  const [link, setLink] = useState<Link>({ line: null, signedOut: false })
+  const [session] = useState(() => chatSession(openSocket, setJoined, { link: setLink }))
+  useEffect(() => {
+    session.start()
+    const back = () => document.visibilityState === 'visible' && session.reconnect()
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      document.removeEventListener('visibilitychange', back)
+      session.stop()
+    }
+  }, [session])
+  useEffect(() => session.room(key), [session, key])
+  // What the announcer says (see RoomHistory), and how many times it has been told: each time is a
+  // new item in it, so that words the same as the last are heard again, which a change to the
+  // same words would not be (React would leave the page as it was).
+  const [heard, setHeard] = useState({ words: '', times: 0 })
+  const hear = useCallback(
+    (words: string) => setHeard(({ times }) => ({ words, times: times + 1 })),
+    [],
+  )
 
   return (
     <section
       ref={scene}
       className="ab-chat-scene"
       aria-labelledby="ab-chat-title"
-      data-room={room === null ? undefined : roomKey(media.id, room)}
+      data-room={key ?? undefined}
     >
       <div className="ab-chat-bar">
         <button
@@ -127,7 +194,31 @@ export function ChatScene({
         </h2>
       </div>
       {picker !== 'none' && <Picker kind={picker} aired={aired} room={room} onPick={pick} />}
-      <div className="ab-chat-room">
+      <div className="ab-chat-room" data-live={(key !== null && joined === key) || undefined}>
+        {/* While the socket is out: Reconnecting, or why the server refused it and when chat tries
+            again, with Try again, which tries at once. Over the room's top, so nothing in the room
+            moves as it comes and goes. Heard politely as it changes, from a status there all along.
+            Try again pressed while it has focus hands focus to the room's list, or the heading,
+            never to the page, as it goes. */}
+        <div className="ab-chat-link">
+          <p role="status">{linkLine(link.line)}</p>
+          {link.line?.kind === 'refused' && (
+            <button
+              type="button"
+              className="ab-chat-chip"
+              onClick={(event) => {
+                if (event.currentTarget === document.activeElement)
+                  (
+                    scene.current?.querySelector<HTMLElement>('ol.ab-chat-list[tabindex]') ??
+                    heading.current
+                  )?.focus({ preventScroll: true })
+                session.reconnect()
+              }}
+            >
+              {WORDS.tryAgain}
+            </button>
+          )}
+        </div>
         {room === null ? (
           <p className="ab-chat-pick-first">{WORDS.pickFirst}</p>
         ) : (
@@ -135,7 +226,18 @@ export function ChatScene({
             key={room}
             roomKey={roomKey(media.id, room)}
             name={roomName(room)}
+            session={session}
             onFirst={() => signIn.current?.focus()}
+            onHeard={hear}
+          />
+        )}
+        {turn && (
+          <div
+            key={turn.count}
+            className="ab-chat-turn"
+            data-back={turn.back || undefined}
+            aria-hidden="true"
+            onAnimationEnd={() => setTurn(null)}
           />
         )}
       </div>
@@ -144,15 +246,17 @@ export function ChatScene({
           room keeps its own as posting comes. */}
       {room !== null && (
         <div className="ab-chat-foot">
-          <p className="ab-chat-who">{WORDS.guest}</p>
+          <p className="ab-chat-who">{link.signedOut ? REFUSALS['bad-token'] : WORDS.guest}</p>
           <button ref={signIn} type="button" className="ab-chat-sign-in" aria-disabled="true">
             {WORDS.signIn}
           </button>
         </div>
       )}
-      {/* What a screen reader hears as the room changes, politely, between what it is saying
+      {/* What a screen reader hears as new messages come, politely, between what it is saying
           (fixed choice 19): no role="log" on the list, which would read every message out. */}
-      <p className="sr-only" aria-live="polite" />
+      <p className="sr-only" aria-live="polite">
+        <span key={heard.times}>{heard.words}</span>
+      </p>
     </section>
   )
 }
