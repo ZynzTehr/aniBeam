@@ -34,6 +34,13 @@ export const WORDS = {
   empty: (room: string) => `Nothing in ${room} yet.`,
   first: 'Be the first to say something.',
   earlier: 'Show earlier messages',
+  /** Over the room's foot while scrolled up to read, as new messages come: it takes you down. */
+  newMessages: (count: number) => (count === 1 ? '1 new message' : `${count} new messages`),
+
+  // What a screen reader hears as a new message comes (fixed choice 19), politely: one, its sender
+  // and its words, or a spoiler's sender alone (fixed choice 18); several within 3 s, how many.
+  heard: (handle: string, body: string) => `${handle}: ${body}`,
+  heardSpoiler: (handle: string) => `${handle} posted a spoiler`,
 
   // In a message: a spoiler, its words not on the page, and as screen readers hear it in place of
   // its sender and time; and its time (D18), as history.ts's timeOf writes it.

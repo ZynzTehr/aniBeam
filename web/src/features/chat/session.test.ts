@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Message } from './history.ts'
 import { chatSession, type RoomSocket } from './session.ts'
 
 // The most rooms the chat server lets one socket be in at once (server/src/sockets/rooms.ts).
@@ -10,21 +11,24 @@ const MAX_ROOMS = 5
  * it in the room, refused past MAX_ROOMS, a leave takes it out. Each answer comes a turn of the
  * event loop later, as one over the network does, and a drop refuses those still out, as
  * socket.io-client does. `log` notes each join and leave sent, each answer, and the most rooms the
- * socket was in at once.
+ * socket was in at once. `send` sends the socket a message:new, as the server does a room's.
  */
 class FakeSocket implements RoomSocket {
   connected = false
   rooms = new Set<string>()
   most = 0
   log: string[] = []
-  #listeners = new Map<string, (() => void)[]>()
+  #listeners = new Map<string, ((payload?: unknown) => void)[]>()
   #out = new Set<(reason: Error) => void>()
 
-  on(event: string, listener: () => void) {
+  on(event: string, listener: (payload?: unknown) => void) {
     this.#listeners.set(event, [...(this.#listeners.get(event) ?? []), listener])
   }
-  #emit(event: string) {
-    for (const listener of this.#listeners.get(event) ?? []) listener()
+  #emit(event: string, payload?: unknown) {
+    for (const listener of this.#listeners.get(event) ?? []) listener(payload)
+  }
+  send(message: unknown) {
+    this.#emit('message:new', message)
   }
   connect() {
     this.connected = true
@@ -212,4 +216,62 @@ test('stopped, the session says it is in no room, and a join answered after coun
   await settled()
   assert.deepEqual(joined, [ROOM(3), null])
   assert.equal(sockets[0].connected, false)
+})
+
+/** A message of id `id` in the room `roomKey`, as the server sends it. */
+const message = (id: number, roomKey: string): Message => ({
+  id,
+  roomKey,
+  handle: 'aki',
+  body: `message ${id}`,
+  spoiler: false,
+  createdAt: '2026-12-06T10:00:00.000Z',
+})
+
+test('a room’s listener hears its new messages, and each answer to its join; another room’s messages, and anything not a message, never', async () => {
+  const { session: chat, sockets } = session()
+  const heard: string[] = []
+  chat.start()
+  chat.room(ROOM(3))
+  const stop = chat.listen(ROOM(3), {
+    message: ({ id }) => heard.push(`message ${id}`),
+    joined: () => heard.push('joined'),
+  })
+  await settled()
+  const [socket] = sockets
+  socket.send(message(1, ROOM(3)))
+  socket.send(message(2, ROOM(4)))
+  socket.send({ id: 3, roomKey: ROOM(3) })
+  socket.send(message(4, ROOM(3)))
+  assert.deepEqual(heard, ['joined', 'message 1', 'message 4'])
+  // A listener that comes once the room is joined hears so at once.
+  const late: string[] = []
+  chat.listen(ROOM(3), { message: () => {}, joined: () => late.push('joined') })
+  assert.deepEqual(late, ['joined'])
+  // Dropped and connected again, it hears the join's answer again.
+  socket.drop()
+  socket.connect()
+  await settled()
+  assert.deepEqual(heard.at(-1), 'joined')
+  stop()
+  socket.send(message(5, ROOM(3)))
+  assert.equal(heard.at(-1), 'joined', 'a listener stopped still heard')
+})
+
+test('switching rooms, the room before’s messages are dropped while the socket is still in it', async () => {
+  const { session: chat, sockets } = session()
+  const heard: number[] = []
+  chat.start()
+  chat.room(ROOM(3))
+  chat.listen(ROOM(3), { message: ({ id }) => heard.push(id), joined: () => {} })
+  chat.listen(ROOM(4), { message: ({ id }) => heard.push(id), joined: () => {} })
+  await settled()
+  chat.room(ROOM(4))
+  const [socket] = sockets
+  // The join of episode 4 is out, and the socket still in episode 3.
+  socket.send(message(1, ROOM(3)))
+  await settled()
+  socket.send(message(2, ROOM(3)))
+  socket.send(message(3, ROOM(4)))
+  assert.deepEqual(heard, [3])
 })

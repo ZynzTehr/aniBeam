@@ -131,6 +131,8 @@ export function ChatScene({
     return () => session.stop()
   }, [session])
   useEffect(() => session.room(key), [session, key])
+  // What the announcer says (see RoomHistory).
+  const [heard, setHeard] = useState('')
 
   return (
     <section
@@ -164,7 +166,9 @@ export function ChatScene({
             key={room}
             roomKey={roomKey(media.id, room)}
             name={roomName(room)}
+            session={session}
             onFirst={() => signIn.current?.focus()}
+            onHeard={setHeard}
           />
         )}
       </div>
@@ -179,9 +183,11 @@ export function ChatScene({
           </button>
         </div>
       )}
-      {/* What a screen reader hears as the room changes, politely, between what it is saying
+      {/* What a screen reader hears as new messages come, politely, between what it is saying
           (fixed choice 19): no role="log" on the list, which would read every message out. */}
-      <p className="sr-only" aria-live="polite" />
+      <p className="sr-only" aria-live="polite">
+        {heard}
+      </p>
     </section>
   )
 }

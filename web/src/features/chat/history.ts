@@ -3,7 +3,9 @@
 // the app saves in the visitor's browser for a day or more (fixed choice 13), so other people's
 // messages never land on this device. The server answers GET /rooms/<key>/messages with the newest
 // 50, newest first, and nextBefore, the id to ask ?before= for the 50 older than them
-// (server/src/routes/history.ts). Readers need no sign-in.
+// (server/src/routes/history.ts). Readers need no sign-in. From the plan's PR 3, a room's new
+// messages come live too, over the scene's socket (session.ts), and join its history here, each
+// once, in id order.
 import { WORDS } from './words.ts'
 
 /** A message as the chat server sends it. */
@@ -63,8 +65,11 @@ export function merge(older: Message[], newer: Message[]): Message[] {
   return merged
 }
 
-/** `value` as a message, if it is one: an answer of the wrong shape is a failure, not a crash. */
-const isMessage = (value: unknown): value is Message => {
+/**
+ * `value` as a message, if it is one: an answer of the wrong shape is a failure, not a crash, and a
+ * live message of the wrong shape is dropped (session.ts).
+ */
+export const isMessage = (value: unknown): value is Message => {
   const m = value as Message
   return (
     typeof m === 'object' &&
@@ -118,8 +123,15 @@ export async function askPage(
  * A room's store: asks for its newest page at once, and for each older page as `earlier()` is
  * called, merging them by id, and tells `changed` each time its state does. While the first page
  * is out, it says the chat may be waking after WAKING_MS, and gives up after GIVE_UP_MS; `retry()`
- * asks again after a failure. `stop()` ends it, as the room closes: an answer still out is
- * dropped.
+ * asks again after a failure. `live()` adds a message as it comes over the socket, and `joined()`
+ * hears that the room's join was answered (session.ts). `stop()` ends it, as the room closes: an
+ * answer still out is dropped.
+ *
+ * A page asked for before the join's answer may miss a message sent between the server reading
+ * the page and the socket joining: it came to the room before the socket was in it. So once the
+ * newest page asked for before a join has come, the store asks for the newest page again, and
+ * merges it by id with what it has, live messages and all, each once. A page asked for after the
+ * join's answer misses nothing, and needs no second asking.
  */
 export function roomStore(
   address: string,
@@ -139,8 +151,21 @@ export function roomStore(
     changed(state)
   }
   const stopped = new AbortController()
+  // Whether a join was answered after the newest page was asked for: the page may miss what came
+  // between, so it is asked for again once it is here.
+  let behind = false
+
+  // Asks for the newest page again, and merges it by id with what is shown. A failure changes
+  // nothing: what is shown stays, and the live messages still come.
+  const catchUp = async () => {
+    behind = false
+    const page = await askPage(address, key, null, stopped.signal, fetcher)
+    if (stopped.signal.aborted || 'kind' in page) return
+    set({ messages: merge(state.messages, page.messages) })
+  }
 
   const first = async () => {
+    behind = false
     const asking = new AbortController()
     const stop = () => asking.abort()
     stopped.signal.addEventListener('abort', stop)
@@ -155,13 +180,15 @@ export function roomStore(
     stopped.signal.removeEventListener('abort', stop)
     if (stopped.signal.aborted) return
     if ('kind' in page) set({ phase: 'failed', failure: page })
-    else
+    else {
       set({
         phase: 'ready',
         messages: merge(state.messages, page.messages),
         nextBefore: page.nextBefore,
         failure: null,
       })
+      if (behind) void catchUp()
+    }
   }
 
   void first()
@@ -187,6 +214,22 @@ export function roomStore(
           nextBefore: page.nextBefore,
           failure: null,
         })
+    },
+    /**
+     * Adds `message`, come live, in id order, once: a message shown already, from a page or come
+     * live before, is not added again. Says whether it was added.
+     */
+    live(message: Message) {
+      if (message.roomKey !== key || stopped.signal.aborted) return false
+      const messages = merge(state.messages, [message])
+      if (messages.length === state.messages.length) return false
+      set({ messages })
+      return true
+    },
+    /** Hears that the room's join was answered: the newest page is asked for again, if need be. */
+    joined() {
+      behind = true
+      if (state.phase === 'ready') void catchUp()
     },
     /** Ends the store: an answer still out is dropped, and nothing more is asked. */
     stop() {

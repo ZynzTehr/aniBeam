@@ -289,6 +289,16 @@
   outline-offset: -4px;
 }
 
+/* "3 new messages", over the room's foot while the reader is scrolled up: it takes them down to
+   the newest. It stands over the list, so nothing in the room moves as it comes and goes. */
+.ab-chat-new {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50% 0;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
 /* Where the composer will be: who is reading, and Sign in to post, the composer's height, clear of
    an iPhone's home bar. */
 .ab-chat-foot {

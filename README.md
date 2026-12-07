@@ -316,11 +316,11 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The JS every visit loads                     | 95,363 of 95,400 B |
 | The CSS                                      | 13,256 of 13,300 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
-| My List's page, a file of its own            | 2,342 of 2,500 B   |
+| My List's page, a file of its own            | 2,340 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 16,763 of 21,000 B |
-| The chat's CSS, a file of its own            | 1,420 of 3,000 B   |
-| Every other file                             | 456 of 500 B       |
+| The chat, a file of its own                  | 17,246 of 21,000 B |
+| The chat's CSS, a file of its own            | 1,447 of 3,000 B   |
+| Every other file                             | 457 of 500 B       |
 
 ## Notes
 
@@ -571,7 +571,7 @@ Tailwind v4 uses native CSS cascade layers, ordered `theme → base → componen
 
 ### Chat in the web app
 
-Phase 7 puts chat inside the title card (DESIGN.md's "Chat home"). So far you can read a room: live messages come next, then posting.
+Phase 7 puts chat inside the title card (DESIGN.md's "Chat home"). So far you can read a room, its new messages coming live as they are posted: posting comes next.
 
 **Turning it on.** A production build has chat only when `VITE_CHAT_API_URL` is set as it builds, as a Vercel setting: the chat server's address, `https://`, with no path and no `/` at its end, and the four `VITE_FIREBASE_*` settings beside it. `web/scripts/chat-env.ts` stops a build that has the address without them, naming each one missing, or an address of another form. Without the address, the card keeps "Chat about it Soon", the intro says chat is coming soon, and the build holds no chat code at all. So unsetting the address and building again turns chat off. `web/.env.example` lists the settings.
 
@@ -598,6 +598,8 @@ Before a room is picked, the room says "Pick the episode you just watched. Each 
 **A room.** Its history comes over plain HTTP: the newest 50, with "Show earlier messages" at the top for 50 more. Each message is a manga panel, with its sender and time on a black tag across its top edge; a second message in a row from the same sender has no tag. In a short room the newest sits just over Sign in to post. While history is on its way, rows the height of a message show, with "Loading messages…"; after 3 s, "Waking up the chat. This can take up to a minute.", as the free host sleeps; after 75 s, or a failure, "Chat can't be reached right now." with Try again. Messages stay in chat's own memory, never in the saved cache or localStorage. The list is one Tab stop: Up and Down move from message to message, Home to the oldest shown, End to the newest, and Page Up and Page Down by a screen.
 
 **The socket.** While the scene shows, it keeps one socket to the chat server (socket.io-client, in chat's own file), and closes it as the scene goes. The open room is joined on it (`web/src/features/chat/session.ts`). Room switches take turns: one join at a time, the last room picked wins, and the room before is left only once the new one's join is answered, so the socket is never in more than 2 rooms (the server allows 5) and the reader is never in none on the way.
+
+**Live messages.** A message posted in the open room shows within a second. It joins the history by its id, so each message shows once, in order, whichever way it came. A page of history asked for before the room's join was answered could miss a message posted in between, so once it has come the newest page is asked for again (`web/src/features/chat/history.ts`). At the list's foot, new messages keep the view at the foot; scrolled up, nothing moves, and "3 new messages" over the foot takes you down to them. That button is not a Tab stop, so new messages never add one: End in the list goes to the newest. A screen reader hears each new message politely, between what it is saying, as "aki: and that ending!", a spoiler as "aki posted a spoiler", and several within 3 s of each other as "3 new messages". The list has no `role="log"`, which would read every message out over someone typing.
 
 **Trying it on your Mac.** Two terminals, from the repo root:
 
