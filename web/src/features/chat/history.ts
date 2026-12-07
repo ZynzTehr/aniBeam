@@ -22,6 +22,8 @@ export type Message = {
 export const WAKING_MS = 3_000
 /** And before it stops waiting, and says the chat can't be reached: Render's wake is about 25 s. */
 export const GIVE_UP_MS = 75_000
+/** How long a room opened with the socket connected waits for its join before asking anyway. */
+export const JOIN_MS = 1_000
 
 /**
  * Why a room shows no messages, or no more: no answer (the chat's host down, or asleep past
@@ -131,7 +133,11 @@ export async function askPage(
  * the page and the socket joining: it came to the room before the socket was in it. So once the
  * newest page asked for before a join has come, the store asks for the newest page again, and
  * merges it by id with what it has, live messages and all, each once. A page asked for after the
- * join's answer misses nothing, and needs no second asking. The same happens on each new
+ * join's answer misses nothing, and needs no second asking: so a room opened with the socket
+ * connected (`joining`), whose join is answered in a moment, waits for it to ask, or for JOIN_MS,
+ * as when the socket drops meanwhile. One request then does where two would, against the history's
+ * limit for an address, which a classroom shares (server/src/moderation/rest-limits.ts). And a room
+ * opened with the socket out asks at once, so history shows meanwhile. The same happens on each new
  * connection, as the socket joins the room again after a drop: what came while it was out comes
  * with that page (fixed choice 15). If more than a page came, the page's oldest is newer than the
  * newest any page had before, and those between are in no page the room has: then what shows
@@ -148,6 +154,7 @@ export function roomStore(
   key: string,
   changed: (state: RoomState) => void,
   fetcher: typeof fetch = fetch,
+  joining = false,
 ) {
   let state: RoomState = {
     phase: 'loading',
@@ -239,7 +246,27 @@ export function roomStore(
     void first()
   }
 
-  void first()
+  // The wait for the join, with the socket connected as the room opens (see above), and the first
+  // page asked for as it ends.
+  const ask = () => {
+    clearTimeout(waiting)
+    waiting = undefined
+    void first()
+  }
+  let waiting = joining ? setTimeout(ask, JOIN_MS) : undefined
+
+  // Hears that the room's join was answered: the newest page is asked for, or asked for again if
+  // need be. A first page that failed is asked for again then, as chat can be reached again: asked
+  // for after the join, it misses nothing.
+  const joined = () => {
+    if (stopped.signal.aborted) return
+    if (waiting !== undefined) return ask()
+    behind = true
+    if (state.phase === 'ready') void catchUp()
+    else retry()
+  }
+
+  if (!joining) void first()
   return {
     /** Asks again for the first page, after a failure: Try again. */
     retry,
@@ -277,20 +304,13 @@ export function roomStore(
       set({ messages })
       return state.phase !== 'failed'
     },
-    /**
-     * Hears that the room's join was answered: the newest page is asked for again, if need be. A
-     * first page that failed is asked for again then, as chat can be reached again: asked for
-     * after the join, it misses nothing.
-     */
-    joined() {
-      behind = true
-      if (state.phase === 'ready') void catchUp()
-      else retry()
-    },
+    /** Hears that the room's join was answered (see above). */
+    joined,
     /** Ends the store: an answer still out is dropped, and nothing more is asked. */
     stop() {
       stopped.abort()
       clearTimeout(again)
+      clearTimeout(waiting)
     },
   }
 }

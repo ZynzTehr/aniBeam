@@ -295,6 +295,23 @@ const message = (id: number, roomKey: string): Message => ({
   createdAt: '2026-12-06T10:00:00.000Z',
 })
 
+test('the session says whether its socket is connected, so a room opened then waits for its join', async () => {
+  const { session: chat, sockets } = session()
+  assert.equal(chat.connected(), false, 'before start')
+  chat.start()
+  const [socket] = sockets
+  assert.equal(chat.connected(), socket.connected)
+  await settled()
+  assert.equal(chat.connected(), true)
+  socket.drop()
+  assert.equal(chat.connected(), false, 'dropped')
+  socket.back()
+  await settled()
+  assert.equal(chat.connected(), true)
+  chat.stop()
+  assert.equal(chat.connected(), false, 'stopped')
+})
+
 test('a room’s listener hears its new messages, and each answer to its join; another room’s messages, and anything not a message, never', async () => {
   const { session: chat, sockets } = session()
   const heard: string[] = []

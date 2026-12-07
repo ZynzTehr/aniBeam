@@ -3,6 +3,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test'
 import {
   askPage,
   GIVE_UP_MS,
+  JOIN_MS,
   merge,
   roomStore,
   timeOf,
@@ -451,4 +452,41 @@ test('a room whose first page failed asks for it again as its join is answered; 
   assert.deepEqual([state!.phase, ids(state!.messages), asked.length], ['ready', [1, 2, 3], 2])
   assert.equal(room.live(message(4)), true)
   room.stop()
+})
+
+test('a room opened with the socket connected asks for its first page once its join is answered, once; or after JOIN_MS, and again after the join', async () => {
+  const { asked, fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher, true)
+  mock.timers.tick(JOIN_MS - 1)
+  await settled()
+  assert.equal(asked.length, 0, 'asked before the join was answered')
+  room.joined()
+  assert.equal(asked.length, 1)
+  await answer(range(1, 3))
+  mock.timers.tick(GIVE_UP_MS)
+  await settled()
+  assert.deepEqual([state!.phase, ids(state!.messages), asked.length], ['ready', [1, 2, 3], 1])
+  room.stop()
+  // No answer within JOIN_MS, as when the socket drops meanwhile: asked for then, and again after
+  // the join, as a page asked for before it may miss a message.
+  const late = answeredByHand()
+  const slow = roomStore(
+    'http://chat.test',
+    'anime:1:ep:5',
+    (now) => (state = now),
+    late.fetcher,
+    true,
+  )
+  mock.timers.tick(JOIN_MS)
+  assert.equal(late.asked.length, 1, 'not asked once JOIN_MS had passed')
+  slow.joined()
+  await late.answer(range(1, 3))
+  assert.equal(late.asked.length, 2, 'not asked again after the join')
+  slow.stop()
+  // A room closed before its join was answered asks for nothing.
+  const closed = answeredByHand()
+  roomStore('http://chat.test', 'anime:1:ep:5', () => {}, closed.fetcher, true).stop()
+  mock.timers.tick(JOIN_MS)
+  assert.equal(closed.asked.length, 0, 'a closed room asked')
 })

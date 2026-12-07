@@ -62,7 +62,8 @@ export function RoomHistory({
   }, [])
   const handing = useRef(false)
   useEffect(() => {
-    const room = roomStore(chatServer, roomKey, setState)
+    // With the socket connected, the room's history waits for its join (history.ts).
+    const room = roomStore(chatServer, roomKey, setState, undefined, session.connected())
     store.current = room
     // How many new messages have come, each within SEVERAL_MS of the one before, and when the last.
     let count = 0

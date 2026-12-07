@@ -282,6 +282,8 @@ export function chatSession(
       if (made.active) made.disconnect()
       made.connect()
     },
+    /** Whether the socket is connected: a room asked for now is joined in a moment. */
+    connected: () => socket?.connected === true,
     /** Asks for the room `roomKey`, or for none with null: the newest asked for wins. */
     room(roomKey: string | null) {
       wanted = roomKey

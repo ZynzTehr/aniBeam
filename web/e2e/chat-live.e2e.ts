@@ -18,8 +18,10 @@ let browser: Browser
 // and what came over them, each frame's text.
 const sockets = { made: [] as string[], closed: [] as string[] }
 const frames: string[] = []
-// The page's polling requests to the chat servers (Socket.IO's transport=polling), by host.
+// The page's polling requests to the chat servers (Socket.IO's transport=polling), by host; and
+// its requests for a room's history, by address.
 const polls: string[] = []
+const pages: string[] = []
 // The identifier of the script that points each page at a chat server (see ChatServer.use).
 let pointing: string | undefined
 before(async () => {
@@ -44,6 +46,7 @@ before(async () => {
     const url = new URL(request.url)
     if (url.pathname === '/socket.io/' && url.searchParams.get('transport') === 'polling')
       polls.push(url.host)
+    if (url.pathname.startsWith('/rooms/')) pages.push(request.url)
   })
   await browser.send('Network.enable')
 })
@@ -130,6 +133,23 @@ test('the scene keeps one socket however often it draws: ten quick presses of Ne
   )
   assert.equal(sockets.made.length, made, 'the presses opened another socket')
   assert.equal(open(), 1)
+})
+
+test('a room picked while the socket is connected asks for its history once, as its join is answered', async () => {
+  await openLive(25)
+  const from = pages.length
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Next').click(); true`,
+  )
+  assert.ok(await browser.waitFor(live(ROOM(26)), 10_000), 'episode 26 never went live')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-room .ab-chat-line button')`, 10_000),
+    'the empty room never showed',
+  )
+  // A message posted now comes behind anything else on its way.
+  await server.seed(ROOM(26), 'aki', 'First in 26.')
+  assert.ok(await browser.waitFor(`${BODIES}.includes('First in 26.')`, 5000))
+  assert.deepEqual(pages.slice(from), [`${server.address}/rooms/${ROOM(26)}/messages`])
 })
 
 test('a message posted while the reader watches shows within 1 s, once, and is heard as its sender and its words; a second within 3 s is heard as 2 new messages', async () => {
