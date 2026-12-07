@@ -175,15 +175,18 @@ export function TitleCard({
   // trailer again, as Forward does a card. A card opened at such an entry, as after a reload there,
   // opens without its trailer, and goes Back to its own entry (see dropTrailer), as does Forward to
   // one an earlier page load pushed, as after a reload or in a tab the browser brought back: only a
-  // press loads anything from YouTube (spec §5).
+  // press loads anything from YouTube (spec §5). While the chat scene shows, Forward to the entry
+  // opens no trailer: the scene sends it Back (see ChatScene). The card heard Forward first, as a
+  // page's listeners hear it in the order they were added, so it leaves it to the scene, which had
+  // let the trailer show for a moment.
   const trailer = trailerOf(media)
   const [watching, setWatching] = useState(false)
   const watchButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     dropTrailer()
     const moved = () => {
-      if (pushedTrailer(history.state)) setWatching(true)
-      else dropTrailer()
+      if (!pushedTrailer(history.state)) dropTrailer()
+      else if (!(chatAddress && document.querySelector('.ab-chat-scene'))) setWatching(true)
     }
     addEventListener('popstate', moved)
     return () => removeEventListener('popstate', moved)

@@ -78,9 +78,9 @@ export function ChatScene({
   const asked = useQuery({ ...titleQuery(media.id), enabled: waiting })
   const { picker, aired } = roomsOf(waiting && asked.data ? asked.data : media)
   // Forward to the entry a closed trailer left ahead of the card (see TitleCard's pushTrailer) goes
-  // Back again while the scene shows, as the trailer has no place over chat: the scene hears it
-  // first (a listener for the capture phase), and the card, which would open the trailer, not at
-  // all. The room stays as it is.
+  // Back again while the scene shows, as the trailer has no place over chat; the card, which hears
+  // it first, opens no trailer then (see TitleCard). Listeners added after this one don't hear it.
+  // The room stays as it is.
   const [episode, setEpisode] = useState(() => episodeFrom(location.search))
   useEffect(() => {
     const moved = (event: PopStateEvent) => {
