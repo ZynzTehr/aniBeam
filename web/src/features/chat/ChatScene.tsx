@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { io } from 'socket.io-client'
 import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
 import { titleOf } from '../anime/format.ts'
@@ -161,8 +161,14 @@ export function ChatScene({
     }
   }, [session])
   useEffect(() => session.room(key), [session, key])
-  // What the announcer says (see RoomHistory).
-  const [heard, setHeard] = useState('')
+  // What the announcer says (see RoomHistory), and how many times it has been told: each time is a
+  // new item in it, so that words the same as the last are heard again, which a change to the
+  // same words would not be (React would leave the page as it was).
+  const [heard, setHeard] = useState({ words: '', times: 0 })
+  const hear = useCallback(
+    (words: string) => setHeard(({ times }) => ({ words, times: times + 1 })),
+    [],
+  )
 
   return (
     <section
@@ -222,7 +228,7 @@ export function ChatScene({
             name={roomName(room)}
             session={session}
             onFirst={() => signIn.current?.focus()}
-            onHeard={setHeard}
+            onHeard={hear}
           />
         )}
         {turn && (
@@ -249,7 +255,7 @@ export function ChatScene({
       {/* What a screen reader hears as new messages come, politely, between what it is saying
           (fixed choice 19): no role="log" on the list, which would read every message out. */}
       <p className="sr-only" aria-live="polite">
-        {heard}
+        <span key={heard.times}>{heard.words}</span>
       </p>
     </section>
   )

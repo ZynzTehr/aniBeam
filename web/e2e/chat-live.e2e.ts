@@ -217,6 +217,28 @@ test('ten posted one after another, each as the one before shows, are heard at m
   )
 })
 
+test('the same words twice are heard twice: three posted at once, then three more as the first three are heard', async () => {
+  await openLive(19)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-chat-room .ab-chat-line')`, 10_000))
+  // How many times the announcer has changed.
+  await browser.evaluate(`window.__changes = 0
+    new MutationObserver(() => __changes++).observe(document.querySelector('.ab-chat-scene [aria-live="polite"]'), { childList: true, subtree: true, characterData: true })
+    true`)
+  await Promise.all(['A one', 'A two', 'A three'].map((body) => server.seed(ROOM(19), 'aki', body)))
+  assert.ok(
+    await browser.waitFor(`${HEARD} === '3 new messages'`, 10_000),
+    `the announcer says ${JSON.stringify(await browser.evaluate(HEARD))}`,
+  )
+  const changes = await browser.evaluate<number>(`__changes`)
+  await Promise.all(['B one', 'B two', 'B three'].map((body) => server.seed(ROOM(19), 'aki', body)))
+  assert.ok(await browser.waitFor(`${BODIES}.length === 6`, 5000), 'the second three never showed')
+  assert.ok(
+    await browser.waitFor(`__changes > ${changes}`, 10_000),
+    'the second “3 new messages” was never said',
+  )
+  assert.equal(await browser.evaluate(HEARD), '3 new messages')
+})
+
 test('three posted at once show in id order, in an empty room; messages in other rooms never show', async () => {
   await openLive(22)
   assert.ok(await browser.waitFor(`document.querySelector('.ab-chat-room .ab-chat-line')`, 10_000))
