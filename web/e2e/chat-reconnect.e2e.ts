@@ -275,6 +275,43 @@ test('a room whose history failed reads itself once the socket joins again, as w
   )
 })
 
+test('while Reconnecting shows over the room’s top, a press on “Show earlier messages” beneath it reaches it', async () => {
+  for (let i = 1; i <= 60; i++) await server.seed(ROOM(10), 'nao', `Older ${i}`)
+  const earlier = '.ab-chat-earlier button'
+  await openRoom(server, 10)
+  assert.ok(await browser.waitFor(live(ROOM(10)), 10_000), 'the room never went live')
+  assert.ok(await browser.waitFor(`document.querySelector('${earlier}')`, 10_000), 'no earlier')
+  await browser.evaluate(`document.querySelector('.ab-chat-list').scrollTop = 0; true`)
+  await block(server)
+  try {
+    assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
+    assert.ok(
+      await browser.waitFor(`${LINE} === 'Reconnecting…'`, 5000),
+      `the line says ${JSON.stringify(await browser.evaluate(LINE))}`,
+    )
+    // The pill stands over the button: what a press at the button's middle meets is the button.
+    const over = await browser.evaluate<boolean>(`(() => {
+      const pill = document.querySelector('.ab-chat-link').getBoundingClientRect()
+      const button = document.querySelector('${earlier}').getBoundingClientRect()
+      return pill.bottom > button.top && pill.top < button.bottom
+    })()`)
+    assert.ok(over, 'the pill doesn’t stand over the button here, so this checks nothing')
+    await click(earlier)
+    assert.ok(
+      await browser.waitFor(
+        `document.querySelector('${earlier}')?.textContent !== 'Show earlier messages' || document.querySelector('.ab-chat-earlier p') !== null`,
+        5000,
+      ),
+      'the press never reached Show earlier messages',
+    )
+  } finally {
+    await block(null)
+  }
+  assert.ok(await browser.waitFor(live(ROOM(10)), 15_000), 'it never joined again')
+})
+
+// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
+// itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {
   assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
 })

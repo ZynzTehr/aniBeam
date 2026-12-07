@@ -352,7 +352,9 @@
 /* While the socket is out: Reconnecting, or a refusal with Try again (see ChatScene), a pill over
    the room's top, clear of "3 new messages" at its foot. Its status is there all along, empty and
    with no box while the socket is connected, so that a screen reader hears it as it fills. Its
-   border, the ink's own colour, shows in a forced-colours theme, which takes the ink away. */
+   border, the ink's own colour, shows in a forced-colours theme, which takes the ink away. A press
+   on it goes through to the room beneath, as to "Show earlier messages" at the list's top, which
+   loads over plain HTTP while the socket is out: only its Try again takes a press. */
 .ab-chat-link {
   position: absolute;
   z-index: 1;
@@ -377,6 +379,9 @@
   font-size: 14px;
   font-weight: 800;
   line-height: 1.35;
+}
+
+.ab-chat-link button {
   pointer-events: auto;
 }
 
