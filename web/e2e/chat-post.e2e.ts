@@ -4,9 +4,10 @@
 // Then the composer's own rules: Shift and Enter make a line, a 6th message within 10 s waits and
 // Post comes back, 500 emoji send and 501 are stopped before sending, and a blocked word keeps the
 // text. Then the iPhone fit (item 5): on a phone, the card following the room the keyboard leaves
-// while the text box has focus. No check signs in with Google. The pages' chat is the file's own
-// chat server (see chatServer.ts); each check signs in as a name of its own, as the limit of 5
-// messages in 10 s counts per user.
+// while the text box has focus. And core flow 3 by keyboard alone (item 8), from a title's page to
+// a posted message read in the signed-out window. No check signs in with Google. The pages' chat
+// is the file's own chat server (see chatServer.ts); each check signs in as a name of its own, as
+// the limit of 5 messages in 10 s counts per user.
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -385,4 +386,159 @@ test('on a phone, while the composer has focus, the card follows the part of the
     whole[`${path}, closed`] = first
   }
   assert.deepEqual(fits, whole)
+})
+
+// What has focus, by its name: its label's words, its own name, or its text, less any part hidden
+// from screen readers.
+const FOCUS = `(() => {
+  const part = document.activeElement
+  if (part === document.body) return 'the page'
+  if (part.labels?.length) {
+    const label = part.labels[0].cloneNode(true)
+    label.querySelectorAll('input, select, textarea').forEach((field) => field.remove())
+    return label.textContent.trim()
+  }
+  const copy = part.cloneNode(true)
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+  return part.getAttribute('aria-label') ?? copy.textContent.replace(/\\s+/g, ' ').trim()
+})()`
+
+test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about it, pick episode 5, read the newest message with the arrow keys, sign in, pick a handle and post with Enter, each step’s focus in sight; the message comes in the signed-out window', async (t) => {
+  const BODY = 'Posted by keyboard alone'
+  // The newest message in the room as the flow opens it, and the reader there, signed out.
+  const newest = await server.seed(ROOM, 'nao', 'The newest, read by the arrow keys')
+  await room(reader)
+  await poster.forget()
+  await poster.load({
+    ...DESKTOP,
+    reduceMotion: true,
+    url: new URL('/anime/154587', BASE_URL).href,
+  })
+  assert.ok(
+    await poster.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000),
+    'no card at /anime/154587',
+  )
+  // Every step from here is a key: no click, and no focus moved by the check itself.
+  const steps: string[] = []
+  /** Notes what has focus, failing the step if it hasn't the card's focus ring around it. */
+  const note = async (step: string) => {
+    const { name, ring } = await poster.evaluate<{ name: string; ring: string }>(`(() => {
+      const part = document.activeElement
+      const style = getComputedStyle(part)
+      // The card's ring: a solid line 3 or 4 px wide in the site's hot pink.
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = 'var(--hot)'
+      const hot = getComputedStyle(probe).color
+      probe.remove()
+      return {
+        name: ${FOCUS},
+        ring: part === document.body
+          ? 'the page'
+          : !part.matches(':focus-visible')
+            ? 'no :focus-visible'
+            : style.outlineStyle !== 'solid' || parseFloat(style.outlineWidth) < 3 || style.outlineColor !== hot
+              ? \`not the card's ring: \${style.outlineStyle} \${style.outlineWidth} \${style.outlineColor}\`
+              : 'shown',
+      }
+    })()`)
+    steps.push(`${step}: ${name}`)
+    assert.equal(ring, 'shown', `${step}: focus on ${name} shows ${ring}`)
+    return name
+  }
+  /** Presses Tab until focus is on `name`, within `most` presses. */
+  const tabTo = async (name: string, most = 30) => {
+    for (let i = 0; i < most; i++) {
+      await poster.press('Tab')
+      if ((await note(`Tab`)) === name) return
+    }
+    assert.fail(`${most} presses of Tab never reached ${name}: ${steps.join(', ')}`)
+  }
+  /** Types `text` where focus is, a key at a time. */
+  const keys = async (text: string) => {
+    for (const character of text) await poster.send('Input.insertText', { text: character })
+  }
+
+  await tabTo('Chat about it')
+  await poster.press('Enter')
+  assert.ok(
+    await poster.waitFor(
+      `document.activeElement === document.querySelector('.ab-chat-title')`,
+      10_000,
+    ),
+    'Chat about it opened no scene with focus on its heading',
+  )
+  await note('Enter')
+  await tabTo('Episode', 10)
+  // Typing an episode's number in the list picks it, as a keyboard does in a closed list.
+  await poster.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: '5',
+    code: 'Digit5',
+    windowsVirtualKeyCode: 53,
+    text: '5',
+  })
+  await poster.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: '5',
+    code: 'Digit5',
+    windowsVirtualKeyCode: 53,
+  })
+  assert.ok(
+    await poster.waitFor(
+      `document.querySelector('.ab-chat-scene[data-room="${ROOM}"] .ab-chat-room[data-live]') && document.querySelector('.ab-chat-msg')`,
+      10_000,
+    ),
+    'episode 5 never opened',
+  )
+  await note('5')
+  await tabTo('Messages in Episode 5', 3)
+  // End goes to the newest message; Up to the one before, and Down back to the newest.
+  await poster.press('End')
+  const read = await note('End')
+  assert.ok(read.includes(newest.body), `End read ${read}, not the newest message`)
+  await poster.press('ArrowUp')
+  assert.ok(!(await note('ArrowUp')).includes(newest.body), 'Up stayed on the newest message')
+  await poster.press('ArrowDown')
+  assert.equal(await note('ArrowDown'), read, 'Down didn’t come back to the newest message')
+
+  await tabTo('Sign in to post', 3)
+  await poster.press('Enter')
+  assert.ok(
+    await poster.waitFor(
+      `[...${SHEET}?.querySelectorAll('button') ?? []].some((button) => button.textContent === 'Continue with Google' && !button.hasAttribute('aria-disabled'))`,
+      10_000,
+    ),
+    'Continue never became ready',
+  )
+  await note('Enter')
+  await tabTo('Dev sign-in name', 3)
+  await keys('ken')
+  await tabTo('Continue with Google', 3)
+  await poster.press('Enter')
+  assert.ok(
+    await poster.waitFor(`${SHEET}?.querySelector('h3')?.textContent === 'Pick your handle'`, 5000),
+    'no handle picker',
+  )
+  await note('Enter')
+  await tabTo('Handle', 3)
+  await keys('ken')
+  await tabTo('Save handle', 3)
+  await poster.press('Enter')
+  assert.ok(
+    await poster.waitFor(
+      `!${SHEET} && document.activeElement?.textContent === 'Signed in as ken' && ${BOX}`,
+      10_000,
+    ),
+    'the sheet never closed signed in, focus on the line that says so',
+  )
+  await note('Enter')
+  await tabTo('Message', 3)
+  await keys(BODY)
+  await poster.press('Enter')
+  assert.ok(
+    await reader.waitFor(`${BODIES}.includes(${JSON.stringify(BODY)})`, 5000),
+    'the signed-out window never got the message',
+  )
+  assert.equal(await shown(poster, BODY), 1)
+  t.diagnostic(steps.join(' → '))
 })
