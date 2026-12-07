@@ -450,6 +450,184 @@ test('Forward to the entry a closed trailer left ahead opens no trailer over the
   assert.deepEqual(await browser.evaluate(state), before, 'after Forward')
 })
 
+// The page turn between rooms (the plan's PR 3 item 5, D11 A): each turn that starts in the open
+// scene, by its keyframes' name, and whether its box lies inside the room's and the room's inside
+// the scene's, read as it starts. Set before a press: with `hold`, in ms, each turn is paused there
+// as it starts, so that it is still playing whatever comes next, however slow the machine. A
+// watch set again takes the place of the one before.
+const watchTurns = (hold: number | null = null) =>
+  browser.evaluate(`(() => {
+    const scene = document.querySelector('dialog.ab-card[open] .ab-chat-scene')
+    const within = (inner, outer) => {
+      const a = inner.getBoundingClientRect()
+      const b = outer.getBoundingClientRect()
+      return a.top >= b.top && a.left >= b.left && a.bottom <= b.bottom && a.right <= b.right
+    }
+    window.__turns = []
+    scene.removeEventListener('animationstart', window.__watch)
+    window.__watch = (event) => {
+      if (!event.animationName.startsWith('ab-chat-turn')) return
+      const room = scene.querySelector('.ab-chat-room')
+      window.__turns.push({ name: event.animationName, inside: within(event.target, room) && within(room, scene) })
+      const turn = event.target.getAnimations().find((a) => a.animationName === event.animationName)
+      if (${hold} !== null && turn) { turn.pause(); turn.currentTime = ${hold} }
+    }
+    scene.addEventListener('animationstart', window.__watch)
+    return true
+  })()`)
+// The turns now playing in the open scene, by their keyframes' name: asking for them brings the
+// page's styles up to date, so one that a press started is there to find.
+const PLAYING = `[...document.querySelectorAll('dialog.ab-card[open] .ab-chat-scene *')].flatMap((part) => part.getAnimations()).map((a) => a.animationName).filter((name) => name?.startsWith('ab-chat-'))`
+// Two frames, so that an animation a press started has had its start.
+const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`
+
+/** Loads Frieren's room for episode 5 afresh, with motion allowed unless `reduce`, until it shows. */
+async function openFive(reduce = false) {
+  await browser.forget()
+  await browser.load({ ...DESKTOP, reduceMotion: reduce, url: at('/anime/154587?ep=5') })
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('dialog.ab-card.is-landed .ab-chat-scene[data-room="anime:154587:ep:5"]')`,
+      10_000,
+    ),
+    'no chat scene at episode 5',
+  )
+}
+
+/** Presses the open picker's button `name` with the keyboard, and waits for the room `key`. */
+async function pressRoom(name: string, key: string) {
+  await browser.evaluate(
+    `[...document.querySelectorAll('dialog.ab-card[open] .ab-chat-picker button')].find((button) => button.textContent.trim() === ${JSON.stringify(name)}).focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-scene[data-room="${key}"]')`, 5000),
+    `${name} opened no room ${key}`,
+  )
+}
+
+test('with motion allowed, each room picked plays one page turn inside the room, on to a later episode and back to General, and a message come mid-turn starts no other; focus stays on the button pressed; closed mid-turn, the card closes as its way back ends', async () => {
+  await openFive()
+  await watchTurns()
+  const steps: { name: string; turns: unknown; focus: string }[] = []
+  for (const [name, key] of [
+    ['Next', 'anime:154587:ep:6'],
+    ['General', 'anime:154587:all'],
+  ]) {
+    const from = await browser.evaluate<number>(`window.__turns.length`)
+    await pressRoom(name, key)
+    assert.ok(
+      await browser.waitFor(
+        `window.__turns.length > ${from} && ${PLAYING}.length === 0 && !document.querySelector('.ab-chat-turn')`,
+        5000,
+      ),
+      `${name}: no turn played and ended`,
+    )
+    await browser.evaluate(FRAMES)
+    steps.push({
+      name,
+      turns: await browser.evaluate(`window.__turns.slice(${from})`),
+      focus: await browser.evaluate<string>(FOCUS),
+    })
+  }
+  assert.deepEqual(steps, [
+    { name: 'Next', turns: [{ name: 'ab-chat-turn', inside: true }], focus: 'Next' },
+    { name: 'General', turns: [{ name: 'ab-chat-turn-back', inside: true }], focus: 'General' },
+  ])
+
+  // Mid-turn, held, Esc: the card plays its way back and closes as the wipe's way back ends, as it
+  // does with no turn, never waiting for the turn. When it should end is read as it ends (closing
+  // the dialog cancels it, and a cancelled animation forgets its start), against the moment the
+  // dialog loses [open].
+  await watchTurns(300)
+  await pressRoom('Latest (Ep 28)', 'anime:154587:ep:28')
+  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Latest played no turn')
+  // The room's join answered, and a message come meanwhile, each redraw the scene (the announcer
+  // speaks the message): the turn plays on, the same one, never started again.
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-chat-scene[data-room="anime:154587:ep:28"] .ab-chat-room[data-live]')`,
+      5000,
+    ),
+    'episode 28 never went live',
+  )
+  await server.seed('anime:154587:ep:28', 'aki', 'Mid-turn.')
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-chat-scene [aria-live="polite"]').textContent === 'aki: Mid-turn.'`,
+      5000,
+    ),
+    'the message posted mid-turn was never heard',
+  )
+  await browser.evaluate(FRAMES)
+  assert.deepEqual(
+    {
+      turns: await browser.evaluate(`window.__turns.length`),
+      playing: await browser.evaluate(PLAYING),
+    },
+    { turns: 1, playing: ['ab-chat-turn'] },
+  )
+  await browser.evaluate(`(() => {
+    const card = document.querySelector('dialog.ab-card')
+    window.__wipeEnd = null
+    window.__late = null
+    card.querySelector('.ab-wipe').addEventListener('animationend', (event) => {
+      const wipe = event.target.getAnimations().find((a) => a.animationName === 'ab-wipe-back')
+      if (!wipe || wipe.startTime === null) return
+      const { delay, duration } = wipe.effect.getTiming()
+      window.__wipeEnd = wipe.startTime + delay + duration
+    })
+    const closing = new MutationObserver(() => {
+      if (card.open) return
+      closing.disconnect()
+      if (window.__wipeEnd !== null) window.__late = performance.now() - window.__wipeEnd
+    })
+    closing.observe(card, { attributes: true, attributeFilter: ['open'] })
+    return true
+  })()`)
+  await browser.press('Escape')
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
+    'the title card did not close',
+  )
+  const late = await browser.evaluate<number | null>(`window.__late`)
+  assert.ok(late !== null, 'the card closed before the wipe’s way back ended')
+  assert.ok(
+    late >= -20 && late <= 50,
+    `closed ${Math.round(late)} ms after the wipe's way back ended, not as it ended`,
+  )
+})
+
+test('with reduced motion, by the device’s setting or the site’s, picking a room plays no page turn, and focus stays on the button pressed', async () => {
+  const seen: Record<string, unknown> = {}
+  for (const how of ['device', 'site']) {
+    await openFive(how === 'device')
+    if (how === 'site') {
+      // The site's switch, kept in the page's storage, which the page reads as it starts.
+      await browser.evaluate(`localStorage.setItem('anibeam:motion', 'reduce'); true`)
+      await browser.load({ ...DESKTOP, url: at('/anime/154587?ep=5') })
+      assert.ok(
+        await browser.waitFor(
+          `document.documentElement.dataset.motion === 'reduce' && document.querySelector('dialog.ab-card.is-landed .ab-chat-scene[data-room="anime:154587:ep:5"]')`,
+          10_000,
+        ),
+        'no chat scene at episode 5 with the site’s switch on',
+      )
+    }
+    await watchTurns()
+    await pressRoom('Next', 'anime:154587:ep:6')
+    const playing = await browser.evaluate(PLAYING)
+    await browser.evaluate(FRAMES)
+    seen[how] = {
+      playing,
+      turns: await browser.evaluate(`window.__turns`),
+      focus: await browser.evaluate<string>(FOCUS),
+    }
+  }
+  const none = { playing: [], turns: [], focus: 'Next' }
+  assert.deepEqual(seen, { device: none, site: none })
+})
+
 // Last: the file's chat server refused nothing for its limits, which every check here shares, so
 // that a limit hit by chance names itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {

@@ -59,7 +59,8 @@ function linkLine(line: Link['line']) {
  * keeps its name, the title heading among them (the plan's fixed choice 9). Its bar has Details,
  * which brings them back (`onDetails`), with focus on Chat about it, and the title's name, a
  * heading that takes focus as the scene opens (fixed choice 10): never the text box, which on an
- * iPhone would bring up the keyboard by surprise. Then the episode picker (D8), and the room open.
+ * iPhone would bring up the keyboard by surprise. Then the episode picker (D8), and the room open,
+ * the page turning over it as another is picked.
  *
  * The address says which room is open, as ?ep= (see address above): read as the scene opens, so a
  * shared link or a reload opens its room, and on Back or Forward. A title with General alone opens
@@ -127,7 +128,16 @@ export function ChatScene({
   useLayoutEffect(() => {
     if (episodeFrom(location.search) !== named) address(named)
   }, [named])
+  // The page turn (D11 A, chat.css): each room picked in place of another plays one over the room,
+  // on to a later episode, back to an earlier one or General, a new one in place of one still
+  // playing. It goes as it ends. With reduced motion none plays, and it stays out of sight.
+  const [turn, setTurn] = useState<{ count: number; back: boolean } | null>(null)
   const pick = (next: Room) => {
+    if (room !== null && next !== room)
+      setTurn((last) => ({
+        count: (last?.count ?? 0) + 1,
+        back: next === 'all' || (room !== 'all' && next < room),
+      }))
     address(next)
     setEpisode(next)
   }
@@ -213,6 +223,15 @@ export function ChatScene({
             session={session}
             onFirst={() => signIn.current?.focus()}
             onHeard={setHeard}
+          />
+        )}
+        {turn && (
+          <div
+            key={turn.count}
+            className="ab-chat-turn"
+            data-back={turn.back || undefined}
+            aria-hidden="true"
+            onAnimationEnd={() => setTurn(null)}
           />
         )}
       </div>

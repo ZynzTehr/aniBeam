@@ -251,6 +251,56 @@
   background: var(--paper);
 }
 
+/* The page turn between rooms (D11 A, see ChatScene): look B's diagonal sweep in the title's
+   color, over the room alone, which clips it, going on to a later episode and back to an earlier
+   one or General. At rest it is clipped away to nothing at its far edge, and the sweep plays from
+   the whole room to there, where motion is allowed (see components.css's motion gate): with
+   reduced motion, none plays. Its names start with ab-chat-, which the card's opening and closing
+   leave out (see TitleCard). */
+.ab-chat-turn {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: var(--anime-accent);
+  clip-path: polygon(115% 0, 115% 0, 100% 100%, 100% 100%);
+  pointer-events: none;
+}
+
+.ab-chat-turn[data-back] {
+  clip-path: polygon(-15% 0, -15% 0, 0 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-motion='reduce'])) {
+    .ab-chat-turn {
+      animation: ab-chat-turn 0.6s cubic-bezier(0.77, 0, 0.18, 1);
+    }
+
+    .ab-chat-turn[data-back] {
+      animation-name: ab-chat-turn-back;
+    }
+  }
+}
+
+@keyframes ab-chat-turn {
+  from {
+    clip-path: polygon(0 0, 115% 0, 100% 100%, -15% 100%);
+  }
+}
+
+@keyframes ab-chat-turn-back {
+  from {
+    clip-path: polygon(-15% 0, 100% 0, 115% 100%, 0 100%);
+  }
+}
+
+/* A contrast theme paints every background its own, so the sweep would only blank the room. */
+@media (forced-colors: active) {
+  .ab-chat-turn {
+    display: none;
+  }
+}
+
 /* Before a room is picked: what picking one means (D9). */
 .ab-chat-pick-first {
   max-width: 32ch;
