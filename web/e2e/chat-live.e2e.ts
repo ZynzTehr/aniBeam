@@ -152,7 +152,7 @@ test('a room picked while the socket is connected asks for its history once, as 
   assert.deepEqual(pages.slice(from), [`${server.address}/rooms/${ROOM(26)}/messages`])
 })
 
-test('a message posted while the reader watches shows within 1 s, once, and is heard as its sender and its words; a second within 3 s is heard as 2 new messages', async () => {
+test('a message posted while the reader watches shows within 1 s, once, and is heard as its sender and its words; a second within 3 s is heard as 2 new messages, as those 3 s end', async () => {
   await server.seed(ROOM(21), 'rei', 'Already here.')
   await openLive(21)
   assert.ok(await browser.waitFor(LIST, 10_000), 'no messages showed')
@@ -173,7 +173,48 @@ test('a message posted while the reader watches shows within 1 s, once, and is h
   await server.seed(ROOM(21), 'rei', 'Right?')
   assert.ok(await browser.waitFor(`${BODIES}.includes('Right?')`, 5000), 'the second never showed')
   assert.equal(await shown(body), 1)
-  assert.equal(await browser.evaluate(HEARD), '2 new messages')
+  assert.ok(
+    await browser.waitFor(`${HEARD} === '2 new messages'`, 10_000),
+    `the announcer says ${JSON.stringify(await browser.evaluate(HEARD))}`,
+  )
+})
+
+test('ten posted one after another, each as the one before shows, are heard at most once every 3 s, not at each', async () => {
+  await openLive(27)
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-chat-room .ab-chat-line')`, 10_000))
+  // Each time the announcer changes, by the page's clock, and what it says then; and when the
+  // tenth message shows.
+  await browser.evaluate(`window.__said = []
+    window.__tenthAt = null
+    new MutationObserver(() => {
+      __said.push([performance.now(), document.querySelector('.ab-chat-scene [aria-live="polite"]').textContent])
+    }).observe(document.querySelector('.ab-chat-scene [aria-live="polite"]'), { childList: true, subtree: true, characterData: true })
+    new MutationObserver(() => {
+      if (__tenthAt === null && ${BODIES}.includes('Ten 10')) __tenthAt = performance.now()
+    }).observe(document.querySelector('.ab-chat-room'), { childList: true, subtree: true, characterData: true })
+    true`)
+  for (let i = 1; i <= 10; i++) {
+    await server.seed(ROOM(27), 'aki', `Ten ${i}`)
+    assert.ok(
+      await browser.waitFor(`${BODIES}.includes('Ten ${i}')`, 5000),
+      `Ten ${i} never showed`,
+    )
+  }
+  // Heard last as the 3 s the tenth came in end, or at once if it came after 3 s quiet.
+  assert.ok(
+    await browser.waitFor(`__said.some(([at]) => at >= __tenthAt - 50)`, 10_000),
+    'nothing was heard after the tenth came',
+  )
+  const said = await browser.evaluate<[number, string][]>(`__said`)
+  for (let i = 1; i < said.length; i++)
+    assert.ok(
+      said[i][0] - said[i - 1][0] >= 2_990,
+      `heard twice within 3 s: ${JSON.stringify(said.map(([, words]) => words))}`,
+    )
+  assert.ok(
+    said.every(([, words]) => /^(aki: Ten \d+|\d+ new messages)$/.test(words)),
+    JSON.stringify(said),
+  )
 })
 
 test('three posted at once show in id order, in an empty room; messages in other rooms never show', async () => {
@@ -222,7 +263,10 @@ test('scrolled up, three new messages move nothing; “3 new messages” says so
     `the button says ${await browser.evaluate(NEW)}`,
   )
   assert.deepEqual(await browser.evaluate(place), was, 'the reader’s place moved')
-  assert.equal(await browser.evaluate(HEARD), '3 new messages')
+  assert.ok(
+    await browser.waitFor(`${HEARD} === '3 new messages'`, 10_000),
+    `the announcer says ${JSON.stringify(await browser.evaluate(HEARD))}`,
+  )
   await browser.evaluate(`document.querySelector('.ab-chat-new').click(); true`)
   assert.ok(await browser.waitFor(AT_FOOT, 5000), "the button didn't take the reader down")
   assert.equal(await browser.evaluate(NEW), null, 'the button stayed')

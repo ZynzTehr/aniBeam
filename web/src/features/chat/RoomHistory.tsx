@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { chatServer } from './address.ts'
+import { announcer } from './announcer.ts'
 import { roomStore, timeOf, type Failure, type Message, type RoomState } from './history.ts'
 import type { ChatSession } from './session.ts'
 import { REFUSALS, WORDS } from './words.ts'
@@ -18,24 +19,21 @@ const KEYS = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']
 // "Show earlier messages", an item of the list's own at its top, among the messages' ids.
 const EARLIER = 'earlier'
 
-// New messages that come within this long of the one before are heard together, as how many.
-const SEVERAL_MS = 3_000
-
 /**
  * A room: its history, read as it opens (history.ts), and its new messages as they come over the
  * scene's socket (`session`), each once, in id order, shown as the room's list, which is its own
  * scroller; or, while there is none to show, the room's line. Each new message is heard, politely,
- * through the scene's announcer (`onHeard`, fixed choice 19): one as its sender and its words, a
- * spoiler as its sender alone, and several within 3 s of each other as how many. While the first
- * page is on its way, the list's place holds rows the height of a message, with a line that says
- * so (spec §3I: never a spinner alone), and the line says the chat may be waking after 3 s; it says
- * the chat can't be reached, with Try again, after 75 s or a failure. An empty room says so, with
- * the way to post first, which takes focus to Sign in to post (`onFirst`). The room's box keeps its
- * size through every state, so nothing outside it moves as history comes. Try again, pressed while
- * it has focus, hands focus on as it goes, as the site's RetryButton does, never to the page, which
- * would lose a keyboard user's place: to the line while history is asked for again, then to Try
- * again if that fails too, or to the list, or the empty room's line, as history comes. Focus moved
- * elsewhere meanwhile stays where it went.
+ * through the scene's announcer (`onHeard`, fixed choice 19), at most once every 3 s: one as its
+ * sender and its words, a spoiler as its sender alone, and several within 3 s as how many
+ * (announcer.ts). While the first page is on its way, the list's place holds rows the height of a
+ * message, with a line that says so (spec §3I: never a spinner alone), and the line says the chat
+ * may be waking after 3 s; it says the chat can't be reached, with Try again, after 75 s or a
+ * failure. An empty room says so, with the way to post first, which takes focus to Sign in to post
+ * (`onFirst`). The room's box keeps its size through every state, so nothing outside it moves as
+ * history comes. Try again, pressed while it has focus, hands focus on as it goes, as the site's
+ * RetryButton does, never to the page, which would lose a keyboard user's place: to the line while
+ * history is asked for again, then to Try again if that fails too, or to the list, or the empty
+ * room's line, as history comes. Focus moved elsewhere meanwhile stays where it went.
  */
 export function RoomHistory({
   roomKey,
@@ -65,22 +63,10 @@ export function RoomHistory({
     // With the socket connected, the room's history waits for its join (history.ts).
     const room = roomStore(chatServer, roomKey, setState, undefined, session.connected())
     store.current = room
-    // How many new messages have come, each within SEVERAL_MS of the one before, and when the last.
-    let count = 0
-    let last = -Infinity
+    const heard = announcer(onHeard)
     const off = session.listen(roomKey, {
       message(message) {
-        if (!room.live(message)) return
-        const now = Date.now()
-        count = now - last < SEVERAL_MS ? count + 1 : 1
-        last = now
-        onHeard(
-          count > 1
-            ? WORDS.newMessages(count)
-            : message.spoiler
-              ? WORDS.heardSpoiler(message.handle)
-              : WORDS.heard(message.handle, message.body),
-        )
+        if (room.live(message)) heard.heard(message)
       },
       // A first page that failed is asked for again as the join is answered (history.ts), and
       // Try again goes: if it had focus, it hands focus on, as when pressed.
@@ -92,6 +78,7 @@ export function RoomHistory({
     return () => {
       off()
       room.stop()
+      heard.stop()
       onHeard('')
     }
   }, [roomKey, session, onHeard])
