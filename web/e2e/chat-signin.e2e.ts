@@ -2,12 +2,13 @@
 // post" opens the sign-in sheet, a modal <dialog> inside the card, and only then loads the
 // sign-in's own file, here the dev sign-in's (npm run dev); Esc and Cancel close the sheet and not
 // the card, focus back on Sign in to post; a file that fails to load says so, with Try again; a
-// name signs in, and nothing of the sign-in is kept but chat's flag. No check signs in with Google,
+// name signs in, and nothing of the sign-in is kept but chat's flag; closed signed in before the
+// chat server said who it is, Sign in to post stays, to ask again. No check signs in with Google,
 // and none asks Google or Firebase for anything. The page's chat is the file's own chat server
 // (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
-import { BASE_URL, Browser, signInHost } from './browser.ts'
+import { BASE_URL, Browser, poll, signInHost } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
 
 let server: ChatServer
@@ -248,6 +249,69 @@ test('the handle picker shows its rule before anything is typed, and says why a 
     'the line didn’t say who is signed in',
   )
   assert.equal(await browser.evaluate(`document.querySelector('.ab-chat-sign-in')`), null)
+})
+
+// The chat server's GET /me, which the sheet asks once signed in (not POST /me/handle).
+const ME = /\/me$/
+// The scene's foot: its line, its buttons, and whether the composer shows.
+const FOOT = `({
+  who: document.querySelector('.ab-chat-who')?.textContent,
+  buttons: [...document.querySelectorAll('.ab-chat-foot button')].map((button) => button.textContent),
+  composer: Boolean(document.querySelector('#ab-chat-say')),
+})`
+
+test('closed signed in before GET /me answers, or after it failed, the foot keeps Sign in to post, which asks for the account again and goes on to pick a handle', async () => {
+  await room()
+  await press('Sign in to post')
+  assert.ok(await ready(), 'Continue never became ready')
+  await type('yui')
+  // GET /me fails, as with the chat server out of reach: Cancel closes the sheet, signed in.
+  await browser.failRequests(ME)
+  try {
+    await press('Continue with Google', 'dialog.ab-chat-signin')
+    assert.ok(await browser.waitFor(SAID, 5000), 'a failed GET /me said nothing')
+    assert.equal((await shown()).line, 'Chat can’t be reached right now.')
+  } finally {
+    await browser.failRequests(null)
+  }
+  await press('Cancel', 'dialog.ab-chat-signin')
+  assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'Cancel didn’t close the sheet')
+  const stuck = {
+    who: 'You’re signed in.',
+    buttons: ['Sign in to post', 'Sign out'],
+    composer: false,
+  }
+  assert.deepEqual(await browser.evaluate(FOOT), stuck, 'signed in, no way on')
+  // Again with GET /me held, as a chat server slow to wake holds it: Esc closes the sheet while it
+  // waits, and the answer that comes after counts for nothing.
+  const from = requests.length
+  await browser.holdRequests(ME)
+  try {
+    await press('Sign in to post')
+    assert.ok(
+      await poll(async () => requests.slice(from).some(({ url }) => ME.test(url)), 5000),
+      'the sheet never asked for the account',
+    )
+    await browser.press('Escape')
+    assert.ok(await browser.waitFor(`!${SHEET}`, 5000), 'Esc didn’t close the sheet')
+  } finally {
+    await browser.holdRequests(null)
+  }
+  assert.deepEqual(await browser.evaluate(FOOT), stuck, 'signed in, no way on')
+  // Sign in to post asks for the account once more, and goes on to pick a handle, then post.
+  await press('Sign in to post')
+  assert.ok(await browser.waitFor(PICKING, 5000), 'Sign in to post opened no handle picker')
+  await type('yui')
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`!${SHEET} && document.querySelector('#ab-chat-say')`, 5000),
+    'the composer never showed',
+  )
+  assert.deepEqual(await browser.evaluate(FOOT), {
+    who: 'Signed in as yui',
+    buttons: ['Post', 'Sign out'],
+    composer: true,
+  })
 })
 
 test('a sign-in file that fails to load says so in the sheet, with Try again, which loads it', async () => {

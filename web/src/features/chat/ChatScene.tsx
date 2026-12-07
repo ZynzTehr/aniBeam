@@ -185,7 +185,8 @@ export function ChatScene({
   // remembers was signed in, the sign-in's file loaded as the scene opens, to read it back from
   // where Firebase kept it. Its token is what each connect sends from then on (session.ts). And
   // their chat account (me.ts), with its handle, or none picked yet: the sheet's, or asked for as
-  // the sign-in is read back. Not given, the foot says only that they are signed in.
+  // the sign-in is read back. Not given, as when GET /me failed or the sheet closed before it
+  // answered, the foot says they are signed in, and Sign in to post asks for it again.
   const [account, setAccount] = useState<Account | null>(null)
   const [me, setMe] = useState<Me | null>(null)
   const [holder] = useState(holding)
@@ -340,7 +341,8 @@ export function ChatScene({
           Sign in to post, which opens the sign-in sheet. It keeps the composer's height, so the
           room keeps its own as posting comes. Signed in, the line says so, with the handle once
           picked, and takes focus as the sheet closes; with none picked yet, Pick your handle
-          opens the sheet at its handle. Signed in, Sign out shows at the line's end, after the
+          opens the sheet at its handle; with the account not given yet, Sign in to post opens the
+          sheet, which asks for it again. Signed in, Sign out shows at the line's end, after the
           composer in the Tab order. While the socket is out, the composer waits (spec section
           3I). An account GET /me says is banned has a line in the composer's place. */}
       {room !== null && (
@@ -368,17 +370,15 @@ export function ChatScene({
               out={link.line !== null}
             />
           ) : (
-            (!account || me?.handle === null) && (
-              <button
-                ref={signIn}
-                type="button"
-                className="ab-chat-sign-in"
-                aria-haspopup="dialog"
-                onClick={() => setSheet(true)}
-              >
-                {account ? WORDS.pickHandle : WORDS.signIn}
-              </button>
-            )
+            <button
+              ref={signIn}
+              type="button"
+              className="ab-chat-sign-in"
+              aria-haspopup="dialog"
+              onClick={() => setSheet(true)}
+            >
+              {me ? WORDS.pickHandle : WORDS.signIn}
+            </button>
           )}
           {account && (
             <button type="button" className="ab-chat-out" onClick={signOut}>
