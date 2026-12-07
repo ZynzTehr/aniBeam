@@ -240,8 +240,9 @@ function answeredByHand() {
       })
     })
   }) as typeof fetch
-  const answer = async (messages: Message[], nextBefore: number | null = null) => {
-    waiting.shift()!(
+  // Answers the one asked `at`th of those still waiting, the oldest by default.
+  const answer = async (messages: Message[], nextBefore: number | null = null, at = 0) => {
+    waiting.splice(at, 1)[0](
       new Response(JSON.stringify({ messages: messages.toReversed(), nextBefore }), {
         status: 200,
       }),
@@ -343,5 +344,39 @@ test('of two newest pages asked for one after the other, only the later counts, 
   waiting[1](page(range(1, 3)))
   await settled()
   assert.deepEqual(ids(state!.messages), [1, 2, 3, 4])
+  room.stop()
+})
+
+test('more than a page posted while the socket was out: what showed below the newest page goes, and Show earlier messages brings back all between, each once', async () => {
+  const { asked, fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  await answer(range(51, 100), 51)
+  // Fewer than a page posted while out: the newest page reaches what shows, and all of it stays.
+  room.joined()
+  await answer(range(61, 110), 61)
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(51, 110)), 51])
+  // An older page asked for before the socket drops, still on its way as it joins again.
+  void room.earlier()
+  // Out, and in again: 70 posted meanwhile, more than the newest page's 50, so 111 to 130 are in
+  // no page the room has.
+  room.joined()
+  await answer(range(131, 180), 131, 1)
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(131, 180)), 131])
+  // The older page, from below the gap, comes last, and changes nothing.
+  await answer(range(1, 50), null)
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(131, 180)), 131])
+  void room.earlier()
+  assert.equal(asked.at(-1), 'http://chat.test/rooms/anime:1:ep:5/messages?before=131')
+  await answer(range(81, 130), 81)
+  void room.earlier()
+  await answer(range(31, 80), 31)
+  void room.earlier()
+  await answer(range(1, 30), null)
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(1, 180)), null])
+  // And again, after a gap was filled.
+  room.joined()
+  await answer(range(141, 190), 141)
+  assert.deepEqual([ids(state!.messages), state!.nextBefore], [ids(range(1, 190)), null])
   room.stop()
 })

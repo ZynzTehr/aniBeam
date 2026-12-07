@@ -133,7 +133,10 @@ export async function askPage(
  * merges it by id with what it has, live messages and all, each once. A page asked for after the
  * join's answer misses nothing, and needs no second asking. The same happens on each new
  * connection, as the socket joins the room again after a drop: what came while it was out comes
- * with that page (fixed choice 15).
+ * with that page (fixed choice 15). If more than a page came, the page's oldest is newer than the
+ * newest any page had before, and those between are in no page the room has: then what shows
+ * below the page goes, and Show earlier messages asks for the page older than it, as for a room
+ * just opened, which brings them, each once (the plan's PR 3 risks).
  *
  * A message hidden after reports is left out of history (server/src/routes/history.ts), so one
  * shown here and hidden while the socket was out is not in that page. So a message shown inside
@@ -165,6 +168,8 @@ export function roomStore(
   // last: only the last asked counts, as it misses nothing an earlier one has.
   let catchUps = 0
   let cameLive = new Set<number>()
+  // The newest id the newest pages have had: the room shows every message up to it.
+  let top = -Infinity
 
   // Asks for the newest page again, and merges it by id with what is shown, less what the page
   // lacks within its reach (see above). A failure changes nothing: what is shown stays, and the
@@ -176,9 +181,16 @@ export function roomStore(
     const page = await askPage(address, key, null, stopped.signal, fetcher)
     if (stopped.signal.aborted || asked !== catchUps || 'kind' in page) return
     const from = page.nextBefore === null ? -Infinity : (page.messages[0]?.id ?? -Infinity)
+    const gap = from > top
+    top = page.messages.at(-1)?.id ?? top
     const kept = new Set(page.messages.map(({ id }) => id))
-    const shown = state.messages.filter(({ id }) => id < from || kept.has(id) || since.has(id))
-    set({ messages: merge(shown, page.messages) })
+    const shown = state.messages.filter(
+      ({ id }) => (id < from && !gap) || kept.has(id) || since.has(id),
+    )
+    set({
+      messages: merge(shown, page.messages),
+      nextBefore: gap ? page.nextBefore : state.nextBefore,
+    })
   }
 
   const first = async () => {
@@ -198,6 +210,7 @@ export function roomStore(
     if (stopped.signal.aborted) return
     if ('kind' in page) set({ phase: 'failed', failure: page })
     else {
+      top = page.messages.at(-1)?.id ?? top
       set({
         phase: 'ready',
         messages: merge(state.messages, page.messages),
@@ -216,14 +229,18 @@ export function roomStore(
       set({ phase: 'loading', failure: null })
       void first()
     },
-    /** Asks for the page older than those shown, once, while there is one. */
+    /**
+     * Asks for the page older than those shown, once, while there is one. Its answer is dropped
+     * if a gap opened meanwhile (see above): it is from below the gap.
+     */
     async earlier() {
       const before = state.nextBefore
       if (before === null || state.earlier === 'loading') return
       set({ earlier: 'loading' })
       const page = await askPage(address, key, before, stopped.signal, fetcher)
       if (stopped.signal.aborted) return
-      if ('kind' in page) set({ earlier: 'failed', failure: page })
+      if (state.nextBefore !== before) set({ earlier: 'idle' })
+      else if ('kind' in page) set({ earlier: 'failed', failure: page })
       else
         set({
           earlier: 'idle',
