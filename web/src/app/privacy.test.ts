@@ -145,7 +145,8 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 // any trace of them: a file made from their folders (a stylesheet of theirs would join the app's
 // own, under its name), a file named like one, the prototypes' switcher label, the gallery's
 // heading, ScrollTrigger's name, the dev switch's key in storage or its address for the dev entry
-// (npm run demo:chat), or a check of the address for one: the word
+// (npm run demo:chat), the error ?crash throws for the crash screen's checks (see main.tsx), or a
+// check of the address for one: the word
 // gallery anywhere (nothing that ships holds it), or variant as a word of its own, quoted or in
 // ?variant=, as a check names it (React DOM's font-variant and fontVariant hold it inside a word).
 // A stylesheet of theirs brought in by a CSS @import leaves no trace among the files the build was
@@ -160,6 +161,7 @@ const DEVELOPMENT_ONLY = {
     'ScrollTrigger',
     'anibeam:chat:dev',
     '127.0.0.1:3001',
+    'the crash screen’s check',
   ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
 }
@@ -296,14 +298,23 @@ test("the production stylesheet is made from the app's own code, not its tests o
   )
 })
 
-// The site's own stylesheet, which every visit loads, byte for byte as main built it before chat
-// (b433f3b), by its SHA-256 (the plan's fixed choice 6): chat's look lives in chat's own
-// stylesheet, and Tailwind never reads chat's code, so no chat PR of Phase 7 changes a byte of it,
-// whether the build has chat or not. A later change to the site's own look puts the new file's
-// SHA-256 here, with its reason.
-const SITE_CSS = '6138863984b302a1d70adb30901c16416bd713e120a3c3b2eb8e5d81d36089dc'
+// The site's own stylesheet, which every visit loads, held by its SHA-256, which changes only with
+// a reason written here. At first it was byte for byte as main built it before chat (b433f3b) (the
+// plan's fixed choice 6): chat's look lives in chat's own stylesheet, and Tailwind never reads
+// chat's code, so no chat PR of Phase 7 changes a byte of it, whether the build has chat or not. A
+// later change to the site's own look puts the new file's SHA-256 here, with its reason.
+// Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06), in the site's own
+// stylesheet, as it must show when the app itself has gone: its comic panel, speed lines and
+// burst (.ab-crash and its parts in components.css).
+// Then the message for a browser with JavaScript off (the user's pick 3, 2026-12-06): the same
+// card on the site's plain paper, .ab-crash-plain, for index.html's <noscript>. Its words in
+// index.html, which Tailwind reads, add no utility: with the old stylesheet's rules, the build
+// with them gives the old SHA-256.
+// Then the crash screen's buttons starting under its words, as drawn, on a phone too, where the
+// phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
+const SITE_CSS = '91d0190c52db18b3aaa3d832b83467bd50c920e6bd75935934a0e9382196d757'
 
-test("the site's own stylesheet is byte for byte main's before chat, with chat on and off", () => {
+test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
     built
       .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
@@ -411,6 +422,55 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
       .map(([name, file]) => `${name}, in ${file}`),
     [],
     "these classes in the app's markup have no rule in its stylesheets: misspelt?",
+  )
+})
+
+// With JavaScript off the app can't draw, so index.html says so in a <noscript> (the user's pick 3,
+// 2026-12-06), in the crash screen's card on the site's plain paper (.ab-crash-plain), in the body
+// before #root, outside what React draws. The dev server brings the stylesheet in by JavaScript,
+// so error-screens.e2e.ts sees the words unstyled; a built page links the site's stylesheet, which
+// a browser loads with JavaScript off too. So each class the <noscript> names must have a rule
+// there, or a misspelt one would leave its words in the browser's own plain look, without a word;
+// and the plain paper's rule must come after the crash screen's speed lines, to take their place.
+test('with JavaScript off, the built page says AniBeam needs it, in the card the site’s stylesheet it links draws', () => {
+  const page = output.find((file) => file.fileName === 'index.html')
+  const html = page?.type === 'asset' ? Buffer.from(page.source).toString('utf8') : ''
+  const noscripts = [...html.matchAll(/<noscript>([\s\S]*?)<\/noscript>/g)]
+  assert.equal(noscripts.length, 1, 'the built page should have one <noscript>')
+  const [{ 0: whole, 1: inside, index }] = noscripts
+  assert.ok(
+    html.indexOf('<body>') < index && index + whole.length <= html.indexOf('<div id="root">'),
+    'the <noscript> should be in the body, before #root',
+  )
+  assert.match(inside, /<h1>AniBeam needs JavaScript\.<\/h1>/)
+  // The page links the site's own stylesheet, and only it: the chat's comes with the chat's code.
+  const chats = new Set(chatChunks(output).flatMap(cssOf))
+  const site = output
+    .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
+    .filter((file) => !chats.has(file.fileName))
+    .map((file) => `/${file.fileName}`)
+  const linked = [...html.matchAll(/<link\b[^>]*>/g)]
+    .map(([tag]) => tag)
+    .filter((tag) => /\srel="stylesheet"/.test(tag))
+    .map((tag) => /\shref="([^"]*)"/.exec(tag)?.[1])
+  assert.deepEqual(linked, site, "the built page should link the site's stylesheet")
+  const named = [...inside.matchAll(/\sclass="([^"]*)"/g)].flatMap(([, names]) =>
+    names.split(/\s+/).filter(Boolean),
+  )
+  assert.ok(
+    named.includes('ab-crash-card') && named.includes('ab-crash-plain'),
+    `the <noscript> should draw the crash screen's card on plain paper: ${named.join(' ')}`,
+  )
+  const css = productionCss()
+  const ruled = classesIn(css)
+  assert.deepEqual(
+    named.filter((name) => !ruled.has(name)),
+    [],
+    "these classes in the <noscript> have no rule in the site's stylesheet: misspelt?",
+  )
+  assert.ok(
+    css.indexOf('.ab-crash{') < css.indexOf('.ab-crash-plain{'),
+    'the plain paper’s rule should come after the speed lines’, to take their place',
   )
 })
 
@@ -654,10 +714,35 @@ test("every one of the app's own classes in its markup has a rule in its stylesh
 // budget set by it, as D17 says, at 95,100 B, 50 B under D17's most. The build with no chat address
 // weighs 94,875 B the same way. A file as it ships can weigh about 120 B more or less than this
 // says, by its names alone, which no change to the code can help.
+// Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06): an error boundary
+// around the app, with its panel's words, Reload and Go to Discover, which every visit must carry,
+// as it shows when the rest has failed: 95,409 B, 342 B more, so 95,450 B; with no chat address
+// 95,108 B. Its look, in the site's stylesheet: 13,269 B, 256 B more, so 13,300 B. Both need the
+// user's word.
+// Then the message for a browser with JavaScript off (the user's pick 3, 2026-12-06): index.html's
+// <noscript>, weighed in every other file, 456 B, 103 B more, within its 500 B; and its one rule
+// in the site's stylesheet, which Brotli packs, rule and all, into 13,247 B, 22 B less than before.
+// No budget moves.
+// Then Back and Forward on the crash screen loading the address they move to afresh, as nothing is
+// left to answer them once the app has gone (CrashScreen): 95,373 B, 36 B less, as Brotli packs
+// the code with it; with no chat address 95,168 B, 60 B more. Every other file 473 B, 17 B more,
+// by the entry's new hashed name in index.html alone. No budget moves.
+// Then the crash screen's own title, "Something broke · AniBeam": 95,235 B, 138 B less, as Brotli
+// packs the code with it; with no chat address 95,170 B, 2 B more. Every other file 455 B, by the
+// entry's new name. No budget moves.
+// Then the crash screen's buttons starting under its words on a phone too, where the phone's rule
+// centred them (.ab-crash-card .ab-row-actions): the CSS 13,256 B, 9 B more, within its 13,300 B,
+// again the first 50 B step over it, as the crash screen's raise set it.
+// Then the review's fixes, which change none of the code the build holds: the JS 95,235 B, with no
+// chat address 95,170 B, so its budget comes down to 95,250 B, the first 50 B step over it (the
+// crash screen's raise set 95,450 B over 95,409 B, and Brotli has packed its code smaller since).
+// That is 150 B over main's 95,100 B, and needs the user's word. The CSS 13,256 B, within its
+// 13,300 B, its step already. Every other file 456 B, 1 B more than at the crash screen's title,
+// by the new hashed names in index.html alone. Every other line as it was.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_100,
-  'the CSS': 13_050,
+  'the JS every visit loads': 95_250,
+  'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
