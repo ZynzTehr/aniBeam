@@ -317,6 +317,32 @@ test('where the server refuses WebSockets, as a strict network does, the socket 
   }
 })
 
+test('with two classmates already connected from the same address, the reader’s socket is let in too and goes live, and the server refuses none', async () => {
+  // A class shares one address, and so do the chat checks, which all connect from 127.0.0.1: the
+  // dev entry allows each address more connections than any check holds at once (fixed choice
+  // 26), so a cap set too low, as DEMO_MAX_CONNECTIONS=2 would be, fails here, naming how many
+  // it refused, rather than as a room that never goes live by chance. The two others are
+  // connections held from here (ChatServer.hold), which the server counts as it does the page's.
+  const held = [await server.hold(), await server.hold()]
+  try {
+    await browser.forget()
+    await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=27') })
+    const wentLive = await browser.waitFor(live(ROOM(27)), 10_000)
+    assert.deepEqual(
+      { wentLive, ...(await server.counts()) },
+      { wentLive: true, refusedConnections: 0, refusedRequests: 0 },
+      'the reader’s socket was refused beside two others from the same address',
+    )
+    await server.seed(ROOM(27), 'aki', 'Hi, class.')
+    assert.ok(
+      await browser.waitFor(`${BODIES}.includes('Hi, class.')`, 5000),
+      'the message never showed',
+    )
+  } finally {
+    for (const release of held) await release()
+  }
+})
+
 // Last: the file's chat servers refused nothing for their limits, so that a limit hit by chance
 // names itself here (fixed choice 26).
 test('the chat servers refused no connection and no request', async () => {
