@@ -773,7 +773,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // join is answered, focus handed on: 18,056 B, so 18,100 B, which needs the user's word too.
 // Then one request for a room's history where two were, the room waiting for its join with the
 // socket connected: 18,128 B, so 18,150 B, which needs the user's word too. Then the announcer
-// heard at most once every 3 s (announcer.ts): 18,214 B, so 18,250 B, which needs it too.
+// heard at most once every 3 s (announcer.ts): 18,214 B, so 18,250 B, which needs it too. Then
+// the same words heard twice, and presses through the Reconnecting pill: the chat 18,238 B, its CSS
+// 1,691 B. Every other file, index.html alone, weighed 454 to 468 B over these builds, by the
+// hashed names it holds alone: 455 B at the last. The JS every visit loads 95,407 B throughout.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
