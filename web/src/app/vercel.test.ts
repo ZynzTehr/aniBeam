@@ -77,6 +77,15 @@ const UNKNOWN = [
 ]
 
 test('Vercel gives the app only the addresses it knows, and answers the rest with 404.html', () => {
+  // A rewrite with has or missing applies only to some requests (with a header, a cookie, a query
+  // or a host), so its address would get the page not found on the rest, which this check can't
+  // see: so each rewrite is a source and a destination, nothing more.
+  for (const rewrite of rewrites)
+    assert.deepEqual(
+      Object.keys(rewrite).sort(),
+      ['destination', 'source'],
+      `${rewrite.source}: a rewrite should have a source and a destination alone`,
+    )
   for (const { destination } of rewrites) assert.equal(destination, '/index.html')
   for (const address of KNOWN) assert.ok(reachesApp(address), `${address} should reach the app`)
   for (const address of UNKNOWN)
@@ -113,7 +122,8 @@ test('the addresses Vercel gives the app are the ones the app knows', () => {
 })
 
 test('Vercel changes no address on the way: no redirect, clean URLs or trailing-slash rule', () => {
-  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs.
+  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs, and
+  // any other key could change how an address is answered: vercel.json holds its rewrites alone.
   assert.deepEqual(Object.keys(config), ['rewrites'])
 })
 
