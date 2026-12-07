@@ -754,9 +754,17 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 95,170 B, as before. My List's page 2,342 B and every other file 456 B by their names alone.
 // Then the room's live messages, the announcer and "3 new messages", in the chat's file and its
 // CSS alone: the JS every visit loads 95,363 B, as before. The chat 17,246 B, its CSS 1,447 B.
+// Then the page turn between rooms, in the chat's file and its CSS alone: the JS every visit loads
+// 95,363 B, as before. The chat 17,957 B, its CSS 1,688 B.
+// Then the card's opening and closing leaving out chat's animations (TitleCard's playing), so a card
+// closed mid-turn before it has landed neither waits for the turn nor turns it around: 95,407 B,
+// 44 B more, so 95,450 B, the first 50 B step over it, which needs the user's word. Weighed four
+// ways (the test written into each list, or as a regular expression, or by the scene the
+// animation plays in, or in the closing's list alone), none weighed less. With no chat address
+// 95,265 B or less.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_400,
+  'the JS every visit loads': 95_450,
   'the CSS': 13_300,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,

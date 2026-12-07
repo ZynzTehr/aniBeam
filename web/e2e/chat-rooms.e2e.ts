@@ -628,6 +628,88 @@ test('with reduced motion, by the device’s setting or the site’s, picking a 
   assert.deepEqual(seen, { device: none, site: none })
 })
 
+test('with motion allowed, a card closed mid-turn before it has landed turns its own opening around, not the turn, and closes on time', async () => {
+  // Closed before it has finished opening, the card turns its opening around from where it got to,
+  // at twice its speed (see TitleCard's leave()). The page turn is the chat scene's own, named
+  // ab-chat-, which the card leaves out (the plan's fixed choice 9): counted in, the card went back
+  // from as far as the turn had got, closing late, and played the turn backwards as it went. Here
+  // the opening is held at 100 ms as the card opens, and the turn at 500 ms as it starts, so the
+  // card closes about 50 ms after Esc, never the 250 ms the turn's way back would take.
+  await browser.forget()
+  await browser.load(DESKTOP)
+  assert.ok(await browser.titlesShown(), 'no titles showed')
+  await browser.search('frieren')
+  const link = `document.querySelector('.ab-results a[href="/anime/${FRIEREN}"]')`
+  assert.ok(await browser.waitFor(link, 10_000), 'no result for Frieren')
+  await browser.evaluate(`(() => {
+    window.__held = false
+    const watch = new MutationObserver(() => {
+      const card = document.querySelector('dialog.ab-card[open]')
+      if (!card) return
+      watch.disconnect()
+      for (const a of card.getAnimations({ subtree: true }))
+        if (a instanceof CSSAnimation) { a.pause(); a.currentTime = 100 }
+      window.__held = true
+    })
+    watch.observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true })
+    ${link}.focus()
+    return true
+  })()`)
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`window.__held`, 10_000), "Frieren's card didn't open")
+  await pressChat()
+  assert.ok(
+    await browser.waitFor(
+      `[...document.querySelectorAll('.ab-chat-picker button')].some((button) => button.textContent.trim() === 'Latest (Ep 28)')`,
+      10_000,
+    ),
+    'no Latest in the picker',
+  )
+  await pressRoom('General', 'anime:154587:all')
+  await watchTurns(500)
+  await pressRoom('Latest (Ep 28)', 'anime:154587:ep:28')
+  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Latest played no turn')
+  assert.equal(
+    await browser.evaluate(`document.querySelector('dialog.ab-card.is-landed') === null`),
+    true,
+    'the card landed while held',
+  )
+  await browser.evaluate(`(() => {
+    const card = document.querySelector('dialog.ab-card')
+    window.__escAt = null
+    window.__closedAt = null
+    window.__turnRate = null
+    addEventListener('keydown', () => {
+      window.__escAt = performance.now()
+      requestAnimationFrame(() => {
+        window.__turnRate = document.querySelector('.ab-chat-turn')?.getAnimations()[0]?.playbackRate ?? null
+      })
+    }, { capture: true, once: true })
+    const closing = new MutationObserver(() => {
+      if (card.open) return
+      closing.disconnect()
+      window.__closedAt = performance.now()
+    })
+    closing.observe(card, { attributes: true, attributeFilter: ['open'] })
+    return true
+  })()`)
+  await browser.press('Escape')
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
+    'the title card did not close',
+  )
+  const { took, turnRate } = await browser.evaluate<{ took: number; turnRate: number | null }>(
+    `({ took: window.__closedAt - window.__escAt, turnRate: window.__turnRate })`,
+  )
+  const off: string[] = []
+  // 100 ms of opening, undone at twice the speed: about 50 ms, give or take a few frames.
+  if (!(took >= 25 && took <= 150))
+    off.push(`closed ${Math.round(took)} ms after Esc, not about 50 ms`)
+  if (turnRate !== 1)
+    off.push(`the turn played at ${turnRate} as the card closed, not on as it was`)
+  assert.deepEqual(off, [])
+})
+
 // Last: the file's chat server refused nothing for its limits, which every check here shares, so
 // that a limit hit by chance names itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {
