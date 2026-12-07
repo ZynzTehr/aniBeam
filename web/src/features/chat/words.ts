@@ -26,6 +26,15 @@ export const WORDS = {
   signIn: 'Sign in to post',
   signedIn: 'You’re signed in.',
   signedInAs: (handle: string) => `Signed in as ${handle}`,
+  // The composer (fixed choice 20, D18), in the lab's words: its box's name and hint, Post, its
+  // count, and its line over the room's foot.
+  message: 'Message',
+  sayAbout: (room: string) => `Say something about ${room}`,
+  post: 'Post',
+  count: (count: number) => `${count} / 500`,
+  sending: 'Sending…',
+  postWait: (seconds: number) => `Slow down: you can post again in ${seconds} s.`,
+  noAnswer: 'This may not have posted. Check the list before you send it again.',
 
   // The sign-in sheet (D6 A, fixed choice 39), in the lab's words: its title is signIn's.
   sheetLine: 'Sign in with Google to post. AniBeam keeps your handle, never your email.',

@@ -7,6 +7,7 @@ import { titleQuery, type Title } from '../anime/queries.ts'
 import type { Account } from '../signin/account.ts'
 import { loadAccount, meOf, remember, remembered } from './account.ts'
 import { chatServer } from './address.ts'
+import { Composer } from './Composer.tsx'
 import type { Me } from './me.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
@@ -219,6 +220,11 @@ export function ChatScene({
     }
   }, [session])
   useEffect(() => session.room(key), [session, key])
+  // Signed in, the socket connects again, as the server reads a token only as a socket connects:
+  // so the composer's sends go as the user, not as the reader the socket opened as.
+  useEffect(() => {
+    if (account) session.renew()
+  }, [session, account])
   // What the announcer says (see RoomHistory), and how many times it has been told: each time is a
   // new item in it, so that words the same as the last are heard again, which a change to the
   // same words would not be (React would leave the page as it was).
@@ -285,6 +291,7 @@ export function ChatScene({
             roomKey={roomKey(media.id, room)}
             name={roomName(room)}
             session={session}
+            own={me?.handle ?? null}
             onFirst={() => signIn.current?.focus()}
             onHeard={hear}
           />
@@ -317,16 +324,25 @@ export function ChatScene({
                   ? REFUSALS['handle-required']
                   : WORDS.signedIn}
           </p>
-          {(!account || me?.handle === null) && (
-            <button
-              ref={signIn}
-              type="button"
-              className="ab-chat-sign-in"
-              aria-haspopup="dialog"
-              onClick={() => setSheet(true)}
-            >
-              {account ? WORDS.pickHandle : WORDS.signIn}
-            </button>
+          {me?.handle ? (
+            // A composer of each room's own: text typed in one room never goes to another.
+            <Composer
+              key={room}
+              name={roomName(room)}
+              send={(body) => session.send(roomKey(media.id, room), body)}
+            />
+          ) : (
+            (!account || me?.handle === null) && (
+              <button
+                ref={signIn}
+                type="button"
+                className="ab-chat-sign-in"
+                aria-haspopup="dialog"
+                onClick={() => setSheet(true)}
+              >
+                {account ? WORDS.pickHandle : WORDS.signIn}
+              </button>
+            )
           )}
         </div>
       )}

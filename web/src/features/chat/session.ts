@@ -21,8 +21,14 @@
 // to the front). Out for over 1 s once it had connected, it says Reconnecting. Each new connection
 // joins the room again, and its listeners hear the answer, so the room asks for its newest page
 // again then, after the join, never before (fixed choice 15).
+//
+// From the plan's PR 4, a signed-in user posts through it too (send()): the server answers the
+// sender in its ack alone, and sends the message to the room's other sockets, so the session hands
+// the ack's message to the room's listeners, as the sender's own. And as someone signs in, the
+// socket connects again (renew()), as the server reads a token only as a socket connects.
 
 import { isMessage, type Message } from './history.ts'
+import type { Refusal } from './words.ts'
 
 /** A join's or a leave's answer, as the chat server sends it (server/src/sockets/rooms.ts). */
 type Answer = { ok?: true; error?: string } | null | undefined
@@ -53,13 +59,18 @@ export interface RoomSocket {
   connect(): unknown
   disconnect(): unknown
   /** The event sent, its answer awaited for at most `ms`, or refused as the socket drops. */
-  timeout(ms: number): { emitWithAck(event: 'join' | 'leave', payload: object): Promise<unknown> }
+  timeout(ms: number): {
+    emitWithAck(event: 'join' | 'leave' | 'message:send', payload: object): Promise<unknown>
+  }
 }
 
 /** What a room's part of the scene hears from the session, for its room alone. */
 export interface RoomListener {
-  /** A new message in the room, as the server sends it to the room's sockets: message:new. */
-  message(message: Message): void
+  /**
+   * A new message in the room, as the server sends it to the room's sockets (message:new), or the
+   * sender's own, `own`, from its send's answer.
+   */
+  message(message: Message, own?: boolean): void
   /** The room's join answered, on a connection: what came before it may be missing. */
   joined(): void
 }
@@ -69,6 +80,16 @@ export const ANSWER_MS = 10_000
 
 /** How long a socket that had connected is out before the scene says Reconnecting. */
 export const RECONNECTING_MS = 1_000
+
+/**
+ * How long a send waits for its answer: then the composer says it may not have posted, and nothing
+ * sends it again (D18). socket.io-client takes a send that times out out of what it waits to send,
+ * so a send made while the socket was out never goes later either.
+ */
+export const SEND_MS = 10_000
+
+/** A send's answer: the message, saved; or why not, by its code; or 'no-answer' within SEND_MS. */
+export type Sent = { message: Message } | Refusal
 
 /** The waits before trying again after each refusal in a row, the last for every one after. */
 export const RETRY_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
@@ -281,6 +302,43 @@ export function chatSession(
       // socket.io-client's own wait before its next try ends, and it tries at once.
       if (made.active) made.disconnect()
       made.connect()
+    },
+    /**
+     * Connects the socket again, at once, as someone signs in: the server reads a token only as a
+     * socket connects, and the new connect sends theirs.
+     */
+    renew() {
+      const made = socket
+      if (!made) return
+      signedOut = renewed = false
+      if (link.signedOut) tell({ signedOut: false })
+      made.disconnect()
+      made.connect()
+    },
+    /**
+     * Sends `body` to the room `roomKey`, once, never again by itself: its answer, the message as
+     * saved, which the room's listeners hear as the sender's own, or why not.
+     */
+    send(roomKey: string, body: string): Promise<Sent> {
+      const made = socket
+      if (!made) return Promise.resolve({ error: 'no-answer' })
+      return made
+        .timeout(SEND_MS)
+        .emitWithAck('message:send', { roomKey, body, spoiler: false })
+        .then(
+          (answer) => {
+            const { message, error, retryAfterMs } = (answer ?? {}) as Record<string, unknown>
+            if (isMessage(message)) {
+              if (socket === made)
+                for (const listener of listeners.get(message.roomKey) ?? [])
+                  listener.message(message, true)
+              return { message }
+            }
+            if (typeof error !== 'string') return { error: 'server-error' }
+            return typeof retryAfterMs === 'number' ? { error, retryAfterMs } : { error }
+          },
+          () => ({ error: 'no-answer' }),
+        )
     },
     /** Whether the socket is connected: a room asked for now is joined in a moment. */
     connected: () => socket?.connected === true,

@@ -5,6 +5,7 @@ import {
   chatSession,
   RECONNECTING_MS,
   RETRY_MS,
+  SEND_MS,
   type Auth,
   type Link,
   type RoomSocket,
@@ -25,7 +26,8 @@ const MAX_ROOMS = 5
  * itself), or else connects it. `active` is as socket.io-client's: true from connect() until the
  * client disconnects it, the server refuses it or ends it. Dropped beneath it, socket.io-client
  * waits to try again by itself, which a check does with back(), and connect() does nothing
- * meanwhile, as socket.io-client's does while it waits.
+ * meanwhile, as socket.io-client's does while it waits. A message:send is answered with the next of
+ * `answers`, or never with none, when socket.io-client gives up on it after the timeout's ms.
  */
 class FakeSocket implements RoomSocket {
   connected = false
@@ -35,6 +37,7 @@ class FakeSocket implements RoomSocket {
   log: string[] = []
   sent: object[] = []
   refusing: string[] = []
+  answers: object[] = []
   #auth: Auth
   #waiting = false
   #listeners = new Map<string, ((payload?: unknown) => void)[]>()
@@ -106,10 +109,20 @@ class FakeSocket implements RoomSocket {
     this.#out.clear()
     this.#emit('disconnect', reason)
   }
-  timeout() {
+  timeout(ms: number) {
     return {
-      emitWithAck: (event: 'join' | 'leave', { roomKey }: { roomKey?: string }) =>
+      emitWithAck: (
+        event: 'join' | 'leave' | 'message:send',
+        { roomKey, body }: { roomKey?: string; body?: string },
+      ) =>
         new Promise<unknown>((resolve, reject) => {
+          if (event === 'message:send') {
+            this.log.push(`send ${roomKey} ${body}`)
+            const answer = this.answers.shift()
+            if (answer) setImmediate(() => resolve(answer))
+            else setTimeout(() => reject(new Error('operation has timed out')), ms)
+            return
+          }
           this.log.push(`${event} ${roomKey}`)
           this.#out.add(reject)
           setImmediate(() => {
@@ -525,6 +538,77 @@ test('stopped while waiting to try again, it never tries, and says nothing', (t)
   tick(30_000)
   assert.equal(socket.log.filter((line) => line === 'connect').length, 2)
   assert.equal(socket.active, false)
+})
+
+test('a send goes once, its answer the message, which the room’s listeners hear as the sender’s own; a refusal comes back by its code', async () => {
+  const { session: chat, sockets } = session()
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  const heard: [number, boolean | undefined][] = []
+  chat.listen(ROOM(5), { message: (message, own) => heard.push([message.id, own]), joined() {} })
+  const message: Message = {
+    id: 7,
+    roomKey: ROOM(5),
+    handle: 'rei',
+    body: 'Episode 5 was beautiful',
+    spoiler: false,
+    createdAt: '2026-12-07T10:00:00.000Z',
+  }
+  sockets[0].answers.push(
+    { ok: true, message },
+    { error: 'rate-limited', retryAfterMs: 4_200 },
+    { error: 'message-blocked' },
+  )
+  assert.deepEqual(await chat.send(ROOM(5), 'Episode 5 was beautiful'), { message })
+  assert.deepEqual(heard, [[7, true]])
+  assert.deepEqual(await chat.send(ROOM(5), 'six'), { error: 'rate-limited', retryAfterMs: 4_200 })
+  assert.deepEqual(await chat.send(ROOM(5), 'that ending'), { error: 'message-blocked' })
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [
+      `send ${ROOM(5)} Episode 5 was beautiful`,
+      `send ${ROOM(5)} six`,
+      `send ${ROOM(5)} that ending`,
+    ],
+  )
+  assert.deepEqual(heard, [[7, true]], 'a refusal reached the room')
+})
+
+test('a send with no answer in 10 s says so, and is never sent again', async (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets } = session()
+  chat.start()
+  let sent: unknown = null
+  void chat.send(ROOM(5), 'hello?').then((answer) => (sent = answer))
+  tick(SEND_MS - 1)
+  await settled()
+  assert.equal(sent, null, 'it gave up before 10 s')
+  tick(1)
+  await settled()
+  assert.deepEqual(sent, { error: 'no-answer' })
+  tick(60_000)
+  await settled()
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [`send ${ROOM(5)} hello?`],
+    'the send went again',
+  )
+})
+
+test('renew() connects the socket again at once, with the token of the moment, and joins its room again', async () => {
+  let token: string | null = null
+  const { session: chat, sockets, joined } = session(async () => token)
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = 'dev:rei'
+  chat.renew()
+  await settled()
+  assert.equal(sockets.length, 1)
+  assert.deepEqual(sockets[0].sent, [{}, { token: 'dev:rei' }])
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  assert.equal(sockets[0].connected, true)
 })
 
 test('on a new connection the room is joined first, and its newest page asked for after the join’s answer, never before', async () => {

@@ -39,6 +39,7 @@ export function RoomHistory({
   roomKey,
   name,
   session,
+  own,
   onFirst,
   onHeard,
 }: {
@@ -47,6 +48,8 @@ export function RoomHistory({
   /** The room's name: General, or Episode 5. */
   name: string
   session: ChatSession
+  /** The signed-in user's handle, whose messages show as their own, or null. */
+  own: string | null
   onFirst: () => void
   /** Puts words in the scene's announcer, or takes them out with ''. */
   onHeard: (words: string) => void
@@ -65,8 +68,9 @@ export function RoomHistory({
     store.current = room
     const heard = announcer(onHeard)
     const off = session.listen(roomKey, {
-      message(message) {
-        if (room.live(message)) heard.heard(message)
+      // Your own, from your send's answer, shows but is not read back to you (fixed choice 19).
+      message(message, mine) {
+        if (room.live(message) && !mine) heard.heard(message)
       },
       // A first page that failed is asked for again as the join is answered (history.ts), and
       // Try again goes: if it had focus, it hands focus on, as when pressed.
@@ -135,6 +139,7 @@ export function RoomHistory({
     <MessageList
       name={name}
       state={state}
+      own={own}
       onSpot={toSpot}
       onEarlier={() => void store.current?.earlier()}
     />
@@ -168,11 +173,13 @@ const lineOf = (failure: Failure | null) =>
 function MessageList({
   name,
   state,
+  own,
   onSpot,
   onEarlier,
 }: {
   name: string
   state: RoomState
+  own: string | null
   /** Given the list, where focus goes as Try again hands it on (see RoomHistory). */
   onSpot: (list: HTMLElement) => void
   onEarlier: () => void
@@ -336,6 +343,7 @@ function MessageList({
             key={message.id}
             message={message}
             same={messages[i - 1]?.handle === message.handle}
+            own={message.handle === own}
             now={now}
             tab={tab(`${message.id}`)}
             onFocus={() => setActive(`${message.id}`)}
@@ -362,12 +370,15 @@ function MessageList({
 function Panel({
   message,
   same,
+  own,
   now,
   tab,
   onFocus,
 }: {
   message: Message
   same: boolean
+  /** Whether it is the signed-in user's own, shown in red. */
+  own: boolean
   now: number
   /** 0 for the message the keyboard is on, the list's one Tab stop, else -1. */
   tab: number
@@ -380,6 +391,7 @@ function Panel({
       className="ab-chat-msg"
       data-id={id}
       data-same={same || undefined}
+      data-own={own || undefined}
       tabIndex={tab}
       onFocus={onFocus}
     >

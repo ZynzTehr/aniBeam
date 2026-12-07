@@ -398,9 +398,92 @@
 /* Where the composer will be: who is reading, and Sign in to post, the composer's height, clear of
    an iPhone's home bar. */
 .ab-chat-foot {
+  position: relative;
   display: grid;
   gap: 6px;
   padding: 0 0 calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* The composer (see Composer): the text box, which grows to four lines, in 16px text so an iPhone
+   doesn't zoom, its count from 450, and Post. */
+.ab-chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ab-chat-composer textarea {
+  min-width: 0;
+  min-height: 48px;
+  flex: 1;
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 16px / 1.4 var(--body);
+  resize: none;
+}
+
+/* The hint stays on one line, cut short where the box is narrow. */
+.ab-chat-composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-chat-composer textarea:focus-visible,
+.ab-chat-post:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-chat-count {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ab-chat-count[data-over] {
+  color: var(--hot-text);
+}
+
+.ab-chat-post {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font: 800 16px var(--body);
+  cursor: pointer;
+}
+
+.ab-chat-post[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Over the room's foot: Sending, or why a message didn't post. Its status is there all along,
+   empty, so it takes no room and moves nothing as it comes and goes. */
+.ab-chat-said {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  margin: 0 0 6px;
+}
+
+.ab-chat-said:not(:empty) {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
 .ab-chat-who {
