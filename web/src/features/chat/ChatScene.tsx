@@ -31,12 +31,15 @@ function address(room: Room | undefined) {
  * its own each time (forceNew), never one socket.io-client keeps for the address, which a scene
  * gone could leave behind. Its auth, the session's, is asked for at each connect, a reconnect too,
  * so that from the plan's PR 4 each sends the sign-in's token of the moment; signed out, none.
+ * Each connect tries a WebSocket first, and long-polling (plain HTTP requests) if that fails, as on
+ * a school or office network that blocks WebSockets (the plan's D12 A, tryAllTransports).
  */
 const openSocket = (auth: Auth) =>
   io(chatServer, {
     autoConnect: false,
     forceNew: true,
-    transports: ['websocket'],
+    transports: ['websocket', 'polling'],
+    tryAllTransports: true,
     auth,
   })
 

@@ -4,23 +4,32 @@
 // messages" (features/chat/RoomHistory.tsx). The page's chat is the file's own chat server (see
 // chatServer.ts), whose test route seeds a message as if posted in another tab. Frieren's card is
 // recorded (title-154587.json), with its 28 episodes in the long-series picker. Episode 20 holds
-// 60 messages, enough to scroll.
+// 60 messages, enough to scroll. A second chat server refuses WebSockets (DEMO_TRANSPORTS=polling),
+// as a strict network does (the plan's D12).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { BASE_URL, Browser, poll } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
 
 let server: ChatServer
+let strict: ChatServer
 let browser: Browser
 // The page's WebSockets to the chat server, from the browser's start: each made, and each closed;
 // and what came over them, each frame's text.
 const sockets = { made: [] as string[], closed: [] as string[] }
 const frames: string[] = []
+// The page's polling requests to the chat servers (Socket.IO's transport=polling), by host.
+const polls: string[] = []
+// The identifier of the script that points each page at a chat server (see ChatServer.use).
+let pointing: string | undefined
 before(async () => {
-  server = await ChatServer.start()
+  ;[server, strict] = await Promise.all([
+    ChatServer.start(),
+    ChatServer.start({ DEMO_TRANSPORTS: 'polling' }),
+  ])
   for (let i = 1; i <= 60; i++) await server.seed(ROOM(20), ['nao', 'kaito'][i % 2], `Older ${i}`)
   browser = await Browser.open()
-  await server.use(browser)
+  ;({ identifier: pointing } = await server.use(browser))
   const host = new URL(server.address).host
   browser.onEvent('Network.webSocketCreated', ({ requestId, url }) => {
     if (new URL(url).host === host) sockets.made.push(requestId)
@@ -31,13 +40,18 @@ before(async () => {
   browser.onEvent('Network.webSocketFrameReceived', ({ response }) =>
     frames.push(response.payloadData),
   )
+  browser.onEvent('Network.requestWillBeSent', ({ request }) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/socket.io/' && url.searchParams.get('transport') === 'polling')
+      polls.push(url.host)
+  })
   await browser.send('Network.enable')
 })
 after(async () => {
   try {
     await browser?.close()
   } finally {
-    await server?.stop()
+    await Promise.all([server?.stop(), strict?.stop()])
   }
 })
 
@@ -208,8 +222,37 @@ test('a message come live while the history is on its way shows once as the hist
   assert.deepEqual(await browser.evaluate(BODIES), [body, 'After it.'])
 })
 
-// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
-// itself here (fixed choice 26).
-test('the chat server refused no connection and no request', async () => {
+test('where WebSockets are allowed, the socket opens one first and never polls', async () => {
+  const from = sockets.made.length
+  await openLive(25)
+  assert.ok(sockets.made.length > from, 'no WebSocket opened')
+  assert.deepEqual(
+    polls.filter((host) => host === new URL(server.address).host),
+    [],
+  )
+})
+
+test('where the server refuses WebSockets, as a strict network does, the socket polls instead, and a message posted while the reader watches shows, once', async () => {
+  await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pointing })
+  ;({ identifier: pointing } = await strict.use(browser))
+  try {
+    await openLive(26)
+    await strict.seed(ROOM(26), 'aki', 'Over polling.')
+    assert.ok(
+      await browser.waitFor(`${BODIES}.includes('Over polling.')`, 5000),
+      'the message never showed',
+    )
+    assert.equal(await shown('Over polling.'), 1)
+    assert.ok(polls.includes(new URL(strict.address).host), 'it never polled')
+  } finally {
+    await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pointing })
+    ;({ identifier: pointing } = await server.use(browser))
+  }
+})
+
+// Last: the file's chat servers refused nothing for their limits, so that a limit hit by chance
+// names itself here (fixed choice 26).
+test('the chat servers refused no connection and no request', async () => {
   assert.deepEqual(await server.counts(), { refusedConnections: 0, refusedRequests: 0 })
+  assert.deepEqual(await strict.counts(), { refusedConnections: 0, refusedRequests: 0 })
 })
