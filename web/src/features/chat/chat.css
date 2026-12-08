@@ -8,8 +8,9 @@
    AniList line under it while that shows (see .ab-card-status), and only the room's messages
    scroll, so the bar, the picker and the composer's place at the foot are always in view, never
    under the line. The card scrolls no more meanwhile (ChatScene takes it to its top as the scene
-   opens), so a part the keyboard focuses never scrolls the bar away. */
-.ab-card:has(.ab-chat-scene) {
+   opens), so a part the keyboard focuses never scrolls the bar away. Only while open: closed, the
+   dialog is out of sight at once, as any closed dialog is, not drawn again, whole, until it goes. */
+.ab-card[open]:has(.ab-chat-scene) {
   display: flex;
   flex-direction: column;
   overflow: hidden;

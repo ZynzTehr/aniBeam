@@ -882,6 +882,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // so 23,150 B, and its CSS 3,374 B, 171 B more, so 3,400 B, each the first 50 B step over it. The
 // JS every visit loads 95,259 B, as before, and with chat off 95,216 B. Over the change, the chat
 // 22,905 to 23,143 B (238 B), its CSS 2,766 to 3,374 B (608 B), the JS every visit loads unmoved.
+// Then the review's fixes to it, round 1: the page put back as the card closes, before the browser
+// draws again, and said to be resized, so a phone's header stays as it was, and the closed card no
+// longer drawn until it goes (chat.css): the chat 23,179 B, 36 B more, so 23,200 B, the first 50 B
+// step over it; its CSS 3,379 B, within its 3,400 B. The JS every visit loads 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -889,7 +893,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_150,
+  'the chat': 23_200,
   'the chat’s CSS': 3_400,
   'the sign-in': 24_750,
   'every other file': 500,

@@ -122,15 +122,30 @@ export function ChatScene({
   }, [button])
   // The page behind holds still while the scene shows (the user's pick of 2026-12-08): an iPhone
   // scrolls the page as a text box takes focus, its overflow hidden and all, and left it scrolled
-  // elsewhere. So the page is fixed where it shows, and scrolled back there as the scene goes: by
-  // Close, Details or Back. In the chat's own file, as the code every visit loads has no room.
+  // elsewhere. So the page is fixed where it shows, and put back there once: as the card closes
+  // (its open attribute goes, by ✕ or Esc, before the browser draws again, rather than as the card
+  // goes later), or as the scene goes (Details, Back). Put back, the page says it was resized,
+  // which it was, in effect: a phone's header, which watches the page's scroll (lib/sectionNav),
+  // takes the jump back for that, not for a scroll down, and stays as it was. In the chat's own
+  // file, as the code every visit loads has no room.
   useLayoutEffect(() => {
     const { style } = document.body
     const y = scrollY
+    const card = scene.current?.closest('dialog')
     Object.assign(style, { position: 'fixed', top: `${-y}px`, insetInline: 0 })
-    return () => {
+    let held = true
+    const release = () => {
+      if (!held) return
+      held = false
       style.position = style.top = style.insetInline = ''
       scrollTo(0, y)
+      dispatchEvent(new Event('resize'))
+    }
+    const closing = new MutationObserver(() => card?.open || release())
+    if (card) closing.observe(card, { attributes: true, attributeFilter: ['open'] })
+    return () => {
+      closing.disconnect()
+      release()
     }
   }, [])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])

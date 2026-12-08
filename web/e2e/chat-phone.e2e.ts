@@ -43,10 +43,19 @@ before(async () => {
   for (const handle of ['nao', 'kaito', 'riku']) await server.seed(FRIEREN_ROOM, handle, 'Hi')
   browser = await Browser.open()
   await server.use(browser)
+  // Cowboy Bebop asked for on its own comes as One Piece is; a title from trending, opened from
+  // its panel, comes finished, Bebop's copy with its id (only Frieren's own answer is recorded).
   await browser.rewriteAniList(({ request }: Answer) =>
-    request.query === QUERIES.title && request.variables.id === BEBOP.id
-      ? { status: 200, body: { data: { Media: { ...BEBOP, ...LONG } } } }
-      : null,
+    request.query !== QUERIES.title
+      ? null
+      : request.variables.id === BEBOP.id
+        ? { status: 200, body: { data: { Media: { ...BEBOP, ...LONG } } } }
+        : request.variables.id === 154587
+          ? null
+          : {
+              status: 200,
+              body: { data: { Media: { ...BEBOP, id: request.variables.id, status: 'FINISHED' } } },
+            },
   )
 })
 after(async () => {
@@ -310,7 +319,7 @@ async function room(width: number, height: number) {
   })
   assert.ok(
     await browser.waitFor(
-      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelectorAll('.ab-chat-room[data-live] .ab-chat-msg').length === 5 && document.fonts.status === 'loaded'`,
+      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelectorAll('.ab-chat-room[data-live] .ab-chat-msg').length >= 5 && document.fonts.status === 'loaded'`,
       10_000,
     ),
     'the room never went live with its messages',
@@ -459,6 +468,87 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   await gone('Close with motion allowed')
   seen['after Close, motion allowed'] = await browser.evaluate(PLACE)
   want['after Close, motion allowed'] = moving
+  assert.deepEqual(seen, want)
+})
+
+test('a phone’s header stays as it was, shown or hidden, never once changing, as chat closes by ✕, by Esc, by Details then ✕, and by Back over a page scrolled far down; the card, closed, is out of sight at once; the page is where it was', async () => {
+  const PLACE = `({ y: scrollY, header: document.querySelector('.ab-top').hasAttribute('data-hide') })`
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const [how, header] of [
+    ['✕', 'shown'],
+    ['Esc', 'shown'],
+    ['Details, then ✕', 'shown'],
+    ['Back', 'shown'],
+    ['✕', 'hidden'],
+    ['Back', 'hidden'],
+  ]) {
+    await browser.forget()
+    await browser.load({ ...PHONE, reduceMotion: true })
+    assert.ok(await browser.titlesShown(), 'no titles showed')
+    // Far down the page, then a little way on, as a visitor does: a phone's header hides on the
+    // way down, and shows again on the way back up. The sixth trending panel ends in view.
+    const panel = `document.querySelectorAll('.ab-grid .ab-link')[5]`
+    await browser.evaluate(
+      `scrollTo({ top: ${panel}.getBoundingClientRect().top + scrollY - ${header === 'shown' ? 100 : 500}, behavior: 'instant' }); true`,
+    )
+    await browser.evaluate(FRAMES)
+    for (let i = 0; i < 6; i++) {
+      await browser.evaluate(
+        `scrollBy({ top: ${header === 'shown' ? -40 : 40}, behavior: 'instant' }); true`,
+      )
+      await browser.evaluate(FRAMES)
+    }
+    const before = await browser.evaluate<{ y: number; header: boolean }>(PLACE)
+    assert.ok(
+      before.y > 600 && before.header === (header === 'hidden'),
+      `the header isn't ${header} far down: ${JSON.stringify(before)}`,
+    )
+    // Each time the header hides or shows from here on; and whether the card, as it closes, is
+    // still drawn.
+    await browser.evaluate(`(() => {
+      window.abHeader = []
+      window.abDrawn = []
+      const top = document.querySelector('.ab-top')
+      new MutationObserver(() => abHeader.push(top.hasAttribute('data-hide') ? 'hidden' : 'shown')).observe(top, { attributes: true, attributeFilter: ['data-hide'] })
+      return true
+    })()`)
+    await browser.evaluate(`${panel}.click(); true`)
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000))
+    await browser.evaluate(`(() => {
+      const card = ${CARD}
+      new MutationObserver(() => card.open || abDrawn.push(getComputedStyle(card).display)).observe(card, { attributes: true, attributeFilter: ['open'] })
+      return true
+    })()`)
+    await press('Chat about it')
+    assert.ok(await browser.waitFor(SCENE, 10_000), 'Chat about it opened no scene')
+    await browser.evaluate(FRAMES)
+    if (how === 'Esc') await browser.press('Escape')
+    else if (how === 'Back') await browser.evaluate(`history.back(); true`)
+    else {
+      if (how !== '✕') {
+        await browser.evaluate(
+          `document.querySelector('.ab-chat-bar > .ab-chat-chip').focus(); true`,
+        )
+        await browser.press('Enter')
+        assert.ok(await browser.waitFor(`!${SCENE}`, 5000), 'Details left the scene')
+      }
+      await browser.evaluate(`${CLOSE}.click(); true`)
+    }
+    assert.ok(
+      await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
+      `${how} left the card open`,
+    )
+    for (let i = 0; i < 3; i++) await browser.evaluate(FRAMES)
+    const where = `${how}, the header ${header}`
+    seen[where] = {
+      ...(await browser.evaluate<object>(PLACE)),
+      changes: await browser.evaluate('abHeader'),
+      drawnClosed: await browser.evaluate('abDrawn'),
+    }
+    // Back takes the card away open, never closing it.
+    want[where] = { ...before, changes: [], drawnClosed: how === 'Back' ? [] : ['none'] }
+  }
   assert.deepEqual(seen, want)
 })
 
