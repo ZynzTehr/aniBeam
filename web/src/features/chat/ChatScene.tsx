@@ -11,7 +11,7 @@ import { Composer } from './Composer.tsx'
 import type { Me } from './me.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
-import { roomIn, roomKey, roomsOf, type Room } from './rooms.ts'
+import { roomIn, roomKey, roomsOf, runOf, type Room } from './rooms.ts'
 import { chatSession, type Auth, type Link } from './session.ts'
 import { SignInSheet } from './SignInSheet.tsx'
 import { REFUSALS, roomName, WORDS } from './words.ts'
@@ -138,7 +138,8 @@ export function ChatScene({
   // for hours or days, so it is most often there already. Until it comes, General is the one room.
   const waiting = roomsOf(media).picker === 'waiting'
   const asked = useQuery({ ...titleQuery(media.id), enabled: waiting })
-  const { picker, aired } = roomsOf(waiting && asked.data ? asked.data : media)
+  const title = waiting && asked.data ? asked.data : media
+  const { picker, aired } = roomsOf(title)
   // Forward to the entry a closed trailer left ahead of the card (see TitleCard's pushTrailer) goes
   // Back again while the scene shows, as the trailer has no place over chat; the card, which hears
   // it first, opens no trailer then (see TitleCard). Listeners added after this one don't hear it.
@@ -305,7 +306,9 @@ export function ChatScene({
           <small>{WORDS.sceneLabel}</small> {titleOf(media)}
         </h2>
       </div>
-      {picker !== 'none' && <Picker kind={picker} aired={aired} room={room} onPick={pick} />}
+      {picker !== 'none' && (
+        <Picker kind={picker} aired={aired} run={runOf(title)} room={room} onPick={pick} />
+      )}
       <div className="ab-chat-room" data-live={(key !== null && joined === key) || undefined}>
         {/* While the socket is out: Reconnecting, or why the server refused it and when chat tries
             again, with Try again, which tries at once. Over the room's top, so nothing in the room

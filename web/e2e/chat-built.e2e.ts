@@ -179,7 +179,12 @@ const BODIES = `[...document.querySelectorAll('.ab-chat-msg .ab-chat-text')].map
 /** The open card's button whose words are `name`, pressed with the keyboard. */
 async function press(name: string, within = 'dialog.ab-card[open]') {
   const found = await browser.evaluate<boolean>(`(() => {
-    const button = [...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((button) => button.textContent.trim() === ${JSON.stringify(name)})
+    const named = (button) => {
+      const copy = button.cloneNode(true)
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+      return button.getAttribute('aria-label') ?? copy.textContent.trim()
+    }
+    const button = [...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((button) => named(button) === ${JSON.stringify(name)})
     button?.focus()
     return Boolean(button)
   })()`)

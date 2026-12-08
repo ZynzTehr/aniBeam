@@ -100,135 +100,284 @@
   outline-offset: 2px;
 }
 
-/* The episode picker (see Picker): its rooms, General first, the open one filled in ink. On a
-   wide card the chips wrap onto rows beside General, all in view. */
+/* The episode strip (see Picker, the user's pick on 2026-12-07): General pinned at the start, then
+   the episodes, one row of inked tiles beside it, which scrolls sideways, with room inside it for a
+   tile's focus ring and its tilt. It keeps its height with General alone, so nothing under it
+   moves as the episodes join. An edge with more beyond it fades, under a small arrow that pages
+   the row on or back for a mouse, over the row's end, taking no room. A touch screen draws no
+   arrows (the user's pick, 2026-12-05): a finger swipes the row, and the fade says there is more. */
 .ab-chat-picker {
-  display: flex;
-  flex-wrap: wrap;
+  position: relative;
+  z-index: 5;
+  display: grid;
+  min-height: 74px;
+  grid-auto-flow: column;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 4px;
 }
 
-.ab-chat-row,
-.ab-chat-chips {
-  display: contents;
+.ab-chat-row {
+  position: relative;
+  min-width: 0;
 }
 
-.ab-chat-page {
+.ab-chat-tiles {
+  display: flex;
+  gap: 3px;
+  padding: 10px 6px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.ab-chat-tiles::-webkit-scrollbar {
   display: none;
 }
 
-/* On a narrow card, General stands pinned at the start, and the chips are one row of their own
-   beside it, which scrolls sideways, with room inside it for a chip's focus ring. An edge with
-   more beyond it fades, under its arrow, which pages the row on or back for a mouse. A touch
-   screen draws no arrows (the user's pick, 2026-12-05): a finger swipes the row, the fade says
-   there is more, and the arrows covered the chips they stood over. */
-@media (max-width: 820px) {
-  .ab-chat-picker:has(.ab-chat-row) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-  }
+.ab-chat-tiles[data-back] {
+  mask-image: linear-gradient(to right, transparent 4px, #000 22px);
+}
 
-  .ab-chat-row {
-    position: relative;
-    display: block;
-    min-width: 0;
-  }
+.ab-chat-tiles[data-on] {
+  mask-image: linear-gradient(to left, transparent 4px, #000 22px);
+}
 
-  .ab-chat-chips {
-    position: relative;
-    display: flex;
-    gap: 8px;
-    margin: -6px 0;
-    padding: 6px 8px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
+.ab-chat-tiles[data-back][data-on] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 4px,
+    #000 22px calc(100% - 22px),
+    transparent calc(100% - 4px)
+  );
+}
 
-  .ab-chat-chips::-webkit-scrollbar {
+.ab-chat-page {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0 0 2px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font: 800 18px / 1 var(--body);
+  translate: 0 -50%;
+  cursor: pointer;
+}
+
+/* Inside the row's ends, clear of General's focus ring, and JUMP's, which reach 2px into it. */
+.ab-chat-page[data-way='back'] {
+  left: 2px;
+}
+
+.ab-chat-page[data-way='on'] {
+  right: 2px;
+}
+
+@media (pointer: coarse) {
+  .ab-chat-page {
     display: none;
   }
-
-  .ab-chat-chips[data-back] {
-    mask-image: linear-gradient(to right, transparent 8px, #000 56px);
-  }
-
-  .ab-chat-chips[data-on] {
-    mask-image: linear-gradient(to left, transparent 8px, #000 56px);
-  }
-
-  .ab-chat-chips[data-back][data-on] {
-    mask-image: linear-gradient(
-      to right,
-      transparent 8px,
-      #000 56px calc(100% - 56px),
-      transparent calc(100% - 8px)
-    );
-  }
-
-  .ab-chat-page {
-    position: absolute;
-    top: 0;
-    display: grid;
-    width: 44px;
-    height: 44px;
-    place-items: center;
-    padding: 0 0 3px;
-    border: 3px solid var(--ink);
-    border-radius: 50%;
-    background: #fff;
-    color: var(--ink);
-    font: 800 24px / 1 var(--body);
-    cursor: pointer;
-  }
-
-  .ab-chat-page[data-way='back'] {
-    left: 0;
-  }
-
-  .ab-chat-page[data-way='on'] {
-    right: 0;
-  }
-
-  @media (pointer: coarse) {
-    .ab-chat-page {
-      display: none;
-    }
-  }
 }
 
-/* A page of the row slides there, where motion is allowed (see components.css's motion gate). */
-@media (prefers-reduced-motion: no-preference) {
-  :where(:root:not([data-motion='reduce'])) {
-    .ab-chat-chips {
-      scroll-behavior: smooth;
-    }
-  }
+/* A tile: a small label over a big number, a manga panel's ink and shadow; 44px wide, two
+   digits and all, so five show on a 390px phone, wider for more, and 56px tall. The open room's is inked solid, tilted, with a hot shadow and halftone dots. */
+.ab-chat-tile {
+  position: relative;
+  display: grid;
+  min-width: 44px;
+  height: 56px;
+  flex: none;
+  place-content: center;
+  justify-items: center;
+  gap: 1px;
+  padding: 0 2px;
+  border: 3px solid var(--ink);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font: 400 20px / 1 var(--display);
+  cursor: pointer;
 }
 
-.ab-chat-chip[aria-pressed='true'] {
-  background: var(--ink);
+.ab-chat-tile small {
+  color: #6b6b6b;
+  font: 800 9px / 1 var(--body);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.ab-chat-tile b {
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+
+.ab-chat-long {
+  font-size: 13px;
+}
+
+.ab-chat-general {
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.ab-chat-tile[aria-pressed='true'] {
+  z-index: 1;
+  background:
+    linear-gradient(135deg, var(--ink) 42%, transparent 82%),
+    radial-gradient(var(--hot) 1px, transparent 1.5px) 0 0 / 5px 5px,
+    var(--ink);
   color: #fff;
+  box-shadow: 3px 3px 0 var(--hot);
+  transform: rotate(-4deg);
 }
 
-.ab-chat-chip:disabled {
+.ab-chat-tile[aria-pressed='true'] small {
+  color: var(--hot);
+}
+
+/* A sticker at a tile's corner: NEW!, FIN, and SOON on the greyed tile of an episode not out yet,
+   which is no button. */
+.ab-chat-tile i {
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  right: -6px;
+  padding: 1px 5px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--sun);
+  color: var(--ink);
+  font: 800 10px / 1.2 var(--body);
+  letter-spacing: 0.04em;
+  transform: rotate(9deg);
+}
+
+.ab-chat-soon {
   border-style: dashed;
+  background: none;
+  box-shadow: none;
   color: #6b6b6b;
   cursor: default;
 }
 
-.ab-chat-episode {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 800;
+.ab-chat-soon i {
+  border-color: #6b6b6b;
+  background: #fff;
+  color: #6b6b6b;
 }
 
-.ab-chat-episode select {
+/* BACK and MORE, past 100 aired: dashed, the hundred they show in small type. */
+.ab-chat-step {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.ab-chat-step b {
+  font: 800 12px / 1.1 var(--body);
+}
+
+/* JUMP, in sun yellow at the strip's end, inked while its balloon is open. */
+.ab-chat-jump {
+  background: var(--sun);
+}
+
+.ab-chat-jump small {
+  color: var(--ink);
+}
+
+.ab-chat-jump[aria-expanded='true'] {
+  background: var(--ink);
+  color: #fff;
+  box-shadow: 3px 3px 0 var(--hot);
+}
+
+.ab-chat-jump[aria-expanded='true'] small {
+  color: var(--sun);
+}
+
+/* Its balloon, a speech balloon off JUMP, over the room's top. */
+.ab-chat-balloon {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: min(310px, 100%);
+  gap: 8px;
+  padding: 12px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.ab-chat-balloon::before,
+.ab-chat-balloon::after {
+  position: absolute;
+  top: -13px;
+  right: 16px;
+  width: 20px;
+  height: 13px;
+  background: var(--ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  content: '';
+}
+
+.ab-chat-balloon::after {
+  top: -8px;
+  right: 19px;
+  width: 14px;
+  height: 9px;
+  background: #fff;
+}
+
+.ab-chat-balloon h3 {
+  margin: 0;
+  font: 400 18px / 1.1 var(--display);
+}
+
+.ab-chat-balloon h3 span {
+  margin-left: 6px;
+  color: var(--hot-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Too narrow for its kana beside its words, the heading goes without them. */
+@media (max-width: 340px) {
+  .ab-chat-balloon h3 span {
+    display: none;
+  }
+}
+
+/* Never as wide as its box's own width, which Safari draws wider than Chrome when empty (#58):
+   its column may shrink below the box's width, and so may the form itself, should WebKit size its
+   column to the box's width all the same. */
+.ab-chat-balloon form {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ab-chat-balloon div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ab-chat-balloon input {
+  min-width: 0;
   min-height: 44px;
-  padding: 0 8px;
+  flex: 1;
+  padding: 0 10px;
   border: 3px solid var(--ink);
   border-radius: 10px;
   background: #fff;
@@ -236,9 +385,97 @@
   font: 800 16px var(--body);
 }
 
-.ab-chat-episode select:focus-visible {
+.ab-chat-balloon input[aria-invalid] {
+  border-color: var(--hot-deep);
+}
+
+.ab-chat-balloon input:focus-visible {
   outline: 4px solid var(--hot);
   outline-offset: 2px;
+}
+
+.ab-chat-balloon p {
+  margin: 0;
+  color: var(--hot-text);
+  font-size: 13px;
+}
+
+/* Saying nothing yet, its line takes no room, its gap given back. */
+.ab-chat-balloon p:empty {
+  margin-top: -8px;
+}
+
+.ab-chat-go {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* Its hundreds: two rows and half the next show, and more scroll, as a long-running series has
+   dozens, so the balloon stays inside the card on a small phone. Inked rules above and below the
+   scroller say where it cuts a row, so a row cut reads as scrolled, not as one button over
+   another; the half row says there is more. Three columns where each label fits, else two. A
+   ring's room is kept around them, inside the scroller, which draws no scrollbar over it. */
+.ab-chat-balloon .ab-chat-hundreds {
+  display: grid;
+  max-height: 132px;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  margin: 0 -6px;
+  padding: 6px;
+  border-block: 2px solid var(--ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  scrollbar-width: none;
+}
+
+.ab-chat-hundreds::-webkit-scrollbar {
+  display: none;
+}
+
+.ab-chat-hundreds button {
+  justify-content: center;
+  padding: 0 2px;
+  font-size: 13px;
+}
+
+.ab-chat-hundreds [aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-chat-tile:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+/* On a wide card a short strip's tiles wrap onto rows beside General, all in view (the user's pick,
+   2026-12-05); a long one stays one row. */
+@media (min-width: 821px) {
+  .ab-chat-picker:not([data-long]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 3px;
+    padding: 10px 0 8px;
+  }
+
+  .ab-chat-picker:not([data-long]) :is(.ab-chat-row, .ab-chat-tiles) {
+    display: contents;
+  }
+}
+
+/* A page of the row slides there, and a tile tilts as it is pressed, where motion is allowed (see
+   components.css's motion gate). */
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-motion='reduce'])) {
+    .ab-chat-tiles {
+      scroll-behavior: smooth;
+    }
+
+    .ab-chat-tile {
+      transition: transform 0.25s var(--spring);
+    }
+  }
 }
 
 /* The room: its messages, or the picker's line before one is picked. It takes what height the bar,
@@ -301,6 +538,14 @@
 @media (forced-colors: active) {
   .ab-chat-turn {
     display: none;
+  }
+
+  /* A contrast theme paints every tile alike: the open room's is outlined and underlined, and so
+     is the hundred shown among the balloon's. */
+  .ab-chat-tile[aria-pressed='true'],
+  .ab-chat-hundreds [aria-pressed='true'] {
+    border-color: Highlight;
+    text-decoration: underline 3px;
   }
 }
 

@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { episodeFrom } from '../../lib/route.ts'
-import { airedOf, roomIn, roomKey, roomsOf, type Aired } from './rooms.ts'
+import {
+  airedOf,
+  hundredOf,
+  hundredsIn,
+  jumpTo,
+  roomIn,
+  roomKey,
+  roomsOf,
+  runOf,
+  spanOf,
+  type Aired,
+} from './rooms.ts'
 
 // Titles as AniList gives them, each with the fields the rules read, as recorded for the browser
 // checks (web/e2e/anilist/): Frieren as its own answer has it (title-154587.json), with its
@@ -52,12 +63,14 @@ test('Frieren’s ?ep=5 opens episode 5’s room, ?ep=all its General, and any o
   assert.equal(opens(FRIEREN, ''), null)
 })
 
-test('Frieren (28 aired) gets the long-series picker, and Cowboy Bebop (26) a chip each, up to its 26th', () => {
+test('Frieren (28 aired) gets a long strip, with JUMP, and Cowboy Bebop (26) a short one, a tile each up to its 26th', () => {
   assert.deepEqual(roomsOf(FRIEREN), { picker: 'long', aired: 28 })
   const bebop = { ...BEBOP, status: 'FINISHED' }
-  assert.deepEqual(roomsOf(bebop), { picker: 'chips', aired: 26 })
+  assert.deepEqual(roomsOf(bebop), { picker: 'short', aired: 26 })
   assert.equal(opens(bebop, '?ep=26'), 'anime:1:ep:26')
   assert.equal(opens(bebop, '?ep=27'), null)
+  // One past the cut, 27, is long.
+  assert.deepEqual(roomsOf({ ...bebop, episodes: 27 }), { picker: 'long', aired: 27 })
 })
 
 test('an airing title has aired up to the episode before its next, never counting the next', () => {
@@ -81,8 +94,8 @@ test('with nothing airing, each status gives what it says aired (fixed choice 12
     nextAiringEpisode: null,
     status,
   })
-  assert.deepEqual(roomsOf(quiet('FINISHED')), { picker: 'chips', aired: 12 })
-  assert.deepEqual(roomsOf(quiet('CANCELLED')), { picker: 'chips', aired: 12 })
+  assert.deepEqual(roomsOf(quiet('FINISHED')), { picker: 'short', aired: 12 })
+  assert.deepEqual(roomsOf(quiet('CANCELLED')), { picker: 'short', aired: 12 })
   // Releasing or on hiatus with no schedule, and not released: which episodes exist is unknown.
   for (const status of ['RELEASING', 'HIATUS', 'NOT_YET_RELEASED', null])
     assert.deepEqual(roomsOf(quiet(status)), { picker: 'none', aired: 0 }, String(status))
@@ -105,7 +118,7 @@ test('a movie, an OVA, a special, a music video, one episode or no format: Gener
   })
   // TV short and ONA series have episode rooms, as TV does.
   for (const format of ['TV_SHORT', 'ONA'])
-    assert.equal(roomsOf({ ...BEBOP, format, status: 'FINISHED' }).picker, 'chips', format)
+    assert.equal(roomsOf({ ...BEBOP, format, status: 'FINISHED' }).picker, 'short', format)
   assert.equal(opens(AKIRA, '?ep=all'), 'anime:47:all')
   assert.equal(opens(AKIRA, '?ep=1'), null)
 })
@@ -116,7 +129,7 @@ test('a series whose status a list’s copy lacks waits for it, and its episodes
   assert.equal(airedOf(BEBOP), undefined)
   // Meanwhile, ?ep=all is still General's.
   assert.equal(opens(BEBOP, '?ep=all'), 'anime:1:all')
-  assert.deepEqual(roomsOf({ ...BEBOP, status: 'FINISHED' }), { picker: 'chips', aired: 26 })
+  assert.deepEqual(roomsOf({ ...BEBOP, status: 'FINISHED' }), { picker: 'short', aired: 26 })
   // A series announced with no schedule waits too, then stays General only.
   const announced = { ...THE_ONE_PIECE, format: 'TV' }
   assert.deepEqual(roomsOf(announced), { picker: 'waiting', aired: 0 })
@@ -136,4 +149,62 @@ test('no room past what the server’s key holds: an episode of at most 5 digits
   assert.equal(airedOf({ ...BEBOP, episodes: 123_456, status: 'FINISHED' }), 99_999)
   assert.equal(airedOf({ ...ONE_PIECE, nextAiringEpisode: { episode: 200_000 } }), 99_999)
   assert.equal(opens({ ...ONE_PIECE, nextAiringEpisode: { episode: 200_000 } }, '?ep=100000'), null)
+})
+
+test('a title still airing has its run airing, by its schedule; one finished with nothing airing, finished; any other, none', () => {
+  assert.equal(runOf(ONE_PIECE), 'airing')
+  // Its schedule decides, whatever its status says, as airedOf's does.
+  for (const status of [undefined, null, 'RELEASING', 'FINISHED', 'HIATUS'])
+    assert.equal(runOf({ ...ONE_PIECE, status }), 'airing', String(status))
+  assert.equal(runOf(FRIEREN), 'finished')
+  // Cancelled, on hiatus, releasing with no schedule, not released, not known, or not given yet.
+  for (const status of ['CANCELLED', 'HIATUS', 'RELEASING', 'NOT_YET_RELEASED', null, undefined])
+    assert.equal(runOf({ ...FRIEREN, status }), null, String(status))
+})
+
+test('past 100 aired, the strip holds one hundred at a time: the open room’s, else the newest of a title still airing, else the first', () => {
+  // 100 aired is one hundred, 1 to 100; 101 is two, the second only episode 101.
+  assert.equal(hundredsIn(26), 1)
+  assert.equal(hundredsIn(100), 1)
+  assert.equal(hundredsIn(101), 2)
+  assert.equal(hundredsIn(1180), 12)
+  assert.deepEqual(spanOf(28, 0), { from: 1, to: 28 })
+  assert.deepEqual(spanOf(100, 0), { from: 1, to: 100 })
+  assert.deepEqual(spanOf(101, 0), { from: 1, to: 100 })
+  assert.deepEqual(spanOf(101, 1), { from: 101, to: 101 })
+  assert.deepEqual(spanOf(1180, 11), { from: 1101, to: 1180 })
+  assert.deepEqual(spanOf(1180, 3), { from: 301, to: 400 })
+  // The open room's hundred: episode 100 is in the first, 101 in the second.
+  for (const [room, hundred] of [
+    [1, 0],
+    [100, 0],
+    [101, 1],
+    [200, 1],
+    [201, 2],
+    [1152, 11],
+    [1180, 11],
+  ] as const)
+    assert.equal(hundredOf(1180, room, 'airing'), hundred, String(room))
+  // With General or no room open: a title still airing shows its newest hundred, any other its
+  // first; a title of 100 or fewer has one.
+  for (const room of ['all', null] as const) {
+    assert.equal(hundredOf(1180, room, 'airing'), 11)
+    assert.equal(hundredOf(1180, room, 'finished'), 0)
+    assert.equal(hundredOf(1180, room, null), 0)
+    assert.equal(hundredOf(100, room, 'airing'), 0)
+  }
+  assert.equal(hundredOf(28, 5, 'finished'), 0)
+})
+
+test('JUMP takes an aired episode’s number, and says why it takes nothing else', () => {
+  assert.equal(jumpTo(28, '5'), 5)
+  assert.equal(jumpTo(28, ' 28 '), 28)
+  assert.equal(jumpTo(28, '1'), 1)
+  // A leading zero is still the number.
+  assert.equal(jumpTo(28, '05'), 5)
+  assert.equal(jumpTo(1180, '1180'), 1180)
+  for (const text of ['', '   ']) assert.equal(jumpTo(28, text), 'empty', JSON.stringify(text))
+  // 0, past the newest, and anything but a whole number written in digits.
+  for (const text of ['0', '29', '1000', '-5', '5.0', '1e1', 'abc', '5a', '+5', '٥'])
+    assert.equal(jumpTo(28, text), 'out', text)
 })

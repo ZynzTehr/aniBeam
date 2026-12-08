@@ -836,6 +836,27 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 2,136 B. The JS every visit loads 95,259 B, 148 B under main's 95,407 B with the same code: the
 // file differs only in its list of exports at its end, one more for the sign-in's file, which
 // Brotli packs the whole file around. My List's page 2,342 B, every other file 450 B.
+// Then the episode strip, the user's pick of 2026-12-07 (the episode-picker mockup's idea A), which
+// the user OK'd raising the chat's line for, to its measure: one strip of inked tiles in place of
+// the chips and the long-series picker, the chat 21,569 B, 131 B fewer, its CSS 2,330 B; then its
+// stickers, NEW!, FIN and SOON, and an airing title's strip opening at its newest end: the chat
+// 21,790 B, 221 B more, so 21,800 B, the first 50 B step over it, 800 B past the 21,000 B D17
+// allows the chat at most. Its CSS 2,400 B. The JS every visit loads 95,259 B, as before.
+// Then JUMP, past 26 aired, and its speech balloon (a box for an episode's number, which says why
+// it takes nothing else, First, Latest, and a button for each hundred), and past 100 the strip's
+// hundreds, one at a time, with BACK and MORE: the chat 22,907 B, 1,117 B more, so 22,950 B, the
+// first 50 B step over it, the line the user OK'd for the strip, 1,950 B past the 21,000 B D17
+// allows the chat at most. Its CSS 2,692 B, within its 3,000 B. The JS every visit loads 95,259 B,
+// as before, and with chat off 95,216 B.
+// Then the review's fixes to the strip (the hundred and Tab stop kept to the room open, the
+// balloon's hundreds scrolling, names that start with the words shown, the arrows clear of focus
+// rings and of focus): the chat 22,948 B, 41 B more, within its line, as the review asked, two
+// pieces of code that could never act taken out for it. Its CSS 2,713 B.
+// Then the chat's file weighed with its hashed names written alike, as the JS every visit loads
+// is (see namesAlike), the user's pick on 2026-12-08: its stylesheet's name, which any change to
+// its CSS changes, moved it by as much as 50 B with no change to its code. The chat 22,905 B,
+// weighed so (22,940 B as it ships today), within its 22,950 B line, kept as it was. Its CSS
+// 2,758 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -843,7 +864,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_750,
+  'the chat': 22_950,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_750,
   'every other file': 500,
@@ -881,7 +902,10 @@ function everyVisit(built: Rolldown.RolldownOutput['output']) {
 // chat-00000000.js. The code every visit loads names two files it loads later, the chat's and My
 // List's page (whose name follows the entry's own), and brotli packs one name better than another:
 // over twelve names for the chat's file the same code weighed 94,956 to 95,187 B, and 95,067 B each
-// time written this way. So that line is weighed this way, and moves only as its code does.
+// time written this way. So that line is weighed this way, and moves only as its code does. The
+// chat's file names its stylesheet, whose name changes with any change to its CSS: two CSS rules
+// alone moved it from 22,940 to 22,989 B, the same code, and written this way it weighed 22,905 B
+// both times. So the chat's line is weighed this way too (the user's pick, 2026-12-08).
 function namesAlike(code: string, built: Rolldown.RolldownOutput['output']) {
   let alike = code
   for (const { fileName } of built) {
@@ -986,7 +1010,11 @@ test('the production bundle stays within its byte budget', () => {
                 : signIn.includes(file)
                   ? 'the sign-in'
                   : 'the JS loaded only when needed'
-      ] += brotli(loaded.has(file.fileName) ? namesAlike(file.code, output) : file.code)
+      ] += brotli(
+        loaded.has(file.fileName) || chat.includes(file)
+          ? namesAlike(file.code, output)
+          : file.code,
+      )
     else
       sizes[
         chatCss.includes(file.fileName)
@@ -1020,6 +1048,18 @@ test('the production bundle stays within its byte budget', () => {
     },
     { named: [true, true], alike: [false, false], sameLength: true },
     `the code every visit loads should name ${later.join(' and ')}, and not once written alike`,
+  )
+  // So too the chat's file, which names its stylesheet as the build named it, and not once written
+  // alike.
+  const sheet = chatCss.map((name) => name.replace(/^.*\//, ''))
+  assert.deepEqual(
+    {
+      named: sheet.map((name) => chat[0].code.includes(name)),
+      alike: sheet.map((name) => namesAlike(chat[0].code, output).includes(name)),
+      sameLength: namesAlike(chat[0].code, output).length === chat[0].code.length,
+    },
+    { named: [true], alike: [false], sameLength: true },
+    `the chat's file should name its stylesheet ${sheet.join(', ')}, and not once written alike`,
   )
   // The build with no chat address, as the site ships until chat is live, is held to the same
   // budget for what every visit loads: it is what production serves meanwhile.

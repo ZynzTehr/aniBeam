@@ -113,16 +113,15 @@ async function press(name: string) {
   await browser.press('Enter')
 }
 
-test('the scene keeps one socket however often it draws: ten quick presses of Next open no other, and the last room goes live', async () => {
+test('the scene keeps one socket however often it draws: ten quick presses of the next tile open no other, and the last room goes live', async () => {
   await openLive(5)
   assert.ok(await openComes(1), `${open()} sockets open, not 1`)
   const made = sockets.made.length
   // All in one task, so that no join's answer comes between them; React draws after each, as its
   // work waits for the microtasks the awaits let run.
   await browser.evaluate(`(async () => {
-    const next = [...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Next')
     for (let press = 0; press < 10; press++) {
-      next.click()
+      document.querySelector('.ab-chat-picker [aria-label="Episode ' + (6 + press) + '"]').click()
       await null
     }
     return true
@@ -139,7 +138,7 @@ test('a room picked while the socket is connected asks for its history once, as 
   await openLive(25)
   const from = pages.length
   await browser.evaluate(
-    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Next').click(); true`,
+    `document.querySelector('.ab-chat-picker [aria-label="Episode 26"]').click(); true`,
   )
   assert.ok(await browser.waitFor(live(ROOM(26)), 10_000), 'episode 26 never went live')
   assert.ok(
@@ -346,12 +345,12 @@ test('Details, Close, Esc and Back each leave the room and close the scene’s s
       await press('Chat about it')
       assert.ok(
         await browser.waitFor(
-          `[...document.querySelectorAll('.ab-chat-picker button')].some((button) => button.textContent.trim() === 'Latest (Ep 28)')`,
+          `document.querySelector('.ab-chat-picker [aria-label="Episode 28, last"]')`,
           10_000,
         ),
-        'no Latest in the picker',
+        'no Episode 28 in the picker',
       )
-      await press('Latest (Ep 28)')
+      await press('Episode 28, last')
       assert.ok(await browser.waitFor(live(ROOM(28)), 10_000), 'episode 28 never went live')
     } else await openLive(5)
     assert.ok(await comes(1), `${how}: ${mine()} sockets open, not 1`)

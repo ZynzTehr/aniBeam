@@ -336,7 +336,7 @@ test('the list is one Tab stop in a room of 3 and of 120; Up and Down move betwe
   await browser.press('Tab', true)
   assert.deepEqual(await browser.evaluate(at), page)
   await browser.press('Tab', true)
-  assert.equal(await browser.evaluate(FOCUS), three.at(-3))
+  assert.equal(await browser.evaluate(FOCUS), 'Jump to an episode')
 
   // Show earlier messages by the keyboard: its button keeps focus while more wait, and once the
   // last have come and it goes, focus goes to the newest of them, just above where it was.

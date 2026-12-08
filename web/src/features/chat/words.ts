@@ -9,15 +9,40 @@ export const WORDS = {
   details: 'Details',
   /** Over the title's name, in the scene's bar. */
   sceneLabel: 'Chat',
-  // The episode picker (D8), and its line before a room is picked (D9).
+  // The episode strip (D8, as the user picked it on 2026-12-07), and its line before a room is
+  // picked (D9): General's tile, its small label over its name, and an episode's, EP over its
+  // number, which a screen reader hears as the room's name (roomName).
   rooms: 'Rooms',
   general: 'General',
-  latest: (episode: number) => `Latest (Ep ${episode})`,
-  chip: (episode: number) => `Ep ${episode}`,
-  previous: 'Previous',
-  next: 'Next',
-  episode: 'Episode',
-  pick: 'Pick',
+  anyEpisode: 'ANY EP',
+  ep: 'EP',
+  // Its marks (the user's OK, 2026-12-07), heard as part of the tile's name, never as the
+  // sticker's own words: the newest episode of a title still airing, a finished one's last, and an
+  // airing title's next, which isn't out yet.
+  marked: (episode: number, run: 'airing' | 'finished') =>
+    `Episode ${episode}, ${run === 'airing' ? 'newest' : 'last'}`,
+  soon: (episode: number) => `Episode ${episode}, not out yet`,
+  // Past 100 aired, the strip's BACK and MORE tiles, a hundred's episodes as each shows them, and
+  // as a screen reader hears them, its name starting with the words shown (WCAG 2.5.3).
+  back: '‹ BACK',
+  more: 'MORE ›',
+  span: (from: number, to: number) => `${from}-${to}`,
+  step: (way: 'back' | 'more', from: number, to: number) =>
+    `${way === 'more' ? 'More' : 'Back'}: episodes ${from} to ${to}`,
+  // Past 26, JUMP (its tile's label and mark, and its name, its balloon's heading) and its
+  // balloon: its box, Go, why it took nothing, First, Latest, and its hundreds.
+  jump: 'Jump to an episode',
+  jumpLabel: 'JUMP',
+  jumpMark: '#',
+  jumpKana: 'ジャンプ',
+  jumpNumber: (aired: number) => `Episode number, 1 to ${aired}`,
+  go: 'Go',
+  jumpEmpty: 'Type an episode number first.',
+  jumpOut: (aired: number) => `Type a number from 1 to ${aired}: those episodes are out.`,
+  jumpFirst: 'First: Ep 1',
+  jumpLatest: (aired: number) => `Latest: Ep ${aired}`,
+  hundreds: 'Show a hundred',
+  hundred: (from: number, to: number) => `${from}-${to}: episodes ${from} to ${to}`,
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,
@@ -136,6 +161,9 @@ export const refusalLine = ({ error, retryAfterMs }: Refusal, wait: (seconds: nu
       : error === 'renewed'
         ? WORDS.signedInAgain
         : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
+
+/** The strip's stickers, as drawn (see WORDS.marked and WORDS.soon for what is heard). */
+export const STICKERS = { airing: 'NEW!', finished: 'FIN', soon: 'SOON' }
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)
