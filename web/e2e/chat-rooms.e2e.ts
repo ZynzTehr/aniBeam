@@ -53,17 +53,27 @@ const answerFor =
       ? { status: 200, body: { data: { Media: { ...media, status } } } }
       : null
 
-// The open chat scene, as a check reads it: the room open (its key), the picker's rooms, each
-// pressed or not, the long-series list's episode, and the picker's line.
+// The open chat scene, as a check reads it: the room open (its key), the strip's rooms by their
+// names, each pressed or not (its arrows, for a mouse, are hidden from screen readers), and the
+// picker's line.
 const SCENE = `(() => {
   const scene = document.querySelector('dialog.ab-card[open] .ab-chat-scene')
+  const name = (button) => {
+    const copy = button.cloneNode(true)
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+    return button.getAttribute('aria-label') ?? copy.textContent.trim()
+  }
   return scene && {
     room: scene.dataset.room ?? null,
-    rooms: [...scene.querySelectorAll('.ab-chat-picker button')].map((button) => button.textContent.trim() + (button.getAttribute('aria-pressed') === 'true' ? ' (pressed)' : '')),
-    episode: scene.querySelector('.ab-chat-picker select')?.value ?? null,
+    rooms: [...scene.querySelectorAll('.ab-chat-picker button:not([aria-hidden="true"])')].map((button) => name(button) + (button.getAttribute('aria-pressed') === 'true' ? ' (pressed)' : '')),
     line: scene.querySelector('.ab-chat-pick-first')?.textContent ?? null,
   }
 })()`
+/** Frieren's rooms in its strip, General and its 28 episodes, with `open` pressed. */
+const frieren = (open: string | null) =>
+  ['General', ...Array.from({ length: 28 }, (_, i) => `Episode ${i + 1}`)].map((name) =>
+    name === open ? `${name} (pressed)` : name,
+  )
 const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
 
 // The chat's own file, as the dev server serves it: its code and what it alone imports.
@@ -197,12 +207,7 @@ test('/anime/154587?ep=5 opens straight into chat at episode 5, and a reload sta
   const five = `document.querySelector('.ab-chat-scene[data-room="anime:154587:ep:5"]')`
   await browser.load({ ...DESKTOP, reduceMotion: true, url: at('/anime/154587?ep=5') })
   assert.ok(await browser.waitFor(five, 10_000), 'no chat scene at episode 5')
-  const atFive = {
-    room: 'anime:154587:ep:5',
-    rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
-    episode: '5',
-    line: null,
-  }
+  const atFive = { room: 'anime:154587:ep:5', rooms: frieren('Episode 5'), line: null }
   assert.deepEqual(await browser.evaluate(SCENE), atFive)
   assert.equal(await where(), '/anime/154587?ep=5')
   await reload()
@@ -221,12 +226,7 @@ test('/anime/154587?ep=5 opens straight into chat at episode 5, and a reload sta
     )
     assert.deepEqual(
       await browser.evaluate(SCENE),
-      {
-        room: null,
-        rooms: ['General', 'Latest (Ep 28)', 'Previous', 'Next'],
-        episode: '',
-        line: LINE,
-      },
+      { room: null, rooms: frieren(null), line: LINE },
       `?ep=${ep}`,
     )
     assert.equal(await where(), '/anime/154587', `?ep=${ep}`)
@@ -248,7 +248,6 @@ test('Akira, a movie, opens General straight from Chat about it, with no picker 
     assert.deepEqual(await browser.evaluate(SCENE), {
       room: 'anime:47:all',
       rooms: [],
-      episode: null,
       line: null,
     })
     assert.equal(await where(), '/anime/47?ep=all')
@@ -257,7 +256,7 @@ test('Akira, a movie, opens General straight from Chat about it, with no picker 
   }
 })
 
-test('Cowboy Bebop, opened from a list, shows General alone with the picker line until its title answers, then a chip for each of its 26 episodes; a picked room replaces the address, and Close still goes Back', async () => {
+test('Cowboy Bebop, opened from a list, shows General alone with the picker line until its title answers, then a tile for each of its 26 episodes; a picked room replaces the address, and Close still goes Back', async () => {
   await browser.forget()
   await browser.load({ ...DESKTOP, reduceMotion: true })
   assert.ok(await browser.titlesShown())
@@ -274,7 +273,6 @@ test('Cowboy Bebop, opened from a list, shows General alone with the picker line
     assert.deepEqual(await browser.evaluate(SCENE), {
       room: null,
       rooms: ['General'],
-      episode: null,
       line: LINE,
     })
     assert.equal(await where(), '/anime/1')
@@ -284,12 +282,11 @@ test('Cowboy Bebop, opened from a list, shows General alone with the picker line
         `document.querySelectorAll('.ab-chat-picker button').length === 27`,
         10_000,
       ),
-      'no chips once the title answered',
+      'no tiles once the title answered',
     )
     assert.deepEqual(await browser.evaluate(SCENE), {
       room: null,
-      rooms: ['General', ...Array.from({ length: 26 }, (_, i) => `Ep ${i + 1}`)],
-      episode: null,
+      rooms: ['General', ...Array.from({ length: 26 }, (_, i) => `Episode ${i + 1}`)],
       line: LINE,
     })
   } finally {
@@ -298,7 +295,7 @@ test('Cowboy Bebop, opened from a list, shows General alone with the picker line
   }
   const length = await browser.evaluate<number>(`history.length`)
   await browser.evaluate(
-    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'Ep 26').click(); true`,
+    `document.querySelector('.ab-chat-picker button[aria-label="Episode 26"]').click(); true`,
   )
   assert.ok(
     await browser.waitFor(`document.querySelector('.ab-chat-scene[data-room="anime:1:ep:26"]')`),
@@ -412,9 +409,7 @@ test('Forward to the entry a closed trailer left ahead opens no trailer over the
     "the trailer's Close didn't go Back",
   )
   await pressChat()
-  await browser.evaluate(
-    `[...document.querySelectorAll('.ab-chat-picker button')].find((button) => button.textContent.trim() === 'General').focus(); true`,
-  )
+  await browser.evaluate(`document.querySelector('.ab-chat-general').focus(); true`)
   await browser.press('Enter')
   assert.ok(await browser.waitFor(`location.search === '?ep=all'`, 5000), 'General opened no room')
   // The page as it is: the trailer, the address, where in history it is, focus and the scene.
@@ -497,7 +492,7 @@ async function openFive(reduce = false) {
 /** Presses the open picker's button `name` with the keyboard, and waits for the room `key`. */
 async function pressRoom(name: string, key: string) {
   await browser.evaluate(
-    `[...document.querySelectorAll('dialog.ab-card[open] .ab-chat-picker button')].find((button) => button.textContent.trim() === ${JSON.stringify(name)}).focus(); true`,
+    `[...document.querySelectorAll('dialog.ab-card[open] .ab-chat-picker button')].find((button) => (button.getAttribute('aria-label') ?? button.querySelector('b')?.textContent) === ${JSON.stringify(name)}).focus(); true`,
   )
   await browser.press('Enter')
   assert.ok(
@@ -511,7 +506,7 @@ test('with motion allowed, each room picked plays one page turn inside the room,
   await watchTurns()
   const steps: { name: string; turns: unknown; focus: string }[] = []
   for (const [name, key] of [
-    ['Next', 'anime:154587:ep:6'],
+    ['Episode 6', 'anime:154587:ep:6'],
     ['General', 'anime:154587:all'],
   ]) {
     const from = await browser.evaluate<number>(`window.__turns.length`)
@@ -531,7 +526,7 @@ test('with motion allowed, each room picked plays one page turn inside the room,
     })
   }
   assert.deepEqual(steps, [
-    { name: 'Next', turns: [{ name: 'ab-chat-turn', inside: true }], focus: 'Next' },
+    { name: 'Episode 6', turns: [{ name: 'ab-chat-turn', inside: true }], focus: 'Episode 6' },
     { name: 'General', turns: [{ name: 'ab-chat-turn-back', inside: true }], focus: 'General' },
   ])
 
@@ -540,8 +535,8 @@ test('with motion allowed, each room picked plays one page turn inside the room,
   // the dialog cancels it, and a cancelled animation forgets its start), against the moment the
   // dialog loses [open].
   await watchTurns(300)
-  await pressRoom('Latest (Ep 28)', 'anime:154587:ep:28')
-  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Latest played no turn')
+  await pressRoom('Episode 28', 'anime:154587:ep:28')
+  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Episode 28 played no turn')
   // The room's join answered, and a message come meanwhile, each redraw the scene (the announcer
   // speaks the message): the turn plays on, the same one, never started again.
   assert.ok(
@@ -615,7 +610,7 @@ test('with reduced motion, by the device’s setting or the site’s, picking a 
       )
     }
     await watchTurns()
-    await pressRoom('Next', 'anime:154587:ep:6')
+    await pressRoom('Episode 6', 'anime:154587:ep:6')
     const playing = await browser.evaluate(PLAYING)
     await browser.evaluate(FRAMES)
     seen[how] = {
@@ -624,7 +619,7 @@ test('with reduced motion, by the device’s setting or the site’s, picking a 
       focus: await browser.evaluate<string>(FOCUS),
     }
   }
-  const none = { playing: [], turns: [], focus: 'Next' }
+  const none = { playing: [], turns: [], focus: 'Episode 6' }
   assert.deepEqual(seen, { device: none, site: none })
 })
 
@@ -660,15 +655,15 @@ test('with motion allowed, a card closed mid-turn before it has landed turns its
   await pressChat()
   assert.ok(
     await browser.waitFor(
-      `[...document.querySelectorAll('.ab-chat-picker button')].some((button) => button.textContent.trim() === 'Latest (Ep 28)')`,
+      `document.querySelector('.ab-chat-picker button[aria-label="Episode 28"]')`,
       10_000,
     ),
-    'no Latest in the picker',
+    'no Episode 28 in the picker',
   )
   await pressRoom('General', 'anime:154587:all')
   await watchTurns(500)
-  await pressRoom('Latest (Ep 28)', 'anime:154587:ep:28')
-  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Latest played no turn')
+  await pressRoom('Episode 28', 'anime:154587:ep:28')
+  assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Episode 28 played no turn')
   assert.equal(
     await browser.evaluate(`document.querySelector('dialog.ab-card.is-landed') === null`),
     true,

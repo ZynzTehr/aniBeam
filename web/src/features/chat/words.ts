@@ -9,15 +9,13 @@ export const WORDS = {
   details: 'Details',
   /** Over the title's name, in the scene's bar. */
   sceneLabel: 'Chat',
-  // The episode picker (D8), and its line before a room is picked (D9).
+  // The episode strip (D8, as the user picked it on 2026-12-07), and its line before a room is
+  // picked (D9): General's tile, its small label over its name, and an episode's, EP over its
+  // number, which a screen reader hears as the room's name (roomName).
   rooms: 'Rooms',
   general: 'General',
-  latest: (episode: number) => `Latest (Ep ${episode})`,
-  chip: (episode: number) => `Ep ${episode}`,
-  previous: 'Previous',
-  next: 'Next',
-  episode: 'Episode',
-  pick: 'Pick',
+  anyEpisode: 'ANY EP',
+  ep: 'EP',
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,

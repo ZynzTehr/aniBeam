@@ -532,21 +532,14 @@ test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about 
     'Chat about it opened no scene with focus on its heading',
   )
   await note('Enter')
-  await tabTo('Episode', 10)
-  // Typing an episode's number in the list picks it, as a keyboard does in a closed list.
-  await poster.send('Input.dispatchKeyEvent', {
-    type: 'keyDown',
-    key: '5',
-    code: 'Digit5',
-    windowsVirtualKeyCode: 53,
-    text: '5',
-  })
-  await poster.send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: '5',
-    code: 'Digit5',
-    windowsVirtualKeyCode: 53,
-  })
+  // The strip is one stop, at General before a room is picked: the arrow keys go along it to
+  // episode 5, and Enter picks it.
+  await tabTo('General', 10)
+  for (let i = 0; i < 5; i++) {
+    await poster.press('ArrowRight')
+    await note('ArrowRight')
+  }
+  await poster.press('Enter')
   assert.ok(
     await poster.waitFor(
       `document.querySelector('.ab-chat-scene[data-room="${ROOM}"] .ab-chat-room[data-live]') && document.querySelector('.ab-chat-msg')`,
@@ -554,7 +547,7 @@ test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about 
     ),
     'episode 5 never opened',
   )
-  await note('5')
+  await note('Enter')
   await tabTo('Messages in Episode 5', 3)
   // End goes to the newest message; Up to the one before, and Down back to the newest.
   await poster.press('End')
