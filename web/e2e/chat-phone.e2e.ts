@@ -1,11 +1,12 @@
 // The chat card on a short screen (the user's pick of 2026-12-08, the phone-chat mockup's idea A,
 // Fold, with idea C's row for the keyboard held sideways): the card is a size container, so its
-// rules see the height fit.ts gives it while a text box has focus, which is how an iPhone's
-// keyboard shows here (Chrome shrinks the whole window for it, as chat-post.e2e.ts's fit check
-// does). Under 520 px the bar slims; held sideways, the bar and the strip share one row; with the
-// keyboard up sideways, the room's tile starts the composer's row; and JUMP's balloon stays inside
-// the card. Then the page behind, held still while chat shows, and the backdrop painted around the
-// card. The page's chat is the file's own chat server (see chatServer.ts).
+// rules see the height fit.ts gives it while a text box has focus. An iPhone's keyboard shrinks
+// only the visual viewport, which Chrome can't do alone, so a stand-in takes its place here (see
+// STUB): the window keeps the phone's size, and only fit.ts can bring the card to the room the
+// keyboard leaves. Under 520 px the bar slims; held sideways, the bar and the strip share one row;
+// with the keyboard up sideways, the room's tile starts the composer's row; and JUMP's balloon
+// stays inside the card. Then the page behind, held still while chat shows, and the backdrop
+// painted around the card. The page's chat is the file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -24,14 +25,19 @@ const LONG = {
 }
 const ROOM = 'anime:1:ep:1178'
 const FRIEREN_ROOM = 'anime:154587:ep:5'
+// The room's newest message, and the one before it, which runs to two or three lines on a phone
+// held upright and to two at 844 px wide, so that two whole messages are no easy count.
+const NEWEST = 'Same! Can’t wait for 1179.'
+const LONGER =
+  'Did anyone else notice the background art in the harbour scene? It changes every season.'
 before(async () => {
   server = await ChatServer.start()
-  // Four short messages from four people, each a panel of one line with its tag.
   for (const [handle, body] of [
     ['mika', 'That fight at the end, I screamed.'],
     ['nao', 'The music in this one is so good.'],
     ['riku', 'Rewatching the last scene again.'],
-    ['yuna', 'Same! Can’t wait for 1179.'],
+    ['sena', LONGER],
+    ['yuna', NEWEST],
   ])
     await server.seed(ROOM, handle, body)
   for (const handle of ['nao', 'kaito', 'riku']) await server.seed(FRIEREN_ROOM, handle, 'Hi')
@@ -65,18 +71,54 @@ const PHONE = { width: 390, height: 844, phone: true }
 const SCENE = `document.querySelector('dialog.ab-card[open] .ab-chat-scene')`
 const SHEET = `document.querySelector('dialog.ab-chat-signin')`
 const BOX = `document.querySelector('#ab-chat-say')`
+const CLOSE = `document.querySelector('dialog.ab-card[open] .ab-close')`
 // Two frames, so that what a key press or a resize started has been drawn.
 const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`
 
 // The open card, the dialog.
 const CARD = `document.querySelector('dialog.ab-card[open]')`
 
+// The visual viewport, as an iPhone's keyboard moves it: a stand-in in its place (the window's
+// visualViewport is [Replaceable]), which a check moves as the keyboard opens, telling its
+// listeners as Safari does. Until moved, or once down again, it is the window.
+const STUB = `(() => {
+  if (window.abView) return true
+  const heard = { resize: new Set(), scroll: new Set() }
+  let up = null
+  const view = {
+    get width() { return innerWidth },
+    get height() { return up ? up.height : innerHeight },
+    get offsetTop() { return up ? up.offsetTop : 0 },
+    offsetLeft: 0, pageLeft: 0, scale: 1,
+    get pageTop() { return view.offsetTop + scrollY },
+    addEventListener: (type, listener) => heard[type]?.add(listener),
+    removeEventListener: (type, listener) => heard[type]?.delete(listener),
+    listening: () => heard.resize.size + heard.scroll.size,
+    tell() {
+      for (const type of ['resize', 'scroll']) for (const listener of [...heard[type]]) listener(new Event(type))
+    },
+    move(height, offsetTop) {
+      up = { height, offsetTop }
+      view.tell()
+    },
+    down() {
+      up = null
+      view.tell()
+    },
+  }
+  window.abView = view
+  window.visualViewport = view
+  return true
+})()`
+
 // Helpers the page's checks share, defined once per question: a part's name; whether it shows
-// whole, inside the card and the window, and takes a press at its middle; its box.
+// whole, inside the card and the part of the window in view, and takes a press at its middle; its
+// focus ring whole, neither cut off nor drawn over; the room's whole messages; small targets.
 const PARTS = `(() => {
   const card = ${CARD}
   const c = card.getBoundingClientRect()
-  const view = { left: Math.max(c.left, 0), right: Math.min(c.right, innerWidth), top: Math.max(c.top, 0), bottom: Math.min(c.bottom, innerHeight) }
+  const v = visualViewport
+  const view = { left: Math.max(c.left, 0), right: Math.min(c.right, innerWidth), top: Math.max(c.top, v.offsetTop, 0), bottom: Math.min(c.bottom, v.offsetTop + v.height, innerHeight) }
   const name = (part) => {
     const copy = part.cloneNode(true)
     copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
@@ -94,6 +136,54 @@ const PARTS = `(() => {
     const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
     return Boolean(hit && part.contains(hit))
   }
+  // A ring \`width\` px wide, \`offset\` px out from the part's box, shows whole: inside what is in
+  // view and every box around the part that cuts off what passes its edge (the row's scroller
+  // clear of a fade at an edge with more beyond it, as chat-scene.e2e.ts's RING has it); and drawn
+  // over by nothing: halfway across the ring at the middle of each side, a press meets the part,
+  // what holds it, something the part is drawn over (static to its positioned, a lower z-index,
+  // or the same and before it), or something with no background of its own (Sign out's tap box
+  // reaches over Post's top, its words well above Post's ring).
+  const ringWhole = (part, width, offset) => {
+    const reach = width + offset
+    const box = part.getBoundingClientRect()
+    const ring = { left: box.left - reach, right: box.right + reach, top: box.top - reach, bottom: box.bottom + reach }
+    let whole = width >= 3 && ring.left >= view.left - 0.5 && ring.top >= view.top - 0.5 && ring.right <= view.right + 0.5 && ring.bottom <= view.bottom + 0.5
+    for (let up = part.parentElement; up && up !== document.body; up = up.parentElement) {
+      const around = getComputedStyle(up)
+      if (around.overflowX === 'visible' && around.overflowY === 'visible') continue
+      const b = up.getBoundingClientRect()
+      const fade = (edge) => (up.matches('.ab-chat-tiles') && up.hasAttribute(edge) ? 32 : 0)
+      const left = b.left + up.clientLeft + fade('data-back')
+      const top = b.top + up.clientTop
+      const right = b.left + up.clientLeft + up.clientWidth - fade('data-on')
+      const bottom = top + up.clientHeight
+      if (ring.left < left - 0.5 || ring.right > right + 0.5 || ring.top < top - 0.5 || ring.bottom > bottom + 0.5) whole = false
+    }
+    const positioned = (el) => getComputedStyle(el).position !== 'static'
+    const z = (el) => parseInt(getComputedStyle(el).zIndex) || 0
+    const under = (el) =>
+      (positioned(part) && !positioned(el)) ||
+      z(part) > z(el) ||
+      (z(part) === z(el) && positioned(part) === positioned(el) && Boolean(el.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))
+    const clear = (el) => {
+      const style = getComputedStyle(el)
+      return style.backgroundImage === 'none' && /^rgba\\(.*, 0\\)$|^transparent$/.test(style.backgroundColor)
+    }
+    const mid = offset + width / 2
+    const x = (box.left + box.right) / 2
+    const y = (box.top + box.bottom) / 2
+    for (const [px, py] of [[box.left - mid, y], [box.right + mid, y], [x, box.top - mid], [x, box.bottom + mid]]) {
+      const hit = document.elementFromPoint(px, py)
+      if (hit && !hit.contains(part) && !part.contains(hit) && !under(hit) && !clear(hit)) whole = false
+    }
+    return whole
+  }
+  // The focused part's ring, as its style draws it.
+  const ring = () => {
+    const part = document.activeElement
+    const style = getComputedStyle(part)
+    return style.outlineStyle !== 'none' && ringWhole(part, parseFloat(style.outlineWidth), parseFloat(style.outlineOffset))
+  }
   // The room's messages that show whole, each with its tag, inside the list's own box.
   const whole = () => {
     const list = document.querySelector('.ab-chat-list')
@@ -104,7 +194,7 @@ const PARTS = `(() => {
     return [...list.querySelectorAll('.ab-chat-msg')].filter((message) => {
       const box = message.getBoundingClientRect()
       const tag = message.querySelector('.ab-chat-tag').getBoundingClientRect()
-      return Math.min(box.top, tag.height > 1 ? tag.top : box.top) >= top - 0.5 && box.bottom <= bottom + 0.5 && box.bottom <= view.bottom + 0.5
+      return Math.min(box.top, tag.height > 1 ? tag.top : box.top) >= Math.max(top, view.top) - 0.5 && box.bottom <= Math.min(bottom, view.bottom) + 0.5
     }).map((message) => message.querySelector('.ab-chat-text').textContent)
   }
   // Every button and text box drawn in the card, by name, less than 44 px either way.
@@ -112,35 +202,14 @@ const PARTS = `(() => {
     const box = part.getBoundingClientRect()
     return box.width < 44 - 0.5 || box.height < 44 - 0.5
   }).map(name)
-  return { card, view, name, drawn, shows, whole, small }
+  // The card where the part of the window in view is, as fit.ts puts it; and the page never
+  // showing just over or under it, where the keyboard's room starts: a press there meets the card.
+  const fits = () => Math.abs(c.top - v.offsetTop) < 0.5 && Math.abs(c.height - v.height) < 0.5
+  const edges = () => [c.top - 3, c.bottom + 3].filter((y) => y > 0 && y < innerHeight).every((y) => Boolean(document.elementFromPoint((c.left + c.right) / 2, y)?.closest('dialog.ab-card')))
+  return { card, view, name, drawn, shows, ringWhole, ring, whole, small, fits, edges }
 })()`
 
-// The focused part's ring, whether it shows whole: the outline drawn, at least 3 px, inside the
-// window and every box around it that cuts off what passes its edge (the row's scroller clear of a
-// fade at an edge with more beyond it, as chat-scene.e2e.ts's RING has it).
-const RING = `(() => {
-  const part = document.activeElement
-  const style = getComputedStyle(part)
-  const width = parseFloat(style.outlineWidth)
-  const reach = width + parseFloat(style.outlineOffset)
-  const box = part.getBoundingClientRect()
-  const ring = { left: box.left - reach, right: box.right + reach, top: box.top - reach, bottom: box.bottom + reach }
-  let whole = style.outlineStyle !== 'none' && width >= 3 && ring.left >= -0.5 && ring.top >= -0.5 && ring.right <= innerWidth + 0.5 && ring.bottom <= innerHeight + 0.5
-  for (let up = part.parentElement; up && up !== document.body; up = up.parentElement) {
-    const around = getComputedStyle(up)
-    if (around.overflowX === 'visible' && around.overflowY === 'visible') continue
-    const b = up.getBoundingClientRect()
-    const fade = (edge) => (up.matches('.ab-chat-tiles') && up.hasAttribute(edge) ? 32 : 0)
-    const left = b.left + up.clientLeft + fade('data-back')
-    const top = b.top + up.clientTop
-    const right = b.left + up.clientLeft + up.clientWidth - fade('data-on')
-    const bottom = top + up.clientHeight
-    if (ring.left < left - 0.5 || ring.right > right + 0.5 || ring.top < top - 0.5 || ring.bottom > bottom + 0.5) whole = false
-  }
-  return whole
-})()`
-
-/** Sizes the window, as a phone turned or its keyboard opening does here, and waits for it drawn. */
+/** Sizes the window, as a phone turned does, and waits for it drawn. */
 async function resize(width: number, height: number) {
   await browser.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -149,6 +218,28 @@ async function resize(width: number, height: number) {
     mobile: true,
   })
   await browser.waitFor(`innerWidth === ${width} && innerHeight === ${height}`, 5000)
+  await browser.evaluate(FRAMES)
+}
+
+/**
+ * The keyboard opens, leaving `height` px of the page in view from `offsetTop` (the stand-in
+ * moves): the card follows, as fit.ts has it do while a text box has focus.
+ */
+async function keyboard(height: number, offsetTop: number) {
+  await browser.evaluate(`abView.move(${height}, ${offsetTop}); true`)
+  assert.ok(
+    await browser.waitFor(
+      `(() => { const card = ${CARD}.getBoundingClientRect(); return Math.abs(card.top - ${offsetTop}) < 0.5 && Math.abs(card.height - ${height}) < 0.5 })()`,
+      5000,
+    ),
+    `the card never followed the keyboard to ${height} px from ${offsetTop}`,
+  )
+  await browser.evaluate(FRAMES)
+}
+
+/** The keyboard goes: the part of the page in view is the window again. */
+async function keyboardDown() {
+  await browser.evaluate(`abView.down(); true`)
   await browser.evaluate(FRAMES)
 }
 
@@ -204,7 +295,10 @@ async function signIn(name: string) {
   )
 }
 
-/** Loads the long title's episode 1178 afresh at `size`, until its room shows its messages. */
+/**
+ * Loads the long title's episode 1178 afresh at `width` × `height`, until its room shows its
+ * messages, with the visual viewport's stand-in in place.
+ */
 async function room(width: number, height: number) {
   await browser.forget()
   await browser.load({
@@ -216,43 +310,75 @@ async function room(width: number, height: number) {
   })
   assert.ok(
     await browser.waitFor(
-      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelector('.ab-chat-room[data-live] .ab-chat-msg') && document.fonts.status === 'loaded'`,
+      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelectorAll('.ab-chat-room[data-live] .ab-chat-msg').length === 5 && document.fonts.status === 'loaded'`,
       10_000,
     ),
     'the room never went live with its messages',
   )
+  await browser.evaluate(STUB)
 }
 
 /** The names of the parts Tab reaches from ✕ in the card, with whether each one's ring shows whole. */
 async function rings(stops: number) {
-  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').focus(); true`)
+  await browser.evaluate(`${CLOSE}.focus(); true`)
   const seen: Record<string, boolean> = {}
   for (let i = 0; i < stops; i++) {
     await browser.evaluate(FRAMES)
     const name = await browser.evaluate<string>(`${PARTS}.name(document.activeElement)`)
-    seen[name] = await browser.evaluate<boolean>(RING)
+    seen[name] = await browser.evaluate<boolean>(`${PARTS}.ring()`)
     await browser.press('Tab')
   }
   return seen
 }
 
-test('the page behind the chat holds still: as the card opens and chat shows, through the composer’s focus and blur as an iPhone scrolls the page for a text box, and back where it was after Close, after Details, and after Back', async () => {
-  await browser.forget()
-  await browser.load({ ...PHONE, reduceMotion: true })
-  assert.ok(await browser.titlesShown(), 'no titles showed')
-  await browser.search('frieren')
-  const link = `document.querySelector('.ab-results a[href="/anime/154587"]')`
-  assert.ok(await browser.waitFor(link, 10_000), 'no result for Frieren')
-  await browser.evaluate(`scrollTo({ top: 1200, behavior: 'instant' }); true`)
-  await browser.evaluate(FRAMES)
-  // Where the page is: how far it is scrolled, and where its main part's top shows on the screen.
+/** What a screen reader finds as the text of the part `selector` names, from Chrome's tree. */
+async function heardIn(selector: string) {
+  const { result } = await browser.send('Runtime.evaluate', {
+    expression: `document.querySelector(${JSON.stringify(selector)})`,
+  })
+  if (!result.objectId) return null
+  const { nodes } = await browser.send('Accessibility.queryAXTree', {
+    objectId: result.objectId,
+    role: 'StaticText',
+  })
+  return (nodes as { name?: { value: string } }[]).map((node) => node.name?.value).join(' ')
+}
+
+/** The accessible name Chrome's tree gives the part `selector` names. */
+async function nameIn(selector: string) {
+  const { result } = await browser.send('Runtime.evaluate', {
+    expression: `document.querySelector(${JSON.stringify(selector)})`,
+  })
+  const { nodes } = await browser.send('Accessibility.getPartialAXTree', {
+    objectId: result.objectId,
+    fetchRelatives: false,
+  })
+  return (nodes[0]?.name?.value as string | undefined) ?? null
+}
+
+test('the page behind the chat holds still: as the card opens and chat shows, through the composer’s focus and blur as an iPhone’s keyboard opens with the part in view scrolled and the page scrolled for the text box, and back where it was after Close, after Details, and after Back; and with motion allowed too', async () => {
+  // Where the page is: how far it is scrolled, where its main part's top shows on the screen, and
+  // whether a phone's header is hidden.
   const PLACE = `({ y: scrollY, main: Math.round(document.querySelector('main').getBoundingClientRect().top), header: document.querySelector('.ab-top').hasAttribute('data-hide') })`
   const MAIN = `Math.round(document.querySelector('main').getBoundingClientRect().top)`
-  const start = await browser.evaluate<{ y: number; main: number; header: boolean }>(PLACE)
-  assert.equal(start.y, 1200, 'the page didn’t scroll to 1200')
   // As an iPhone does while a text box takes focus, even with the page's overflow hidden: it
   // scrolls the page, by its own reckoning.
   const IPHONE_SCROLL = `(() => { scrollBy({ top: 400, behavior: 'instant' }); document.scrollingElement.scrollTop += 200; return true })()`
+  const link = `document.querySelector('.ab-results a[href="/anime/154587"]')`
+  /** Loads Discover with Frieren found, scrolled to 1200, the stand-in in place; where it is. */
+  const start = async (reduceMotion: boolean) => {
+    await browser.forget()
+    await browser.load({ ...PHONE, reduceMotion })
+    assert.ok(await browser.titlesShown(), 'no titles showed')
+    await browser.search('frieren')
+    assert.ok(await browser.waitFor(link, 10_000), 'no result for Frieren')
+    await browser.evaluate(`scrollTo({ top: 1200, behavior: 'instant' }); true`)
+    await browser.evaluate(FRAMES)
+    await browser.evaluate(STUB)
+    const place = await browser.evaluate<{ y: number; main: number; header: boolean }>(PLACE)
+    assert.equal(place.y, 1200, 'the page didn’t scroll to 1200')
+    return place
+  }
   /** Opens Frieren's card from its result, and its chat, in the picker or a room. */
   const openChat = async () => {
     await browser.evaluate(`${link}.click(); true`)
@@ -272,9 +398,10 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
 
   const seen: Record<string, unknown> = {}
   const want: Record<string, unknown> = {}
+  const first = await start(true)
   await openChat()
   seen.opened = await browser.evaluate(MAIN)
-  want.opened = start.main
+  want.opened = first.main
   await browser.evaluate(`document.querySelector('.ab-chat-tile[data-at="5"]').click(); true`)
   assert.ok(
     await browser.waitFor(
@@ -286,20 +413,22 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   await signIn('sora')
   for (let i = 1; i <= 3; i++) {
     await browser.evaluate(`${BOX}.focus(); true`)
+    await keyboard(508, 180)
     await browser.evaluate(IPHONE_SCROLL)
     await browser.evaluate(FRAMES)
     seen[`focus ${i}`] = await browser.evaluate(MAIN)
-    want[`focus ${i}`] = start.main
+    want[`focus ${i}`] = first.main
     await browser.evaluate(`document.activeElement.blur(); true`)
+    await keyboardDown()
     await browser.evaluate(IPHONE_SCROLL)
     await browser.evaluate(FRAMES)
     seen[`blur ${i}`] = await browser.evaluate(MAIN)
-    want[`blur ${i}`] = start.main
+    want[`blur ${i}`] = first.main
   }
-  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').click(); true`)
+  await browser.evaluate(`${CLOSE}.click(); true`)
   await gone('Close')
   seen['after Close'] = await browser.evaluate(PLACE)
-  want['after Close'] = start
+  want['after Close'] = first
 
   // Details: the card stays, its details back, and the page where it was beneath it.
   await openChat()
@@ -307,12 +436,12 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   await browser.evaluate(`document.querySelector('.ab-chat-bar > .ab-chat-chip').focus(); true`)
   await browser.press('Enter')
   await browser.evaluate(FRAMES)
-  seen['after Details'] = await browser.evaluate(`${PLACE}.y`)
-  want['after Details'] = start.y
-  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').click(); true`)
+  seen['after Details'] = await browser.evaluate(PLACE)
+  want['after Details'] = first
+  await browser.evaluate(`${CLOSE}.click(); true`)
   await gone('Close after Details')
   seen['after Details and Close'] = await browser.evaluate(PLACE)
-  want['after Details and Close'] = start
+  want['after Details and Close'] = first
 
   // Back, as the browser's button: the card goes, and the page is where it was.
   await openChat()
@@ -320,11 +449,20 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   await browser.evaluate(`history.back(); true`)
   await gone('Back')
   seen['after Back'] = await browser.evaluate(PLACE)
-  want['after Back'] = start
+  want['after Back'] = first
+
+  // With motion allowed: the card wipes in and goes back the way it came.
+  const moving = await start(false)
+  await openChat()
+  await browser.evaluate(IPHONE_SCROLL)
+  await browser.evaluate(`${CLOSE}.click(); true`)
+  await gone('Close with motion allowed')
+  seen['after Close, motion allowed'] = await browser.evaluate(PLACE)
+  want['after Close, motion allowed'] = moving
   assert.deepEqual(seen, want)
 })
 
-test('while chat shows, the card’s backdrop is painted, opaque, in the title’s color, so the page never shows between the card’s foot and the keyboard; with motion allowed, the card’s way back still shows the page', async () => {
+test('while chat shows, the card’s backdrop is painted, opaque, in the title’s color, so the page never shows between the card’s foot and the keyboard; as the card goes, with motion allowed or not, the backdrop shows the page again', async () => {
   const BACKDROP = `(() => {
     const card = ${CARD}
     const probe = document.createElement('i')
@@ -335,9 +473,21 @@ test('while chat shows, the card’s backdrop is painted, opaque, in the title�
     const color = getComputedStyle(card, '::backdrop').backgroundColor
     return { opaque: !/rgba\\(.*, 0(\\.\\d+)?\\)$/.test(color) && color !== 'transparent', accent: color === accent }
   })()`
-  await room(PHONE.width, PHONE.height)
+  // ✕ pressed, and the backdrop read the moment the card starts to go, as its class changes,
+  // before any frame of its going is drawn.
+  const GOING = `new Promise((done) => {
+    const card = ${CARD}
+    new MutationObserver((_, watch) => {
+      if (!card.matches('.is-leaving, .is-closing')) return
+      watch.disconnect()
+      done({ going: true, backdrop: getComputedStyle(card, '::backdrop').backgroundColor })
+    }).observe(card, { attributes: true, attributeFilter: ['class'] })
+    ${CLOSE}.click()
+  })`
   const seen: Record<string, unknown> = {}
+  await room(PHONE.width, PHONE.height)
   seen['reduced motion'] = await browser.evaluate(BACKDROP)
+  seen['reduced motion, going'] = await browser.evaluate(GOING)
   // With motion allowed: painted once the card has landed, and not as it goes back.
   await browser.forget()
   await browser.load({
@@ -350,79 +500,70 @@ test('while chat shows, the card’s backdrop is painted, opaque, in the title�
     'no landed card with chat',
   )
   seen.motion = await browser.evaluate(BACKDROP)
-  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').click(); true`)
-  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-leaving')`, 5000))
-  seen['going back'] = await browser.evaluate(
-    `getComputedStyle(${CARD}, '::backdrop').backgroundColor`,
-  )
+  seen['motion, going back'] = await browser.evaluate(GOING)
   assert.deepEqual(seen, {
     'reduced motion': { opaque: true, accent: true },
+    'reduced motion, going': { going: true, backdrop: 'rgba(0, 0, 0, 0)' },
     motion: { opaque: true, accent: true },
-    'going back': 'rgba(20, 20, 20, 0.35)',
+    'motion, going back': { going: true, backdrop: 'rgba(20, 20, 20, 0.35)' },
   })
 })
 
-// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
-// itself here (fixed choice 26).
-
-test('upright under 520 px, as with the keyboard up, the bar slims: Details a round ← button 44 px wide, still named Details, the title on one line; Signed in as and Sign out fold away while the composer has focus, and Sign out is the next Tab stop after Post, and shows again as the keyboard goes', async () => {
+test('upright under 520 px, with the keyboard up, the bar slims: Details a round ← button 44 px wide, named Details, the title on one line; the card where the keyboard leaves room, the page never showing beside it; Signed in as and Sign out fold away while the composer has focus, Sign out is the next Tab stop after Post, and both show again as the keyboard goes', async () => {
   await room(430, 932)
   await signIn('hana')
   const seen: Record<string, unknown> = {}
   const want: Record<string, unknown> = {}
-  for (const [width, height] of [
-    [430, 486],
-    [390, 508],
+  for (const [width, height, kb, top] of [
+    [430, 932, 486, 54],
+    [390, 844, 508, 180],
   ]) {
-    await browser.evaluate(`${BOX}.focus(); true`)
     await resize(width, height)
-    const where = `${width} × ${height}, typing`
-    // The card follows the room the keyboard leaves (fit.ts), and the bar sees it.
-    assert.ok(
-      await browser.waitFor(`${CARD}.style.height === '${height}px'`, 5000),
-      `the card never followed the keyboard at ${where}`,
-    )
-    await browser.evaluate(FRAMES)
-    const { nodes } = await browser.send('Accessibility.getFullAXTree')
-    const named = (nodes as { role?: { value: string }; name?: { value: string } }[])
-      .filter((node) => node.role?.value === 'button')
-      .map((node) => node.name?.value)
+    await browser.evaluate(`${BOX}.focus(); true`)
+    await keyboard(kb, top)
+    const where = `${width} × ${height}, ${kb} px in view from ${top}, typing`
     seen[where] = {
       ...(await browser.evaluate<Record<string, unknown>>(`(() => {
-        const { shows, drawn, whole } = ${PARTS}
+        const { shows, drawn, whole, fits, edges } = ${PARTS}
         const details = document.querySelector('.ab-chat-bar > .ab-chat-chip')
         const d = details.getBoundingClientRect()
         const title = document.querySelector('.ab-chat-title')
         return {
-          round: Math.abs(d.width - 44) <= 1 && Math.abs(d.height - 44) <= 1 && getComputedStyle(details).borderRadius !== '0px',
+          fits: fits(),
+          edges: edges(),
+          round: Math.abs(d.width - 44) <= 1 && Math.abs(d.height - 44) <= 1 && parseFloat(getComputedStyle(details).borderTopLeftRadius) >= d.width / 2 - 0.5,
           details: shows(details),
           oneLine: title.getBoundingClientRect().height < 32,
           who: drawn(document.querySelector('.ab-chat-who')),
           signOut: drawn(document.querySelector('.ab-chat-out')),
-          messages: whole().length >= 2,
+          messages: whole().slice(-2),
           composer: shows(${BOX}),
           post: shows(document.querySelector('.ab-chat-post')),
-          close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
+          close: shows(${CLOSE}),
         }
       })()`)),
-      named: named.includes('Details'),
+      named: await nameIn('.ab-chat-bar > .ab-chat-chip'),
     }
     want[where] = {
+      fits: true,
+      edges: true,
       round: true,
       details: true,
       oneLine: true,
       who: false,
       signOut: false,
-      messages: true,
+      messages: [LONGER, NEWEST],
       composer: true,
       post: true,
       close: true,
-      named: true,
+      named: 'Details',
     }
-    // Tab from the composer: Post, then Sign out, which shows as focus leaves the text box.
+    // Tab from the composer: Post, then Sign out, which shows as focus leaves the text box and the
+    // keyboard goes.
     const tabbed: string[] = []
     for (let i = 0; i < 2; i++) {
       await browser.press('Tab')
+      if (i === 0) await keyboardDown()
       await browser.evaluate(FRAMES)
       tabbed.push(
         await browser.evaluate<string>(
@@ -432,8 +573,6 @@ test('upright under 520 px, as with the keyboard up, the bar slims: Details a ro
     }
     seen[`${where}, Tab twice`] = tabbed
     want[`${where}, Tab twice`] = ['Post', 'Sign out']
-    // The keyboard goes: the card is the window's height again, and the line shows.
-    await resize(430, 932)
     seen[`${where}, keyboard down`] = await browser.evaluate(
       `(() => { const { shows } = ${PARTS}; return { who: shows(document.querySelector('.ab-chat-who')), signOut: shows(document.querySelector('.ab-chat-out')) } })()`,
     )
@@ -460,14 +599,12 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
       const bar = box('.ab-chat-bar')
       const strip = box('.ab-chat-picker')
       const jump = box('.ab-chat-jump')
-      const close = box('dialog.ab-card[open] .ab-close')
-      const messages = whole()
+      const close = ${CLOSE}.getBoundingClientRect()
       return {
         oneRow: strip.top < bar.bottom && bar.top < strip.bottom && strip.left >= bar.right - 0.5,
         closeAtItsEnd: close.left >= jump.right - 0.5 && close.top < strip.bottom && strip.top < close.bottom,
-        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
-        twoOrMore: messages.length >= 2,
-        newest: messages.at(-1) ?? null,
+        close: shows(${CLOSE}),
+        messages: whole().slice(-2),
         composer: shows(${BOX}),
         post: shows(document.querySelector('.ab-chat-post')),
         signOut: shows(document.querySelector('.ab-chat-out')),
@@ -479,8 +616,7 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
       oneRow: true,
       closeAtItsEnd: true,
       close: true,
-      twoOrMore: true,
-      newest: 'Same! Can’t wait for 1179.',
+      messages: [LONGER, NEWEST],
       composer: true,
       post: true,
       signOut: true,
@@ -500,111 +636,94 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
   assert.deepEqual(seen, want)
 })
 
-test('sideways with the keyboard up, 160 px in view at 932 and 844 wide: the bar and the strip hide, the open room’s tile, no button, starts the composer’s row, the room shows its newest message whole, ✕, the composer and Post show and take a press, at 44 px or more, their rings whole; as the keyboard goes, the row of bar and strip comes back; ✕ closes the card', async () => {
+test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the card where the keyboard leaves room, the bar and the strip hidden, the open room’s tile, heard as its name, no button, starting the composer’s row; the room shows its newest message whole; ✕, its ring, the composer and Post show and take a press, 44 px or more, while the text box has focus; as the keyboard goes, the row of bar and strip comes back', async () => {
   await room(932, 430)
   await signIn('kenji')
   const seen: Record<string, unknown> = {}
   const want: Record<string, unknown> = {}
-  for (const width of [932, 844]) {
-    await resize(width, 430)
+  for (const [width, height, top] of [
+    [932, 430, 44],
+    [844, 390, 40],
+  ]) {
+    await resize(width, height)
     await browser.evaluate(`${BOX}.focus(); true`)
     for (const character of 'That last panel though')
       await browser.send('Input.insertText', { text: character })
-    await resize(width, 160)
-    const where = `${width} × 160, typing`
-    assert.ok(
-      await browser.waitFor(`${CARD}.style.height === '160px'`, 5000),
-      `the card never followed the keyboard at ${where}`,
-    )
-    await browser.evaluate(FRAMES)
-    seen[where] = await browser.evaluate<Record<string, unknown>>(`(() => {
-      const { shows, drawn, whole, small } = ${PARTS}
-      const tile = document.querySelector('.ab-chat-here')
-      const t = tile?.getBoundingClientRect()
-      const box = ${BOX}.getBoundingClientRect()
-      const foot = document.querySelector('.ab-chat-foot').getBoundingClientRect()
-      const messages = whole()
-      return {
-        bar: drawn(document.querySelector('.ab-chat-bar')),
-        strip: drawn(document.querySelector('.ab-chat-picker')),
-        tile: shows(tile),
-        heard: tile?.querySelector('.sr-only')?.textContent ?? null,
-        drawn: tile ? [...tile.querySelectorAll('[aria-hidden="true"]')].map((part) => part.textContent).join(' ') : null,
-        button: tile ? tile.matches('button, [role="button"], [tabindex]') || Boolean(tile.querySelector('button, [tabindex]')) : null,
-        // Its place in the row, not its tilt's box: first in the foot, before the text box.
-        startsTheRow: Boolean(t && tile.offsetParent === document.querySelector('.ab-chat-foot') && tile.offsetLeft <= 1 && tile.offsetLeft + tile.offsetWidth <= ${BOX}.offsetLeft + ${BOX}.closest('form').offsetLeft && t.top < box.bottom && box.top < t.bottom),
-        newest: messages.at(-1) ?? null,
-        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
-        composer: shows(${BOX}),
-        post: shows(document.querySelector('.ab-chat-post')),
-        small: small(),
-      }
-    })()`)
+    await keyboard(160, top)
+    const where = `${width} × ${height}, 160 px in view from ${top}, typing`
+    seen[where] = {
+      ...(await browser.evaluate<Record<string, unknown>>(`(() => {
+        const { shows, drawn, whole, small, ringWhole, ring, fits, edges } = ${PARTS}
+        const tile = document.querySelector('.ab-chat-here')
+        const t = tile?.getBoundingClientRect()
+        const box = ${BOX}
+        const b = box.getBoundingClientRect()
+        const foot = document.querySelector('.ab-chat-foot')
+        return {
+          typing: document.activeElement === box,
+          fits: fits(),
+          edges: edges(),
+          bar: drawn(document.querySelector('.ab-chat-bar')),
+          strip: drawn(document.querySelector('.ab-chat-picker')),
+          tile: shows(tile),
+          drawn: tile ? [...tile.querySelectorAll('[aria-hidden="true"]')].map((part) => part.textContent).join(' ') : null,
+          button: tile ? tile.matches('button, [role="button"], [tabindex]') || Boolean(tile.querySelector('button, [tabindex]')) : null,
+          // Its place in the row, not its tilt's box: first in the foot, wholly before the text box.
+          startsTheRow: Boolean(t && tile.offsetParent === foot && box.offsetParent === foot && tile.offsetLeft <= 1 && tile.offsetLeft + tile.offsetWidth <= box.offsetLeft && t.top < b.bottom && b.top < t.bottom),
+          newest: whole().at(-1) ?? null,
+          close: shows(${CLOSE}),
+          // ✕'s ring (4 px, 3 px out, components.css), where it would show, whole and clear.
+          closeRing: ringWhole(${CLOSE}, 4, 3),
+          composer: shows(box),
+          boxRing: ring(),
+          post: shows(document.querySelector('.ab-chat-post')),
+          small: small(),
+        }
+      })()`)),
+      heard: await heardIn('.ab-chat-here'),
+    }
     want[where] = {
+      typing: true,
+      fits: true,
+      edges: true,
       bar: false,
       strip: false,
       tile: true,
-      heard: 'Episode 1178',
       drawn: 'EP 1178',
       button: false,
       startsTheRow: true,
-      newest: 'Same! Can’t wait for 1179.',
+      newest: NEWEST,
       close: true,
+      closeRing: true,
       composer: true,
+      boxRing: true,
       post: true,
       small: [],
+      heard: 'Episode 1178',
     }
-    // The rings of the text box and Post, then ✕'s.
-    const ringed: Record<string, boolean> = {}
-    for (const part of [BOX, `document.querySelector('.ab-chat-post')`]) {
-      await browser.evaluate(`${BOX}.focus(); true`)
-      if (part !== BOX) await browser.press('Tab')
-      await browser.evaluate(FRAMES)
-      ringed[await browser.evaluate<string>(`${PARTS}.name(document.activeElement)`)] =
-        await browser.evaluate<boolean>(RING)
-    }
-    await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').focus(); true`)
-    await browser.evaluate(FRAMES)
-    ringed['Close title card'] = await browser.evaluate<boolean>(RING)
-    seen[`${where}, rings`] = ringed
-    want[`${where}, rings`] = { Message: true, Post: true, 'Close title card': true }
     // The keyboard goes: the row of bar and strip again, and no tile in the composer's row.
     await browser.evaluate(`document.activeElement.blur(); true`)
-    await resize(width, 430)
-    seen[`${width} × 430, keyboard down`] = await browser.evaluate(`(() => {
+    await keyboardDown()
+    seen[`${width} × ${height}, keyboard down`] = await browser.evaluate(`(() => {
       const { drawn } = ${PARTS}
       const bar = document.querySelector('.ab-chat-bar').getBoundingClientRect()
       const strip = document.querySelector('.ab-chat-picker').getBoundingClientRect()
       return { oneRow: strip.top < bar.bottom && bar.top < strip.bottom, tile: drawn(document.querySelector('.ab-chat-here')) }
     })()`)
-    want[`${width} × 430, keyboard down`] = { oneRow: true, tile: false }
+    want[`${width} × ${height}, keyboard down`] = { oneRow: true, tile: false }
   }
   assert.deepEqual(seen, want)
-  // ✕ takes a real press at 160 px, keyboard up: the card closes.
-  await browser.evaluate(`${BOX}.focus(); true`)
-  await resize(932, 160)
-  await browser.waitFor(`${CARD}.style.height === '160px'`, 5000)
-  const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
-    const { left, right, top, bottom } = document.querySelector('dialog.ab-card[open] .ab-close').getBoundingClientRect()
-    return { x: (left + right) / 2, y: (top + bottom) / 2 }
-  })()`)
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
-  assert.ok(
-    await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
-    '✕ took no press at 160 px',
-  )
 })
 
-test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box fits the card above the pad, as the composer does', async () => {
+test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right, the two halves alike; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box brings the card above the pad, as the composer does', async () => {
   const seen: Record<string, unknown> = {}
   const want: Record<string, unknown> = {}
-  for (const [width, height, typing] of [
-    [932, 430, null],
-    [844, 390, null],
-    [430, 932, 486],
-    [390, 844, 508],
-    [932, 430, 160],
+  for (const [width, height, kb, top] of [
+    [932, 430, null, 0],
+    [844, 390, null, 0],
+    [430, 932, 486, 54],
+    [390, 844, 508, 180],
+    [932, 430, 160, 44],
   ] as const) {
     await room(width, height)
     await browser.evaluate(`document.querySelector('.ab-chat-jump').click(); true`)
@@ -612,18 +731,11 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       await browser.waitFor(`document.activeElement?.id === 'ab-chat-number'`, 5000),
       'the balloon’s box took no focus',
     )
-    if (typing) {
-      await resize(width, typing)
-      seen[`${width} × ${typing}, the card follows`] = await browser.waitFor(
-        `${CARD}.style.height === '${typing}px'`,
-        5000,
-      )
-      want[`${width} × ${typing}, the card follows`] = true
-    }
+    if (kb) await keyboard(kb, top)
     await browser.evaluate(FRAMES)
-    const where = `${width} × ${typing ?? height}${typing ? ', number pad up' : ''}`
+    const where = `${width} × ${height}${kb ? `, the number pad up, ${kb} px in view from ${top}` : ''}`
     seen[where] = await browser.evaluate(`(() => {
-      const { shows, name } = ${PARTS}
+      const { shows, name, view, fits, edges } = ${PARTS}
       const balloon = document.querySelector('#ab-chat-jump')
       const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet')
       const s = sheet.getBoundingClientRect()
@@ -638,26 +750,32 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       const unreached = [...group.querySelectorAll('button')].filter((button) => {
         group.scrollTop += button.getBoundingClientRect().top - group.getBoundingClientRect().top - 6
         const box = button.getBoundingClientRect()
-        const view = group.getBoundingClientRect()
-        return !(box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5 && shows(button))
+        const scroller = group.getBoundingClientRect()
+        return !(box.top >= scroller.top - 0.5 && box.bottom <= scroller.bottom + 0.5 && shows(button))
       }).map(name)
       group.scrollTop = 0
       const form = balloon.querySelector('form').getBoundingClientRect()
       const g = group.getBoundingClientRect()
       const jump = document.querySelector('.ab-chat-jump').getBoundingClientRect()
       return {
-        inside: b.left >= inner.left - 0.5 && b.right <= inner.right + 0.5 && b.top >= Math.max(inner.top, 0) - 0.5 && b.bottom <= Math.min(inner.bottom, innerHeight) + 0.5,
+        fits: fits(),
+        edges: edges(),
+        inside: b.left >= inner.left - 0.5 && b.right <= inner.right + 0.5 && b.top >= Math.max(inner.top, view.top) - 0.5 && b.bottom <= Math.min(inner.bottom, view.bottom) + 0.5,
         hidden,
         unreached,
         scrolled: before + scrolled(),
-        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
-        sideBySide: g.left >= form.right - 0.5 && g.top < form.bottom,
+        close: shows(${CLOSE}),
+        // Side by side, the box's column and the hundreds' (which stand 6 px out into the
+        // balloon's padding each side) as wide as each other.
+        sideBySide: g.left >= form.right - 0.5 && g.top < form.bottom && Math.abs(form.width - (g.width - 12)) <= 2,
         underTheRow: b.top >= jump.bottom - 0.5,
         hundredsScroll: group.scrollHeight > group.clientHeight + 1,
       }
     })()`)
-    const sideways = width > height && !typing
+    const sideways = width > height && !kb
     want[where] = {
+      fits: true,
+      edges: true,
       inside: true,
       hidden: [],
       unreached: [],
@@ -666,7 +784,7 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       // Sideways, the box's column and the hundreds' side by side, under the row; upright with
       // the pad up, the hundreds under the box, scrolling; sideways with the pad up, over it all.
       sideBySide: width > height,
-      underTheRow: sideways || (width < height && Boolean(typing)),
+      underTheRow: sideways || (width < height && Boolean(kb)),
       hundredsScroll: !sideways,
     }
   }
