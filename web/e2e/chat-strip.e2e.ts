@@ -1177,6 +1177,36 @@ test('JUMP’s balloon fits and reads cleanly at 320, 360, 390 and 1440 px: insi
   assert.deepEqual(seen, want)
 })
 
+test('JUMP’s box, Go and every hundred stay inside the balloon, and the balloon inside the card, at 320, 360, 390 and 430 px, even as Safari draws an empty box wider than Chrome', async () => {
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const size of [
+    { width: 320, height: 568, phone: true },
+    { width: 360, height: 640, phone: true },
+    { width: 390, height: 844, phone: true },
+    { width: 430, height: 932, phone: true },
+  ]) {
+    await room('/anime/1?ep=150', AS.long, size)
+    await openJump()
+    // Safari's empty text box is wider than Chrome's (seen on an iPhone, 430 wide, as in #58): a
+    // box of 40 characters stands in for it.
+    await browser.evaluate(`document.querySelector('#ab-chat-number').size = 40; true`)
+    await browser.evaluate(FRAMES)
+    seen[`${size.width} x ${size.height}`] = await browser.evaluate(`(() => {
+      const balloon = document.querySelector('.ab-chat-picker [role="dialog"]')
+      const edge = balloon.getBoundingClientRect()
+      const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet').getBoundingClientRect()
+      const within = (box, outer) => box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5
+      return {
+        balloon: within(edge, sheet),
+        out: [...balloon.querySelectorAll('input, button')].filter((part) => !within(part.getBoundingClientRect(), edge)).map((part) => part.getAttribute('aria-label') ?? part.textContent ?? part.id),
+      }
+    })()`)
+    want[`${size.width} x ${size.height}`] = { balloon: true, out: [] }
+  }
+  assert.deepEqual(seen, want)
+})
+
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {
