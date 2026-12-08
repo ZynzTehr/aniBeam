@@ -1,8 +1,9 @@
-// The episode strip's marks (the user's picks of 2026-12-07, after the episode-picker mockup's idea
-// A): NEW! on a title still airing's newest episode and SOON on its next, FIN on a finished title's
-// last, each heard as part of a name, never as its own words; SOON no button and no room; and an
-// airing title's strip opening at its newest end. The page's chat is the file's own chat server
-// (see chatServer.ts).
+// The episode strip's marks and JUMP (the user's picks of 2026-12-07, after the episode-picker
+// mockup's idea A): NEW! on a title still airing's newest episode and SOON on its next, FIN on a
+// finished title's last, each heard as part of a name, never as its own words; SOON no button and
+// no room; an airing title's strip opening at its newest end; past 26 aired, JUMP and its balloon;
+// and past 100, the strip's hundreds. The page's chat is the file's own chat server (see
+// chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -21,6 +22,15 @@ const AS: Record<string, As> = {
   cancelled: { status: 'CANCELLED' },
   // Airing, 12 of 24 out.
   airing: { status: 'RELEASING', episodes: 24, nextAiringEpisode: { episode: 13, airingAt: 2e9 } },
+  // As One Piece: airing, 1,180 out, its count of episodes not known.
+  long: {
+    status: 'RELEASING',
+    episodes: null,
+    nextAiringEpisode: { episode: 1181, airingAt: 2e9 },
+  },
+  // Finished, at 100 and at 101: one hundred, and two.
+  hundred: { status: 'FINISHED', episodes: 100 },
+  hundredOne: { status: 'FINISHED', episodes: 101 },
 }
 let as: As = AS.finished
 before(async () => {
@@ -51,6 +61,7 @@ afterEach(() => {
   assert.deepEqual(browser.problems.slice(problemsBefore), [], 'the page reported problems')
 })
 
+const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844, phone: true }
 const at = (path: string) => new URL(path, BASE_URL).href
 const SCENE = `document.querySelector('dialog.ab-card[open] .ab-chat-scene')`
@@ -198,6 +209,443 @@ test('a finished title: FIN on its last, heard as last, with no NEW! and no SOON
   const { buttons, stickers } = await heard()
   assert.deepEqual(stickers, [])
   assert.equal(buttons.at(-1), 'Episode 26')
+})
+
+// The balloon as it is: whether it is open, JUMP's state, the box's name and the line under it,
+// whether the box is marked wrong, and the room open.
+const BALLOON = `(() => {
+  const balloon = document.querySelector('.ab-chat-picker [role="dialog"]')
+  const jump = document.querySelector('.ab-chat-jump')
+  const box = balloon?.querySelector('input')
+  return {
+    open: Boolean(balloon),
+    name: balloon && document.getElementById(balloon.getAttribute('aria-labelledby'))?.firstChild.textContent,
+    expanded: jump.getAttribute('aria-expanded'),
+    controls: jump.getAttribute('aria-controls') === (balloon?.id ?? null),
+    box: box?.labels[0].textContent ?? null,
+    why: balloon?.querySelector('[role="status"]').textContent ?? null,
+    wrong: box?.getAttribute('aria-invalid') ?? null,
+    room: ${SCENE}.dataset.room,
+  }
+})()`
+type Balloon = {
+  open: boolean
+  name: string | null
+  expanded: string
+  controls: boolean
+  box: string | null
+  why: string | null
+  wrong: string | null
+  room: string
+}
+
+/** Puts `text` in the box with focus, in place of what is there, as typing does. */
+async function type(text: string) {
+  await browser.evaluate(`document.activeElement.select(); true`)
+  if (text) await browser.send('Input.insertText', { text })
+  else await browser.press('Backspace')
+}
+
+/** Opens JUMP's balloon with the keyboard, from the open room's tile, and checks its box has focus. */
+async function openJump() {
+  await browser.evaluate(`document.querySelector('.ab-chat-jump').focus(); true`)
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(
+      `document.activeElement === document.querySelector('#ab-chat-number')`,
+      5000,
+    ),
+    `the balloon's box has no focus: ${await browser.evaluate(FOCUS)}`,
+  )
+}
+
+test('past 26 aired, JUMP, a Tab stop after the strip, opens a balloon whose box takes an aired episode’s number, says why it takes no other, and opens the room, its tile focused', async () => {
+  for (const size of [PHONE, DESKTOP]) {
+    await room('/anime/154587?ep=5', AS.finished, size)
+    // The strip's stop, then JUMP, then the room.
+    await browser.evaluate(
+      `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+    )
+    await browser.press('Tab')
+    assert.equal(await browser.evaluate(FOCUS), 'Jump to an episode')
+    const shut = await browser.evaluate<Balloon>(BALLOON)
+    assert.deepEqual(
+      { open: shut.open, expanded: shut.expanded },
+      { open: false, expanded: 'false' },
+    )
+    await browser.press('Enter')
+    assert.ok(await browser.waitFor(`document.activeElement.id === 'ab-chat-number'`, 5000))
+    const opened = {
+      open: true,
+      name: 'Jump to an episode',
+      expanded: 'true',
+      controls: true,
+      box: 'Episode number, 1 to 28',
+      why: '',
+      wrong: null,
+      room: 'anime:154587:ep:5',
+    }
+    assert.deepEqual(await browser.evaluate(BALLOON), opened)
+    // Nothing typed, 0, past the newest, and not a whole number: each says why, and keeps it open
+    // with focus in the box.
+    const said: Record<string, unknown> = {}
+    for (const text of ['', '0', '29', '2.5', 'abc']) {
+      await type(text)
+      await browser.press('Enter')
+      said[text] = {
+        ...(await browser.evaluate<Balloon>(BALLOON)),
+        focus: await browser.evaluate(FOCUS),
+      }
+    }
+    const why = (line: string) => ({
+      ...opened,
+      why: line,
+      wrong: 'true',
+      focus: 'Episode number, 1 to 28',
+    })
+    assert.deepEqual(said, {
+      '': why('Type an episode number first.'),
+      '0': why('Type a number from 1 to 28: those episodes are out.'),
+      '29': why('Type a number from 1 to 28: those episodes are out.'),
+      '2.5': why('Type a number from 1 to 28: those episodes are out.'),
+      abc: why('Type a number from 1 to 28: those episodes are out.'),
+    })
+    // An aired episode's number, and Go: its room, the balloon closed, focus on its tile.
+    await type('12')
+    await browser.evaluate(
+      `document.querySelector('.ab-chat-picker [role="dialog"] button[type="submit"]').focus(); true`,
+    )
+    await browser.press('Enter')
+    assert.ok(
+      await browser.waitFor(`${SCENE}.dataset.room === 'anime:154587:ep:12'`, 5000),
+      'Go opened no room 12',
+    )
+    assert.deepEqual(
+      {
+        balloon: await browser
+          .evaluate<Balloon>(BALLOON)
+          .then(({ open, expanded }) => ({ open, expanded })),
+        focus: await browser.evaluate(FOCUS),
+        pressed: await browser.evaluate(`document.activeElement.getAttribute('aria-pressed')`),
+        address: await browser.evaluate(`location.search`),
+      },
+      {
+        balloon: { open: false, expanded: 'false' },
+        focus: 'Episode 12',
+        pressed: 'true',
+        address: '?ep=12',
+      },
+    )
+    // First and Latest, each to its room, its tile focused; 28, the last, in the box too.
+    const picked: string[] = []
+    for (const name of ['First: Ep 1', 'Latest: Ep 28']) {
+      await openJump()
+      await browser.evaluate(
+        `[...document.querySelectorAll('.ab-chat-picker [role="dialog"] button')].find((button) => button.textContent === ${JSON.stringify(name)}).focus(); true`,
+      )
+      await browser.press('Enter')
+      assert.ok(
+        await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
+      )
+      picked.push(
+        `${await browser.evaluate(`${SCENE}.dataset.room`)} ${await browser.evaluate(FOCUS)}`,
+      )
+    }
+    await openJump()
+    await type('28')
+    await browser.press('Enter')
+    assert.ok(
+      await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
+    )
+    picked.push(
+      `${await browser.evaluate(`${SCENE}.dataset.room`)} ${await browser.evaluate(FOCUS)}`,
+    )
+    assert.deepEqual(picked, [
+      'anime:154587:ep:1 Episode 1',
+      'anime:154587:ep:28 Episode 28, last',
+      'anime:154587:ep:28 Episode 28, last',
+    ])
+  }
+})
+
+test('Esc closes JUMP’s balloon and gives focus back to JUMP, the card staying open; so does JUMP; a press outside it or focus gone elsewhere closes it too', async () => {
+  await room('/anime/154587?ep=5', AS.finished, DESKTOP)
+  const shut = async () => ({
+    ...(await browser
+      .evaluate<Balloon>(BALLOON)
+      .then(({ open, expanded }) => ({ open, expanded }))),
+    focus: await browser.evaluate(FOCUS),
+    card: await browser.evaluate(`Boolean(document.querySelector('dialog.ab-card[open]'))`),
+  })
+  const seen: Record<string, unknown> = {}
+  // Esc, from the box and from Go.
+  await openJump()
+  await type('7')
+  await browser.press('Escape')
+  seen['Esc in the box'] = await shut()
+  await openJump()
+  await browser.press('Tab')
+  await browser.press('Escape')
+  seen['Esc on Go'] = await shut()
+  // JUMP pressed again.
+  await openJump()
+  await browser.press('Tab', true)
+  await browser.press('Enter')
+  seen['JUMP again'] = await shut()
+  // Tab on past its last button, to the room's next stop (the room is empty: its one button).
+  await openJump()
+  for (let i = 0; i < 3; i++) await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUS), 'Latest: Ep 28')
+  await browser.press('Tab')
+  seen['Tab out'] = await shut()
+  // A press on the room, outside the balloon.
+  await openJump()
+  const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => {
+    const room = document.querySelector('.ab-chat-room').getBoundingClientRect()
+    return { x: room.left + 20, y: room.bottom - 20 }
+  })()`)
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  seen['a press outside'] = { ...(await shut()), focus: undefined }
+  assert.deepEqual(seen, {
+    'Esc in the box': { open: false, expanded: 'false', focus: 'Jump to an episode', card: true },
+    'Esc on Go': { open: false, expanded: 'false', focus: 'Jump to an episode', card: true },
+    'JUMP again': { open: false, expanded: 'false', focus: 'Jump to an episode', card: true },
+    'Tab out': {
+      open: false,
+      expanded: 'false',
+      focus: 'Be the first to say something.',
+      card: true,
+    },
+    'a press outside': { open: false, expanded: 'false', focus: undefined, card: true },
+  })
+  // A press inside the balloon, on its heading, keeps it open.
+  await openJump()
+  const head = await browser.evaluate<{ x: number; y: number }>(`(() => {
+    const { left, top, height } = document.querySelector('#ab-chat-jumping').getBoundingClientRect()
+    return { x: left + 4, y: top + height / 2 }
+  })()`)
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await browser.send('Input.dispatchMouseEvent', { type, ...head, button: 'left', clickCount: 1 })
+  assert.equal((await browser.evaluate<Balloon>(BALLOON)).open, true, 'a press inside closed it')
+})
+
+test('a title of 26 aired or fewer has no JUMP', async () => {
+  await room('/anime/1?ep=5', AS.finished)
+  assert.equal(await browser.evaluate(`document.querySelectorAll('.ab-chat-jump').length`), 0)
+})
+
+// The strip as it is past 100 aired: the first and last tiles shown, BACK and MORE by their names
+// or none, SOON or none, and the open room's tile.
+const HUNDRED = `(() => {
+  const name = (part) => part?.getAttribute('aria-label') ?? null
+  const tiles = [...document.querySelectorAll('.ab-chat-tiles > button:not(.ab-chat-step)')]
+  return {
+    shown: name(tiles[0]) + ' to ' + name(tiles.at(-1)),
+    count: tiles.length,
+    back: name(document.querySelector('.ab-chat-tiles > .ab-chat-step:first-child')),
+    more: name(document.querySelector('.ab-chat-tiles > .ab-chat-step:last-child')),
+    soon: document.querySelector('.ab-chat-soon')?.textContent.replace(/SOON|EP\\d+/g, '').trim() ?? null,
+    pressed: name(document.querySelector('.ab-chat-tiles [aria-pressed="true"]')),
+  }
+})()`
+
+test('past 100 aired, the strip holds one hundred at a time, the open room’s, an airing title’s newest, or the first; BACK and MORE at its ends', async () => {
+  const seen: Record<string, unknown> = {}
+  for (const [path, how] of [
+    ['/anime/1?ep=1152', AS.long],
+    ['/anime/1?ep=all', AS.long],
+    ['/anime/1?ep=150', AS.long],
+    ['/anime/1?ep=100', AS.long],
+    ['/anime/1?ep=101', AS.long],
+    ['/anime/1?ep=all', AS.hundred],
+    ['/anime/1?ep=all', AS.hundredOne],
+    ['/anime/1?ep=101', AS.hundredOne],
+  ] as const) {
+    await room(path, how)
+    seen[`${path}, ${how.episodes ?? 1180}`] = await browser.evaluate(HUNDRED)
+  }
+  assert.deepEqual(seen, {
+    '/anime/1?ep=1152, 1180': {
+      shown: 'Episode 1101 to Episode 1180, newest',
+      count: 80,
+      back: 'Show episodes 1001 to 1100',
+      more: null,
+      soon: 'Episode 1181, not out yet',
+      pressed: 'Episode 1152',
+    },
+    '/anime/1?ep=all, 1180': {
+      shown: 'Episode 1101 to Episode 1180, newest',
+      count: 80,
+      back: 'Show episodes 1001 to 1100',
+      more: null,
+      soon: 'Episode 1181, not out yet',
+      pressed: null,
+    },
+    '/anime/1?ep=150, 1180': {
+      shown: 'Episode 101 to Episode 200',
+      count: 100,
+      back: 'Show episodes 1 to 100',
+      more: 'Show episodes 201 to 300',
+      soon: null,
+      pressed: 'Episode 150',
+    },
+    '/anime/1?ep=100, 1180': {
+      shown: 'Episode 1 to Episode 100',
+      count: 100,
+      back: null,
+      more: 'Show episodes 101 to 200',
+      soon: null,
+      pressed: 'Episode 100',
+    },
+    '/anime/1?ep=101, 1180': {
+      shown: 'Episode 101 to Episode 200',
+      count: 100,
+      back: 'Show episodes 1 to 100',
+      more: 'Show episodes 201 to 300',
+      soon: null,
+      pressed: 'Episode 101',
+    },
+    '/anime/1?ep=all, 100': {
+      shown: 'Episode 1 to Episode 100, last',
+      count: 100,
+      back: null,
+      more: null,
+      soon: null,
+      pressed: null,
+    },
+    '/anime/1?ep=all, 101': {
+      shown: 'Episode 1 to Episode 100',
+      count: 100,
+      back: null,
+      more: 'Show episodes 101 to 101',
+      soon: null,
+      pressed: null,
+    },
+    '/anime/1?ep=101, 101': {
+      shown: 'Episode 101, last to Episode 101, last',
+      count: 1,
+      back: 'Show episodes 1 to 100',
+      more: null,
+      soon: null,
+      pressed: 'Episode 101, last',
+    },
+  })
+})
+
+test('MORE and BACK show the next and the last hundred, focus on its first or last tile; the balloon has a button for each hundred, which the strip then shows', async () => {
+  await room('/anime/1?ep=150', AS.long)
+  const steps: string[] = []
+  const note = async (step: string) =>
+    steps.push(
+      `${step}: ${await browser.evaluate(FOCUS)}; ${(await browser.evaluate<{ shown: string }>(HUNDRED)).shown}`,
+    )
+  // The arrow keys reach MORE at the strip's end, and BACK at its start, after General.
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('End')
+  await note('End')
+  await browser.press('Enter')
+  await note('Enter')
+  await browser.press('Home')
+  await browser.press('ArrowRight')
+  await note('Home, Right')
+  await browser.press('Enter')
+  await note('Enter')
+  assert.deepEqual(steps, [
+    'End: Show episodes 201 to 300; Episode 101 to Episode 200',
+    'Enter: Episode 201; Episode 201 to Episode 300',
+    'Home, Right: Show episodes 101 to 200; Episode 201 to Episode 300',
+    'Enter: Episode 200; Episode 101 to Episode 200',
+  ])
+  // The room stays as it was, episode 150, and the Tab stop is the tile focus came to.
+  assert.equal(await browser.evaluate(`${SCENE}.dataset.room`), 'anime:1:ep:150')
+
+  // The balloon's hundreds: one button each, the one shown pressed; the arrow keys move among them.
+  await openJump()
+  const hundreds = await browser.evaluate<string[]>(
+    `[...document.querySelectorAll('.ab-chat-picker [role="dialog"] [role="group"] button')].map((button) => button.getAttribute('aria-label') + (button.getAttribute('aria-pressed') === 'true' ? ' (pressed)' : '') + ' ' + button.textContent)`,
+  )
+  assert.deepEqual(
+    hundreds,
+    Array.from({ length: 12 }, (_, i) => {
+      const from = i * 100 + 1
+      const to = Math.min(1180, i * 100 + 100)
+      return `Episodes ${from} to ${to}${i === 1 ? ' (pressed)' : ''} ${from}-${to}`
+    }),
+  )
+  assert.equal(
+    await browser.evaluate(
+      `document.querySelector('.ab-chat-picker [role="dialog"] [role="group"]').getAttribute('aria-label')`,
+    ),
+    'Show a hundred',
+  )
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-picker [role="dialog"] [aria-pressed="true"]').focus(); true`,
+  )
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight'] as const)
+    await browser.press(key)
+  assert.equal(await browser.evaluate(FOCUS), 'Episodes 501 to 600')
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
+  )
+  assert.deepEqual(
+    {
+      focus: await browser.evaluate(FOCUS),
+      shown: (await browser.evaluate<{ shown: string }>(HUNDRED)).shown,
+      room: await browser.evaluate(`${SCENE}.dataset.room`),
+    },
+    { focus: 'Episode 501', shown: 'Episode 501 to Episode 600', room: 'anime:1:ep:150' },
+  )
+  // JUMP's box takes the newest, 1180, and not 1181, which isn't out.
+  await openJump()
+  await type('1181')
+  await browser.press('Enter')
+  assert.equal(
+    (await browser.evaluate<Balloon>(BALLOON)).why,
+    'Type a number from 1 to 1180: those episodes are out.',
+  )
+  await type('1180')
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`${SCENE}.dataset.room === 'anime:1:ep:1180'`, 5000))
+  assert.deepEqual(
+    {
+      focus: await browser.evaluate(FOCUS),
+      shown: (await browser.evaluate<{ shown: string }>(HUNDRED)).shown,
+    },
+    { focus: 'Episode 1180, newest', shown: 'Episode 1101 to Episode 1180, newest' },
+  )
+})
+
+test('JUMP’s balloon fits inside the card on a small phone, all 12 of One Piece’s hundreds in reach', async () => {
+  await room('/anime/1?ep=150', AS.long, { width: 360, height: 640, phone: true })
+  await openJump()
+  // The last hundred, brought into view as the arrow keys reach it.
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-picker [role="dialog"] [aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('End')
+  assert.deepEqual(
+    await browser.evaluate(`(() => {
+      const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet').getBoundingClientRect()
+      const inside = (part) => {
+        const { left, right, top, bottom } = part.getBoundingClientRect()
+        return left >= sheet.left - 0.5 && right <= sheet.right + 0.5 && top >= 0 && bottom <= Math.min(sheet.bottom, innerHeight) + 0.5
+      }
+      const balloon = document.querySelector('.ab-chat-picker [role="dialog"]')
+      const last = document.activeElement
+      const group = last.parentElement.getBoundingClientRect()
+      const box = last.getBoundingClientRect()
+      return {
+        balloon: inside(balloon),
+        focus: last.getAttribute('aria-label'),
+        shown: box.top >= group.top - 0.5 && box.bottom <= group.bottom + 0.5 && inside(last),
+      }
+    })()`),
+    { balloon: true, focus: 'Episodes 1101 to 1180', shown: true },
+  )
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

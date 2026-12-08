@@ -22,6 +22,26 @@ export const WORDS = {
   marked: (episode: number, run: 'airing' | 'finished') =>
     `Episode ${episode}, ${run === 'airing' ? 'newest' : 'last'}`,
   soon: (episode: number) => `Episode ${episode}, not out yet`,
+  // Past 100 aired, the strip's BACK and MORE tiles, a hundred's episodes as each shows them, and
+  // as a screen reader hears them.
+  back: '‹ BACK',
+  more: 'MORE ›',
+  span: (from: number, to: number) => `${from}-${to}`,
+  showEpisodes: (from: number, to: number) => `Show episodes ${from} to ${to}`,
+  // Past 26, JUMP (its tile's label and mark, and its name, its balloon's heading) and its
+  // balloon: its box, Go, why it took nothing, First, Latest, and its hundreds.
+  jump: 'Jump to an episode',
+  jumpLabel: 'JUMP',
+  jumpMark: '#',
+  jumpKana: 'ジャンプ',
+  jumpNumber: (aired: number) => `Episode number, 1 to ${aired}`,
+  go: 'Go',
+  jumpEmpty: 'Type an episode number first.',
+  jumpOut: (aired: number) => `Type a number from 1 to ${aired}: those episodes are out.`,
+  jumpFirst: 'First: Ep 1',
+  jumpLatest: (aired: number) => `Latest: Ep ${aired}`,
+  hundreds: 'Show a hundred',
+  episodes: (from: number, to: number) => `Episodes ${from} to ${to}`,
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,

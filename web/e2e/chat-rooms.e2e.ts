@@ -69,11 +69,18 @@ const SCENE = `(() => {
     line: scene.querySelector('.ab-chat-pick-first')?.textContent ?? null,
   }
 })()`
-/** Frieren's rooms in its strip, General and its 28 episodes, the last FIN, with `open` pressed. */
-const frieren = (open: string | null) =>
-  ['General', ...Array.from({ length: 27 }, (_, i) => `Episode ${i + 1}`), 'Episode 28, last'].map(
-    (name) => (name === open ? `${name} (pressed)` : name),
-  )
+/**
+ * Frieren's rooms in its strip, General and its 28 episodes, the last FIN, with `open` pressed;
+ * then JUMP.
+ */
+const frieren = (open: string | null) => [
+  ...[
+    'General',
+    ...Array.from({ length: 27 }, (_, i) => `Episode ${i + 1}`),
+    'Episode 28, last',
+  ].map((name) => (name === open ? `${name} (pressed)` : name)),
+  'Jump to an episode',
+]
 const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
 
 // The chat's own file, as the dev server serves it: its code and what it alone imports.

@@ -174,19 +174,20 @@ test('in a room the Tab stops are the bar, the strip (one stop for its tiles), t
   }
   assert.deepEqual(keys, ['Episode 6', 'Episode 5', 'Episode 4', 'Episode 26, last', 'General'])
 
-  // Past 26 episodes, one strip too, its tiles one stop (the long-series picker's Latest, Previous,
-  // Next and its list, each a stop of its own, gave way to the strip on 2026-12-07).
+  // Past 26 episodes, one strip too, its tiles one stop, then JUMP (the long-series picker's Latest,
+  // Previous, Next and its list, each a stop of its own, gave way to them on 2026-12-07).
   await room('/anime/154587?ep=5')
   await walk([
     'Close title card',
     'Details',
     'Episode 5',
+    'Jump to an episode',
     'Messages in Episode 5',
     'Sign in to post',
   ])
 
   // Before a room is picked, the strip is one stop, at General, and its scrolling row never one,
-  // though none of its tiles is in the Tab order then.
+  // though none of its tiles is in the Tab order then: Tab goes on to JUMP.
   await load('/anime/154587')
   await pressChat()
   assert.ok(await browser.waitFor(`${SCENE}?.querySelector('.ab-chat-pick-first')`, 10_000))
@@ -195,9 +196,9 @@ test('in a room the Tab stops are the bar, the strip (one stop for its tiles), t
   await browser.press('Tab')
   assert.deepEqual(
     await browser.evaluate(
-      `({ row: document.activeElement.matches('.ab-chat-tiles'), inPicker: Boolean(document.activeElement.closest('.ab-chat-picker')) })`,
+      `({ row: document.activeElement.matches('.ab-chat-tiles'), jump: document.activeElement.matches('.ab-chat-jump') })`,
     ),
-    { row: false, inPicker: false },
+    { row: false, jump: true },
     `Tab from General went to ${await browser.evaluate(FOCUS)}`,
   )
 })

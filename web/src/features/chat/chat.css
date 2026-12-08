@@ -184,8 +184,8 @@
   }
 }
 
-/* A tile: a small label over a big number, a manga panel's ink and shadow; 44px wide at least,
-   and 56px tall. The open room's is inked solid, tilted, with a hot shadow and halftone dots. */
+/* A tile: a small label over a big number, a manga panel's ink and shadow; 44px wide, two
+   digits and all, so five show on a 390px phone, wider for more, and 56px tall. The open room's is inked solid, tilted, with a hot shadow and halftone dots. */
 .ab-chat-tile {
   position: relative;
   display: grid;
@@ -195,7 +195,7 @@
   place-content: center;
   justify-items: center;
   gap: 1px;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 3px solid var(--ink);
   border-radius: 5px;
   background: #fff;
@@ -214,6 +214,7 @@
 
 .ab-chat-tile b {
   font-weight: 400;
+  letter-spacing: -0.03em;
 }
 
 .ab-chat-long {
@@ -221,7 +222,8 @@
 }
 
 .ab-chat-general {
-  font-size: 11px;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 .ab-chat-tile[aria-pressed='true'] {
@@ -268,6 +270,142 @@
   border-color: #6b6b6b;
   background: #fff;
   color: #6b6b6b;
+}
+
+/* BACK and MORE, past 100 aired: dashed, the hundred they show in small type. */
+.ab-chat-step {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.ab-chat-step b {
+  font: 800 12px / 1.1 var(--body);
+}
+
+/* JUMP, in sun yellow at the strip's end, inked while its balloon is open. */
+.ab-chat-jump {
+  background: var(--sun);
+}
+
+.ab-chat-jump small {
+  color: var(--ink);
+}
+
+.ab-chat-jump[aria-expanded='true'] {
+  background: var(--ink);
+  color: #fff;
+  box-shadow: 3px 3px 0 var(--hot);
+}
+
+.ab-chat-jump[aria-expanded='true'] small {
+  color: var(--sun);
+}
+
+/* Its balloon, a speech balloon off JUMP, over the room's top. */
+.ab-chat-balloon {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: min(310px, 100%);
+  gap: 10px;
+  padding: 14px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.ab-chat-balloon::before,
+.ab-chat-balloon::after {
+  position: absolute;
+  top: -13px;
+  right: 16px;
+  width: 20px;
+  height: 13px;
+  background: var(--ink);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  content: '';
+}
+
+.ab-chat-balloon::after {
+  top: -8px;
+  right: 19px;
+  width: 14px;
+  height: 9px;
+  background: #fff;
+}
+
+.ab-chat-balloon h3 {
+  margin: 0;
+  font: 400 18px / 1.1 var(--display);
+}
+
+.ab-chat-balloon h3 span {
+  margin-left: 6px;
+  color: var(--hot-text);
+  font-size: 12px;
+}
+
+.ab-chat-balloon form {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ab-chat-balloon div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ab-chat-balloon input {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  padding: 0 10px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 16px var(--body);
+}
+
+.ab-chat-balloon input[aria-invalid] {
+  border-color: var(--hot-deep);
+}
+
+.ab-chat-balloon input:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-chat-balloon p {
+  margin: 0;
+  color: var(--hot-text);
+  font-size: 13px;
+}
+
+.ab-chat-go {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-chat-balloon .ab-chat-hundreds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.ab-chat-hundreds button {
+  justify-content: center;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.ab-chat-hundreds [aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
 }
 
 .ab-chat-tile:focus-visible {

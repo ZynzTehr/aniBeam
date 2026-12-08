@@ -1,5 +1,13 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { Picker as Kind, Room, Run } from './rooms.ts'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  hundredOf,
+  hundredsIn,
+  jumpTo,
+  spanOf,
+  type Picker as Kind,
+  type Room,
+  type Run,
+} from './rooms.ts'
 import { roomName, STICKERS, WORDS } from './words.ts'
 
 // A tile brought into view keeps this clear of the row's edge, where it fades (22px) under its
@@ -10,6 +18,26 @@ const ARROW = 28
 
 /** A tile's classes: its number smaller from four digits on, so the tile keeps its width. */
 const long = (episode: number) => (episode < 1000 ? 'ab-chat-tile' : 'ab-chat-tile ab-chat-long')
+
+/** The arrow keys, Home and End among `tiles`, from the one with focus: the one they move to. */
+function roving(event: KeyboardEvent, tiles: HTMLElement[]) {
+  const at = tiles.indexOf(document.activeElement as HTMLElement)
+  const to =
+    event.key === 'ArrowRight'
+      ? at + 1
+      : event.key === 'ArrowLeft'
+        ? at - 1
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? tiles.length - 1
+            : null
+  if (to === null || at < 0) return null
+  event.preventDefault()
+  const tile = tiles[Math.max(0, Math.min(tiles.length - 1, to))]
+  tile.focus({ preventScroll: true })
+  return tile
+}
 
 /**
  * The episode strip (the plan's D8, as the user picked it on 2026-12-07, design-research's
@@ -30,6 +58,10 @@ const long = (episode: number) => (episode < 1000 ? 'ab-chat-tile' : 'ab-chat-ti
  * own words. After an airing title's newest, its next waits greyed, SOON: no button and no room,
  * out of the Tab and arrow keys' way, heard as not out yet. Such a title's strip opens at its
  * newest end, unless the room open is an episode, whose tile it shows.
+ *
+ * Past 26 aired, a long strip, with JUMP at its end, a Tab stop of its own, which opens a speech
+ * balloon (see Jump). Past 100, the strip holds one hundred at a time (rooms.ts's hundredOf), with
+ * BACK and MORE tiles at its ends for the hundreds either side, and the balloon a button for each.
  */
 export function Picker({
   kind,
@@ -44,10 +76,28 @@ export function Picker({
   room: Room | null
   onPick: (room: Room) => void
 }) {
-  const episodes = Array.from({ length: aired }, (_, i) => i + 1)
-  // The one tile Tab reaches: the room open, or General before one is.
-  const current = room ?? 'all'
+  // The hundred shown: one a press of BACK, MORE or the balloon picked, while the room it was
+  // picked in stays open, else the open room's (hundredOf).
+  const [picked, setPicked] = useState<{ room: Room | null; hundred: number; stop: number }>()
+  const hundred = picked?.room === room ? picked.hundred : hundredOf(aired, room, run)
+  const { from, to } = spanOf(aired, hundred)
+  const episodes = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
+  // The one tile Tab reaches: the open room's, in the hundred shown; else the one a press of BACK,
+  // MORE or the balloon brought there; else General, or with an episode open, the first shown.
+  const current =
+    typeof room === 'number' && room >= from && room <= to
+      ? room
+      : picked?.room === room
+        ? picked.stop
+        : typeof room === 'number'
+          ? from
+          : 'all'
+  const group = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
+  const jump = useRef<HTMLButtonElement>(null)
+  // The balloon, open or not; and the tile to take focus once drawn, by its data-at.
+  const [open, setOpen] = useState(false)
+  const toFocus = useRef<Room | null>(null)
   // Whether the row has more beyond its start, and beyond its end, for its fades and its arrows.
   const [more, setMore] = useState({ back: false, on: false })
   const measure = () => {
@@ -74,8 +124,8 @@ export function Picker({
     if (tile) show(tile)
     else if (strip) strip.scrollLeft = strip.querySelector('.ab-chat-soon') ? strip.scrollWidth : 0
   }
-  // The open room's tile, as the room opens, or the title's run is known.
-  useLayoutEffect(showOpen, [room, aired, run])
+  // The open room's tile, as the room opens, the title's run is known, or the hundred changes.
+  useLayoutEffect(showOpen, [room, aired, run, hundred])
   // And as the row's width changes, as a phone turned or a window resized does: a narrower row
   // would leave the tile past its end. A swipe changes no width, so it never moves the row back.
   useLayoutEffect(() => {
@@ -88,30 +138,63 @@ export function Picker({
     })
     resized.observe(strip)
     return () => resized.disconnect()
-  }, [aired])
+  }, [aired, hundred])
+  // The tile asked for, once drawn, takes focus, in view.
+  useLayoutEffect(() => {
+    if (toFocus.current === null) return
+    const tile = group.current?.querySelector<HTMLElement>(`[data-at="${toFocus.current}"]`)
+    toFocus.current = null
+    if (!tile) return
+    tile.focus({ preventScroll: true })
+    show(tile)
+  })
+
+  // Another hundred, from BACK, MORE or the balloon, its tile `stop` taking focus.
+  const toHundred = (next: number, stop: number) => {
+    setPicked({ room, hundred: next, stop })
+    setOpen(false)
+    toFocus.current = stop
+  }
+  // A room picked in the balloon, its tile taking focus, in its own hundred.
+  const pickFrom = (next: Room) => {
+    setOpen(false)
+    toFocus.current = next
+    onPick(next)
+  }
+  // The balloon closed by Esc or JUMP: focus goes back to JUMP.
+  const close = () => {
+    setOpen(false)
+    jump.current?.focus({ preventScroll: true })
+  }
+  // Closed by a press outside it and JUMP, or focus gone elsewhere: focus stays where it went. A
+  // press on the balloon's own words moves focus to the card around it, which keeps it open.
+  useEffect(() => {
+    if (!open) return
+    const away = (event: Event) => {
+      const at = event.target as Node
+      const balloon = document.getElementById('ab-chat-jump')
+      if (balloon?.contains(at) || jump.current?.contains(at)) return
+      if (event.type === 'pointerdown' || !at.contains(balloon)) setOpen(false)
+    }
+    addEventListener('pointerdown', away)
+    addEventListener('focusin', away)
+    return () => {
+      removeEventListener('pointerdown', away)
+      removeEventListener('focusin', away)
+    }
+  }, [open])
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const tiles = [
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      return close()
+    }
+    const tile = roving(event, [
       ...event.currentTarget.querySelectorAll<HTMLElement>(
         '.ab-chat-general, .ab-chat-tiles > button',
       ),
-    ]
-    const at = tiles.indexOf(document.activeElement as HTMLElement)
-    const to =
-      event.key === 'ArrowRight'
-        ? at + 1
-        : event.key === 'ArrowLeft'
-          ? at - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? tiles.length - 1
-              : null
-    if (to === null || at < 0) return
-    event.preventDefault()
-    const tile = tiles[Math.max(0, Math.min(tiles.length - 1, to))]
-    tile.focus({ preventScroll: true })
-    show(tile)
+    ])
+    if (tile) show(tile)
   }
   // A page of the row, back or on, its arrows' width kept as overlap.
   const page = (way: number) => {
@@ -131,8 +214,26 @@ export function Picker({
         {way === 'on' ? '›' : '‹'}
       </button>
     )
+  // BACK or MORE, to the hundred before or after, whose last or first tile takes focus.
+  const step = (way: 'back' | 'more') => {
+    const next = hundred + (way === 'more' ? 1 : -1)
+    const span = spanOf(aired, next)
+    return (
+      <button
+        type="button"
+        className="ab-chat-tile ab-chat-step"
+        aria-label={WORDS.showEpisodes(span.from, span.to)}
+        tabIndex={-1}
+        onClick={() => toHundred(next, way === 'more' ? span.from : span.to)}
+      >
+        <small>{way === 'more' ? WORDS.more : WORDS.back}</small>
+        <b>{WORDS.span(span.from, span.to)}</b>
+      </button>
+    )
+  }
   return (
     <div
+      ref={group}
       className="ab-chat-picker"
       role="group"
       aria-label={WORDS.rooms}
@@ -161,6 +262,7 @@ export function Picker({
             data-on={more.on || undefined}
             onScroll={measure}
           >
+            {hundred > 0 && step('back')}
             {episodes.map((each) => {
               const mark = each === aired ? run : null
               return (
@@ -168,6 +270,7 @@ export function Picker({
                   key={each}
                   type="button"
                   className={long(each)}
+                  data-at={each}
                   aria-pressed={each === room}
                   aria-label={mark ? WORDS.marked(each, mark) : roomName(each)}
                   tabIndex={each === current ? 0 : -1}
@@ -179,7 +282,7 @@ export function Picker({
                 </button>
               )
             })}
-            {run === 'airing' && (
+            {run === 'airing' && to === aired && (
               <span className={`${long(aired + 1)} ab-chat-soon`}>
                 <span className="sr-only">{WORDS.soon(aired + 1)}</span>
                 <small aria-hidden="true">{WORDS.ep}</small>
@@ -187,10 +290,127 @@ export function Picker({
                 <i aria-hidden="true">{STICKERS.soon}</i>
               </span>
             )}
+            {to < aired && step('more')}
           </div>
           {/* For a mouse, which has no swipe: the keyboard's arrow keys move among the tiles. */}
           {arrow('back')}
           {arrow('on')}
+        </div>
+      )}
+      {kind === 'long' && (
+        <button
+          ref={jump}
+          type="button"
+          className="ab-chat-tile ab-chat-jump"
+          aria-label={WORDS.jump}
+          aria-expanded={open}
+          aria-controls={open ? 'ab-chat-jump' : undefined}
+          onClick={() => (open ? close() : setOpen(true))}
+        >
+          <small>{WORDS.jumpLabel}</small>
+          <b>{WORDS.jumpMark}</b>
+        </button>
+      )}
+      {open && <Jump aired={aired} hundred={hundred} onPick={pickFrom} onHundred={toHundred} />}
+    </div>
+  )
+}
+
+/**
+ * JUMP's speech balloon, off its tile (the mockup's idea A): a box for an episode's number, said
+ * why it takes nothing else (rooms.ts's jumpTo) with the balloon kept open; First and Latest; and
+ * past 100 aired, a button for each hundred, which the strip shows in its place. Its box takes
+ * focus as it opens; Esc closes it, focus going back to JUMP (see Picker's move), and so do a
+ * press outside it and focus gone elsewhere.
+ */
+function Jump({
+  aired,
+  hundred,
+  onPick,
+  onHundred,
+}: {
+  aired: number
+  hundred: number
+  onPick: (room: Room) => void
+  onHundred: (hundred: number, stop: number) => void
+}) {
+  const box = useRef<HTMLInputElement>(null)
+  const [why, setWhy] = useState('')
+  useEffect(() => box.current?.focus({ preventScroll: true }), [])
+  return (
+    <div
+      className="ab-chat-balloon"
+      id="ab-chat-jump"
+      role="dialog"
+      aria-labelledby="ab-chat-jumping"
+    >
+      <h3 id="ab-chat-jumping">
+        {WORDS.jump}
+        <span aria-hidden="true">{WORDS.jumpKana}</span>
+      </h3>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          const to = jumpTo(aired, box.current!.value)
+          if (typeof to === 'number') return onPick(to)
+          setWhy(to === 'empty' ? WORDS.jumpEmpty : WORDS.jumpOut(aired))
+          box.current!.focus({ preventScroll: true })
+        }}
+      >
+        <label htmlFor="ab-chat-number">{WORDS.jumpNumber(aired)}</label>
+        <div>
+          <input
+            ref={box}
+            id="ab-chat-number"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-invalid={Boolean(why) || undefined}
+            aria-describedby="ab-chat-why"
+            onChange={() => setWhy('')}
+          />
+          <button type="submit" className="ab-chat-chip ab-chat-go">
+            {WORDS.go}
+          </button>
+        </div>
+      </form>
+      <p id="ab-chat-why" role="status">
+        {why}
+      </p>
+      <div>
+        <button type="button" className="ab-chat-chip" onClick={() => onPick(1)}>
+          {WORDS.jumpFirst}
+        </button>
+        <button type="button" className="ab-chat-chip" onClick={() => onPick(aired)}>
+          {WORDS.jumpLatest(aired)}
+        </button>
+      </div>
+      {aired > 100 && (
+        <div
+          className="ab-chat-hundreds"
+          role="group"
+          aria-label={WORDS.hundreds}
+          onKeyDown={(event) =>
+            roving(event, [...event.currentTarget.querySelectorAll<HTMLElement>('button')])
+          }
+        >
+          {Array.from({ length: hundredsIn(aired) }, (_, each) => {
+            const { from, to } = spanOf(aired, each)
+            return (
+              <button
+                key={each}
+                type="button"
+                className="ab-chat-chip"
+                aria-pressed={each === hundred}
+                aria-label={WORDS.episodes(from, to)}
+                tabIndex={each === hundred ? 0 : -1}
+                onClick={() => onHundred(each, from)}
+              >
+                {WORDS.span(from, to)}
+              </button>
+            )
+          })}
         </div>
       )}
     </div>

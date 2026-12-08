@@ -842,6 +842,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // stickers, NEW!, FIN and SOON, and an airing title's strip opening at its newest end: the chat
 // 21,790 B, 221 B more, so 21,800 B, the first 50 B step over it, 800 B past the 21,000 B D17
 // allows the chat at most. Its CSS 2,400 B. The JS every visit loads 95,259 B, as before.
+// Then JUMP, past 26 aired, and its speech balloon (a box for an episode's number, which says why
+// it takes nothing else, First, Latest, and a button for each hundred), and past 100 the strip's
+// hundreds, one at a time, with BACK and MORE: the chat 22,907 B, 1,117 B more, so 22,950 B, the
+// first 50 B step over it, the line the user OK'd for the strip, 1,950 B past the 21,000 B D17
+// allows the chat at most. Its CSS 2,692 B, within its 3,000 B. The JS every visit loads 95,259 B,
+// as before, and with chat off 95,216 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -849,7 +855,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 21_800,
+  'the chat': 22_950,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_750,
   'every other file': 500,
