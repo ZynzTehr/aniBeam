@@ -726,7 +726,7 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
   assert.deepEqual(seen, want)
 })
 
-test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the card where the keyboard leaves room, the bar and the strip hidden, the open room’s tile, heard as its name, no button, starting the composer’s row; the room shows its newest message whole; ✕, its ring, the composer and Post show and take a press, 44 px or more, while the text box has focus; as the keyboard goes, the row of bar and strip comes back', async () => {
+test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the card where the keyboard leaves room, the bar and the strip hidden, the open room’s tile, heard as its name, no button, starting the composer’s row; the room shows its newest message whole; ✕, its ring, the composer and Post show and take a press, 44 px or more, while the text box has focus; as the keyboard goes, the row of bar and strip comes back; a tap on ✕ closes the card', async () => {
   await room(932, 430)
   await signIn('kenji')
   const seen: Record<string, unknown> = {}
@@ -803,6 +803,25 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
     want[`${width} × ${height}, keyboard down`] = { oneRow: true, tile: false }
   }
   assert.deepEqual(seen, want)
+  // A tap on ✕, the keyboard up, the text box with focus: the card closes.
+  await resize(932, 430)
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await keyboard(160, 44)
+  const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+    const { left, right, top, bottom } = ${CLOSE}.getBoundingClientRect()
+    return { x: (left + right) / 2, y: (top + bottom) / 2 }
+  })()`)
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  try {
+    await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+    await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    assert.ok(
+      await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
+      '✕ took no tap at 160 px',
+    )
+  } finally {
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  }
 })
 
 test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right, the two halves alike; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box brings the card above the pad, as the composer does', async () => {
@@ -879,6 +898,89 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
     }
   }
   assert.deepEqual(seen, want)
+})
+
+test('a press on Post, a tap or a mouse’s, posts the message and leaves focus in the text box, the keyboard up and the card above it', async () => {
+  await room(390, 844)
+  await signIn('mina')
+  const seen: Record<string, unknown> = {}
+  for (const how of ['tap', 'mouse']) {
+    await browser.evaluate(`${BOX}.focus(); true`)
+    await keyboard(508, 180)
+    const body = `Posted by a ${how}`
+    for (const character of body) await browser.send('Input.insertText', { text: character })
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+      const { left, right, top, bottom } = document.querySelector('.ab-chat-post').getBoundingClientRect()
+      return { x: (left + right) / 2, y: (top + bottom) / 2 }
+    })()`)
+    if (how === 'tap') {
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+      try {
+        await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+        await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } finally {
+        await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      }
+    } else
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await browser.send('Input.dispatchMouseEvent', {
+          type,
+          ...at,
+          button: 'left',
+          clickCount: 1,
+        })
+    assert.ok(
+      await browser.waitFor(
+        `${BOX}.value === '' && [...document.querySelectorAll('.ab-chat-msg .ab-chat-text')].some((text) => text.textContent === ${JSON.stringify(body)})`,
+        10_000,
+      ),
+      `the ${how} on Post never posted`,
+    )
+    await browser.evaluate(FRAMES)
+    seen[how] = await browser.evaluate(
+      `({ focus: document.activeElement === ${BOX}, fits: ${PARTS}.fits() })`,
+    )
+    await browser.evaluate(`document.activeElement.blur(); true`)
+    await keyboardDown()
+  }
+  assert.deepEqual(seen, { tap: { focus: true, fits: true }, mouse: { focus: true, fits: true } })
+})
+
+test('as the keyboard closes with the part of the page in view still scrolled, as iOS 26 can leave it, the card takes that offset once; a text box gone while that wait is on leaves nothing listening to the visual viewport', async () => {
+  await room(390, 844)
+  await signIn('niko')
+  const listening = () => browser.evaluate<number>('abView.listening()')
+  const seen: Record<string, unknown> = {}
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await keyboard(508, 180)
+  seen.following = await listening()
+  await browser.evaluate(`document.activeElement.blur(); true`)
+  await browser.evaluate(FRAMES)
+  seen.waiting = await listening()
+  // The keyboard closes, the part in view left 120 px down the page.
+  await browser.evaluate(`abView.move(844, 120); true`)
+  await browser.evaluate(FRAMES)
+  seen.settled = await browser.evaluate(
+    `({ top: ${CARD}.style.top, height: ${CARD}.style.height, listening: abView.listening() })`,
+  )
+  await keyboardDown()
+  // Again, and the composer goes mid-wait, as another room is picked: nothing listens on.
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await keyboard(508, 180)
+  await browser.evaluate(`document.activeElement.blur(); true`)
+  await browser.evaluate(`document.querySelector('.ab-chat-tile[data-at="1177"]').click(); true`)
+  assert.ok(
+    await browser.waitFor(`${SCENE}?.dataset.room === 'anime:1:ep:1177'`, 10_000),
+    'episode 1177 never opened',
+  )
+  await browser.evaluate(FRAMES)
+  seen.gone = await listening()
+  assert.deepEqual(seen, {
+    following: 2,
+    waiting: 1,
+    settled: { top: '120px', height: '844px', listening: 0 },
+    gone: 0,
+  })
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

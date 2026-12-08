@@ -11,16 +11,24 @@ import { useEffect, useRef, type FocusEvent } from 'react'
 
 /**
  * Has `card` take the visual viewport's height and offset, now and as they change, until the
- * function it returns is called, which gives the card the window's height again.
+ * function it returns is called. That gives the card the window's height again a frame later, so
+ * that a press which took focus from the text box (✕, say) lands on what it was aimed at, not on
+ * what the card's change of size brought under it. And it listens on for the visual viewport's
+ * next resize, as the keyboard closes: if the part in view is still scrolled then (iOS 26 can
+ * leave it so, WebKit bug 297779), the card takes its offset and height once more. It returns the
+ * function that stops that wait.
  */
 export function followKeyboard(card: HTMLElement) {
   const view = visualViewport
   let frame = 0
+  const fit = () => {
+    card.style.top = `${view!.offsetTop}px`
+    card.style.height = `${view!.height}px`
+  }
   const soon = () => {
     frame ||= requestAnimationFrame(() => {
       frame = 0
-      card.style.top = `${view!.offsetTop}px`
-      card.style.height = `${view!.height}px`
+      fit()
     })
   }
   const listen = (how: 'addEventListener' | 'removeEventListener') => {
@@ -32,31 +40,51 @@ export function followKeyboard(card: HTMLElement) {
   return () => {
     listen('removeEventListener')
     cancelAnimationFrame(frame)
-    card.style.top = card.style.height = ''
+    frame = requestAnimationFrame(() => (card.style.top = card.style.height = ''))
+    const settle = () => {
+      view?.removeEventListener('resize', settle)
+      if (!view?.offsetTop) return
+      cancelAnimationFrame(frame)
+      fit()
+    }
+    view?.addEventListener('resize', settle)
+    return () => view?.removeEventListener('resize', settle)
   }
 }
 
 /**
  * The fit as a text box's own, for the composer's and JUMP's number box (see Composer and Picker):
- * handlers for its focus and blur, the card following the keyboard while it has focus; gone with
- * the box, the card takes the window's height again. Only gone: React's development mode runs a
- * box's effects twice as it comes, after JUMP's box has taken focus, the box still there.
+ * handlers for its focus and blur, the card following the keyboard while it has focus, and its
+ * wait for the keyboard to close (see followKeyboard) once it loses focus, ended as it takes focus
+ * again. Gone with the box, the card takes the window's height again and nothing waits on. Only
+ * gone: React's development mode runs a box's effects twice as it comes, after JUMP's box has
+ * taken focus, the box still there.
  */
 export function useFit() {
   const box = useRef<HTMLElement>(null)
-  const following = useRef<(() => void) | null>(null)
+  const following = useRef<(() => () => void) | null>(null)
+  const waiting = useRef<(() => void) | null>(null)
+  const unwait = () => {
+    waiting.current?.()
+    waiting.current = null
+  }
   const unfollow = () => {
-    following.current?.()
+    if (!following.current) return
+    unwait()
+    waiting.current = following.current()
     following.current = null
   }
   useEffect(
     () => () => {
-      if (!box.current?.isConnected) unfollow()
+      if (box.current?.isConnected) return
+      unfollow()
+      unwait()
     },
     [],
   )
   return {
     onFocus: ({ currentTarget }: FocusEvent<HTMLElement>) => {
+      unwait()
       box.current = currentTarget
       following.current ??= followKeyboard(currentTarget.closest('dialog')!)
     },

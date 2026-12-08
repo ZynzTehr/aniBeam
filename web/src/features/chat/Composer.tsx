@@ -110,7 +110,15 @@ export function Composer({
           {WORDS.count(count)}
         </span>
       )}
-      <button type="submit" className="ab-chat-post" aria-disabled={waiting || undefined}>
+      {/* A press on Post leaves focus in the text box: Safari focuses no button it taps, so the box
+          lost focus and the keyboard closed after every post (WebKit bug 229895). Tab still
+          reaches Post, and Enter or Space on it posts. */}
+      <button
+        type="submit"
+        className="ab-chat-post"
+        aria-disabled={waiting || undefined}
+        onMouseDown={(event) => event.preventDefault()}
+      >
         {WORDS.post}
       </button>
     </form>

@@ -886,6 +886,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // draws again, and said to be resized, so a phone's header stays as it was, and the closed card no
 // longer drawn until it goes (chat.css): the chat 23,179 B, 36 B more, so 23,200 B, the first 50 B
 // step over it; its CSS 3,379 B, within its 3,400 B. The JS every visit loads 95,259 B, as before.
+// Then a press on Post leaving focus in the text box (Safari's tap took it, WebKit bug 229895), the
+// card's return to the window's height a frame after the text box loses focus (so a tap on ✕ while
+// typing lands on ✕), and, as the keyboard closes with the part in view still scrolled (iOS 26,
+// WebKit bug 297779), the card taking that offset once, in fit.ts: the chat 23,232 B, 53 B more,
+// so 23,250 B, the first 50 B step over it. The JS every visit loads 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -893,7 +898,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_200,
+  'the chat': 23_250,
   'the chat’s CSS': 3_400,
   'the sign-in': 24_750,
   'every other file': 500,

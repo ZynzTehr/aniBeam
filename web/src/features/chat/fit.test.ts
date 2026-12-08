@@ -92,17 +92,57 @@ test('the card takes the visual viewport’s height and offset at once, then aga
   assert.deepEqual(page.shown(), { top: '120px', height: '508px' })
 })
 
-test('stopped, the card takes the window’s height again, nothing listens to the visual viewport, and a frame asked for never comes', (t) => {
+test('stopped, the card takes the window’s height again a frame later, a frame asked for to follow never comes, and only a wait for the next resize listens on, which ends there', (t) => {
   const page = browser(t)
   const stop = followKeyboard(page.card)
   page.frame()
   page.viewport.move(508, 120)
   stop()
-  assert.equal(page.frame(), 0, 'a frame came after it stopped')
+  // Not at once: a press that took focus from the text box lands where it was aimed.
+  assert.deepEqual(page.shown(), { top: '0px', height: '844px' })
+  assert.equal(page.frame(), 1, 'not one frame, the card’s return')
   assert.deepEqual(page.shown(), {})
+  assert.deepEqual(page.listening(), ['resize'])
+  // The keyboard closes, the part in view back at the page's top: nothing more to do.
+  page.viewport.move(844, 0)
+  assert.equal(page.frame(), 0)
+  assert.deepEqual(page.shown(), {})
+  assert.deepEqual(page.listening(), [])
+})
+
+test('the keyboard closed with the part in view still scrolled, as iOS 26 can leave it (WebKit bug 297779), the card takes its offset and height once more, and nothing listens on', (t) => {
+  const page = browser(t)
+  const stop = followKeyboard(page.card)
+  page.frame()
+  page.viewport.move(508, 120)
+  stop()
+  page.frame()
+  page.viewport.move(844, 120)
+  assert.deepEqual(page.shown(), { top: '120px', height: '844px' })
   assert.deepEqual(page.listening(), [])
   page.viewport.move(844, 0)
   assert.equal(page.frame(), 0)
+  assert.deepEqual(page.shown(), { top: '120px', height: '844px' })
+})
+
+test('the card’s return is put off for the frame it waits for if the keyboard closes first, still scrolled; and the wait ends, nothing listening, as its own stop is called, as when the text box goes or takes focus again', (t) => {
+  const page = browser(t)
+  const stop = followKeyboard(page.card)
+  page.frame()
+  page.viewport.move(508, 120)
+  stop()
+  page.viewport.move(844, 120)
+  assert.equal(page.frame(), 0, 'the card’s return came after all')
+  assert.deepEqual(page.shown(), { top: '120px', height: '844px' })
+
+  const again = followKeyboard(page.card)
+  page.frame()
+  const wait = again()
+  assert.deepEqual(page.listening(), ['resize'])
+  wait()
+  assert.deepEqual(page.listening(), [])
+  page.frame()
+  page.viewport.move(844, 120)
   assert.deepEqual(page.shown(), {})
 })
 
