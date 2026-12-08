@@ -13,6 +13,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* A size container, so the rules for a short card (at this file's end) see its height: the
+     window's, or, while a text box has focus, the room the keyboard leaves, which fit.ts gives it.
+     A media query never sees an iPhone's keyboard. */
+  container-type: size;
 }
 
 /* While chat shows, the page behind never shows: the dialog's backdrop, the whole screen whatever
@@ -1019,4 +1023,66 @@
 
 .ab-chat-earlier p {
   margin: 0;
+}
+
+/* ---------- A short card (the user's pick of 2026-12-08: the phone-chat mockup's idea A, Fold,
+   with idea C's row for the keyboard held sideways) ---------- */
+
+/* Under 520px, as with the keyboard up or held sideways: the sheet's margins thinner, the bar
+   slimmer (Details a round ←, its word its name still, the title on one line) and the tiles
+   shorter, with room under them for the open one's tilt and focus ring. While the composer has
+   focus, who is reading and Sign out fold away, and come back as it loses focus: Tab from Post
+   reaches Sign out. */
+@container (max-height: 520px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 8px;
+    border-width: 4px;
+    box-shadow: 8px 8px 0 var(--ink);
+  }
+
+  .ab-chat-scene {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .ab-chat-bar {
+    min-height: 44px;
+  }
+
+  .ab-chat-bar > .ab-chat-chip {
+    width: 44px;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .ab-chat-bar > .ab-chat-chip span {
+    font-size: 20px;
+  }
+
+  .ab-chat-title {
+    font-size: 18px;
+  }
+
+  .ab-chat-title small {
+    display: inline;
+    margin-right: 6px;
+  }
+
+  .ab-chat-picker {
+    min-height: 60px;
+  }
+
+  .ab-chat-tiles {
+    padding: 9px 6px 8px;
+  }
+
+  .ab-chat-tile {
+    height: 46px;
+  }
+
+  .ab-chat-scene:has(#ab-chat-say:focus) :is(.ab-chat-who, .ab-chat-out) {
+    display: none;
+  }
 }

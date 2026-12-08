@@ -865,6 +865,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // loads 95,259 B, as before.
 // Then the card's backdrop painted in the title's color while chat shows, so the page never shows
 // between the card and the keyboard: the chat's CSS 2,832 B, 66 B more, within its 3,000 B.
+// Then the card a size container, so the chat's CSS sees the height fit.ts gives it, and under
+// 520 px the bar slimmed, the tiles shorter, and who is reading folded away while the composer has
+// focus: the chat's CSS 2,969 B, 137 B more, within its 3,000 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
