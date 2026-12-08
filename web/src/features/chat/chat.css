@@ -309,8 +309,6 @@
   right: 0;
   display: grid;
   width: min(310px, 100%);
-  /* Never as wide as its box's own width, which Safari draws wider than Chrome when empty. */
-  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 12px;
   border: 3px solid var(--ink);
@@ -358,6 +356,7 @@
   }
 }
 
+/* Never as wide as its box's own width, which Safari draws wider than Chrome when empty (#58). */
 .ab-chat-balloon form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
