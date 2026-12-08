@@ -1193,13 +1193,18 @@ test('JUMP’s box, Go and every hundred stay inside the balloon, and the balloo
     await browser.evaluate(`document.querySelector('#ab-chat-number').size = 40; true`)
     await browser.evaluate(FRAMES)
     seen[`${size.width} x ${size.height}`] = await browser.evaluate(`(() => {
+      // The balloon's content box, inside its inked border and its padding: its parts lie within it,
+      // never spilling onto either. And the balloon within the strip's group, the card's content.
       const balloon = document.querySelector('.ab-chat-picker [role="dialog"]')
-      const edge = balloon.getBoundingClientRect()
-      const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet').getBoundingClientRect()
+      const border = balloon.getBoundingClientRect()
+      const style = getComputedStyle(balloon)
+      const inset = (side) => parseFloat(style['border' + side + 'Width']) + parseFloat(style['padding' + side])
+      const content = { left: border.left + inset('Left'), right: border.right - inset('Right') }
+      const picker = document.querySelector('.ab-chat-picker').getBoundingClientRect()
       const within = (box, outer) => box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5
       return {
-        balloon: within(edge, sheet),
-        out: [...balloon.querySelectorAll('input, button')].filter((part) => !within(part.getBoundingClientRect(), edge)).map((part) => part.getAttribute('aria-label') ?? part.textContent ?? part.id),
+        balloon: within(border, picker),
+        out: [...balloon.querySelectorAll('input, button')].filter((part) => !within(part.getBoundingClientRect(), content)).map((part) => part.getAttribute('aria-label') ?? part.textContent ?? part.id),
       }
     })()`)
     want[`${size.width} x ${size.height}`] = { balloon: true, out: [] }
