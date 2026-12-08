@@ -11,13 +11,10 @@ import {
 import { roomName, STICKERS, WORDS } from './words.ts'
 
 // A tile brought into view keeps this clear of the row's edge, where it fades (22px) under its
-// arrow (chat.css), with room for its focus ring; and an arrow pages the row by a little less than
-// its width, keeping this as overlap.
-const EDGE = 30
+// arrow, which reaches 32px in with its shadow (chat.css), with room for its focus ring (6px); and
+// an arrow pages the row by a little less than its width, keeping this as overlap.
+const EDGE = 38
 const ARROW = 28
-
-/** A tile of the strip's, by its data-at: General, BACK, MORE, or an episode's. */
-type Stop = 'all' | 'back' | 'more' | number
 
 /** A tile's classes: its number smaller from four digits on, so the tile keeps its width. */
 const long = (episode: number) => (episode < 1000 ? 'ab-chat-tile' : 'ab-chat-tile ab-chat-long')
@@ -82,27 +79,19 @@ export function Picker({
   // Where the keyboard has been in this room: the hundred shown, as BACK, MORE or the balloon
   // picked it, and the tile last focused, the strip's one Tab stop (a roving tabindex). It belongs
   // to the room open, and goes as another opens, or one is picked in the balloon.
-  const [held, setHeld] = useState<{ room: Room | null; hundred: number; stop: Stop }>()
+  const [held, setHeld] = useState<{ room: Room | null; hundred: number; stop: string }>()
   const mine = held?.room === room ? held : undefined
   if (held && !mine) setHeld(undefined)
   const hundred = mine ? mine.hundred : hundredOf(aired, room, run)
   const { from, to } = spanOf(aired, hundred)
-  const episodes = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
-  const drawn = (at: Stop) =>
-    at === 'all' ||
-    (at === 'back' && hundred > 0) ||
-    (at === 'more' && to < aired) ||
-    (typeof at === 'number' && at >= from && at <= to)
-  // The one tile Tab reaches: the last focused, while drawn; else the open room's, in the hundred
-  // shown; else General, or with an episode open in another hundred, the first shown.
-  const current: Stop =
-    mine && drawn(mine.stop)
-      ? mine.stop
-      : typeof room === 'number' && room >= from && room <= to
-        ? room
-        : typeof room === 'number'
-          ? from
-          : 'all'
+  const episodes = Array.from({ length: to - from + 1 }, (_, i) => from + i)
+  // The one tile Tab reaches: the last focused (always in the hundred shown, which was shown as it
+  // took focus); else the open room's, in the hundred shown; else General, or with an episode open
+  // in another hundred, the first shown.
+  // A tile's stop is its data-at: all (General), back, more, or an episode's number.
+  const current = mine
+    ? mine.stop
+    : String(typeof room !== 'number' ? 'all' : room >= from && room <= to ? room : from)
   const group = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const jump = useRef<HTMLButtonElement>(null)
@@ -159,14 +148,15 @@ export function Picker({
     if (toFocus.current === null) return
     const tile = group.current?.querySelector<HTMLElement>(`[data-at="${toFocus.current}"]`)
     toFocus.current = null
-    if (!tile) return
-    tile.focus({ preventScroll: true })
-    show(tile)
+    if (tile) {
+      tile.focus({ preventScroll: true })
+      show(tile)
+    }
   })
 
   // Another hundred, from BACK, MORE or the balloon, its tile `stop` taking focus.
   const toHundred = (next: number, stop: number) => {
-    setHeld({ room, hundred: next, stop })
+    setHeld({ room, hundred: next, stop: String(stop) })
     setOpen(false)
     toFocus.current = stop
   }
@@ -239,7 +229,7 @@ export function Picker({
         type="button"
         className="ab-chat-tile ab-chat-step"
         data-at={way}
-        aria-label={WORDS.showEpisodes(span.from, span.to)}
+        aria-label={WORDS.step(way, span.from, span.to)}
         tabIndex={current === way ? 0 : -1}
         onClick={() => toHundred(next, way === 'more' ? span.from : span.to)}
       >
@@ -258,9 +248,8 @@ export function Picker({
       onKeyDown={move}
       onFocus={({ target }) => {
         // A tile focused, by the keyboard or a press, is the strip's Tab stop from then on.
-        const at = (target as HTMLElement).dataset.at
-        const stop = at === 'all' || at === 'back' || at === 'more' ? at : Number(at)
-        if (at && stop !== mine?.stop) setHeld({ room, hundred, stop })
+        const stop = (target as HTMLElement).dataset.at
+        if (stop && stop !== mine?.stop) setHeld({ room, hundred, stop })
       }}
     >
       <button
@@ -297,7 +286,7 @@ export function Picker({
                   data-at={each}
                   aria-pressed={each === room}
                   aria-label={mark ? WORDS.marked(each, mark) : roomName(each)}
-                  tabIndex={each === current ? 0 : -1}
+                  tabIndex={String(each) === current ? 0 : -1}
                   onClick={() => onPick(each)}
                 >
                   <small>{WORDS.ep}</small>
@@ -360,7 +349,14 @@ function Jump({
 }) {
   const box = useRef<HTMLInputElement>(null)
   const [why, setWhy] = useState('')
-  useEffect(() => box.current?.focus({ preventScroll: true }), [])
+  // The box takes focus, and the hundred shown is in view among the hundreds, which scroll past
+  // three rows (chat.css): as near as will do, so the card, which shows them already, never moves.
+  useEffect(() => {
+    box.current?.focus({ preventScroll: true })
+    document
+      .querySelector('.ab-chat-hundreds [aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [])
   return (
     <div
       className="ab-chat-balloon"
@@ -416,7 +412,9 @@ function Jump({
           role="group"
           aria-label={WORDS.hundreds}
           onKeyDown={(event) =>
-            roving(event, [...event.currentTarget.querySelectorAll<HTMLElement>('button')])
+            roving(event, [
+              ...event.currentTarget.querySelectorAll<HTMLElement>('button'),
+            ])?.scrollIntoView({ block: 'nearest' })
           }
         >
           {Array.from({ length: hundredsIn(aired) }, (_, each) => {
@@ -427,7 +425,7 @@ function Jump({
                 type="button"
                 className="ab-chat-chip"
                 aria-pressed={each === hundred}
-                aria-label={WORDS.episodes(from, to)}
+                aria-label={WORDS.hundred(from, to)}
                 tabIndex={each === hundred ? 0 : -1}
                 onClick={() => onHundred(each, from)}
               >

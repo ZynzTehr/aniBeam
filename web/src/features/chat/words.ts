@@ -23,11 +23,12 @@ export const WORDS = {
     `Episode ${episode}, ${run === 'airing' ? 'newest' : 'last'}`,
   soon: (episode: number) => `Episode ${episode}, not out yet`,
   // Past 100 aired, the strip's BACK and MORE tiles, a hundred's episodes as each shows them, and
-  // as a screen reader hears them.
+  // as a screen reader hears them, its name starting with the words shown (WCAG 2.5.3).
   back: '‹ BACK',
   more: 'MORE ›',
   span: (from: number, to: number) => `${from}-${to}`,
-  showEpisodes: (from: number, to: number) => `Show episodes ${from} to ${to}`,
+  step: (way: 'back' | 'more', from: number, to: number) =>
+    `${way === 'more' ? 'More' : 'Back'}: episodes ${from} to ${to}`,
   // Past 26, JUMP (its tile's label and mark, and its name, its balloon's heading) and its
   // balloon: its box, Go, why it took nothing, First, Latest, and its hundreds.
   jump: 'Jump to an episode',
@@ -41,7 +42,7 @@ export const WORDS = {
   jumpFirst: 'First: Ep 1',
   jumpLatest: (aired: number) => `Latest: Ep ${aired}`,
   hundreds: 'Show a hundred',
-  episodes: (from: number, to: number) => `Episodes ${from} to ${to}`,
+  hundred: (from: number, to: number) => `${from}-${to}: episodes ${from} to ${to}`,
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,

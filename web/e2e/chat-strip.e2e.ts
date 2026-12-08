@@ -28,6 +28,8 @@ const AS: Record<string, As> = {
     episodes: null,
     nextAiringEpisode: { episode: 1181, airingAt: 2e9 },
   },
+  // Finished, at 2,800, as the longest-running series are: 28 hundreds.
+  longest: { status: 'FINISHED', episodes: 2800 },
   // Finished, at 100 and at 101: one hundred, and two.
   hundred: { status: 'FINISHED', episodes: 100 },
   hundredOne: { status: 'FINISHED', episodes: 101 },
@@ -471,7 +473,7 @@ test('past 100 aired, the strip holds one hundred at a time, the open room’s, 
     '/anime/1?ep=1152, 1180': {
       shown: 'Episode 1101 to Episode 1180, newest',
       count: 80,
-      back: 'Show episodes 1001 to 1100',
+      back: 'Back: episodes 1001 to 1100',
       more: null,
       soon: 'Episode 1181, not out yet',
       pressed: 'Episode 1152',
@@ -479,7 +481,7 @@ test('past 100 aired, the strip holds one hundred at a time, the open room’s, 
     '/anime/1?ep=all, 1180': {
       shown: 'Episode 1101 to Episode 1180, newest',
       count: 80,
-      back: 'Show episodes 1001 to 1100',
+      back: 'Back: episodes 1001 to 1100',
       more: null,
       soon: 'Episode 1181, not out yet',
       pressed: null,
@@ -487,8 +489,8 @@ test('past 100 aired, the strip holds one hundred at a time, the open room’s, 
     '/anime/1?ep=150, 1180': {
       shown: 'Episode 101 to Episode 200',
       count: 100,
-      back: 'Show episodes 1 to 100',
-      more: 'Show episodes 201 to 300',
+      back: 'Back: episodes 1 to 100',
+      more: 'More: episodes 201 to 300',
       soon: null,
       pressed: 'Episode 150',
     },
@@ -496,15 +498,15 @@ test('past 100 aired, the strip holds one hundred at a time, the open room’s, 
       shown: 'Episode 1 to Episode 100',
       count: 100,
       back: null,
-      more: 'Show episodes 101 to 200',
+      more: 'More: episodes 101 to 200',
       soon: null,
       pressed: 'Episode 100',
     },
     '/anime/1?ep=101, 1180': {
       shown: 'Episode 101 to Episode 200',
       count: 100,
-      back: 'Show episodes 1 to 100',
-      more: 'Show episodes 201 to 300',
+      back: 'Back: episodes 1 to 100',
+      more: 'More: episodes 201 to 300',
       soon: null,
       pressed: 'Episode 101',
     },
@@ -520,14 +522,14 @@ test('past 100 aired, the strip holds one hundred at a time, the open room’s, 
       shown: 'Episode 1 to Episode 100',
       count: 100,
       back: null,
-      more: 'Show episodes 101 to 101',
+      more: 'More: episodes 101 to 101',
       soon: null,
       pressed: null,
     },
     '/anime/1?ep=101, 101': {
       shown: 'Episode 101, last to Episode 101, last',
       count: 1,
-      back: 'Show episodes 1 to 100',
+      back: 'Back: episodes 1 to 100',
       more: null,
       soon: null,
       pressed: 'Episode 101, last',
@@ -556,9 +558,9 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
   await browser.press('Enter')
   await note('Enter')
   assert.deepEqual(steps, [
-    'End: Show episodes 201 to 300; Episode 101 to Episode 200',
+    'End: More: episodes 201 to 300; Episode 101 to Episode 200',
     'Enter: Episode 201; Episode 201 to Episode 300',
-    'Home, Right: Show episodes 101 to 200; Episode 201 to Episode 300',
+    'Home, Right: Back: episodes 101 to 200; Episode 201 to Episode 300',
     'Enter: Episode 200; Episode 101 to Episode 200',
   ])
   // The room stays as it was, episode 150.
@@ -574,7 +576,7 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
     Array.from({ length: 12 }, (_, i) => {
       const from = i * 100 + 1
       const to = Math.min(1180, i * 100 + 100)
-      return `Episodes ${from} to ${to}${i === 1 ? ' (pressed)' : ''} ${from}-${to}`
+      return `${from}-${to}: episodes ${from} to ${to}${i === 1 ? ' (pressed)' : ''} ${from}-${to}`
     }),
   )
   assert.equal(
@@ -588,7 +590,7 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
   )
   for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight'] as const)
     await browser.press(key)
-  assert.equal(await browser.evaluate(FOCUS), 'Episodes 501 to 600')
+  assert.equal(await browser.evaluate(FOCUS), '501-600: episodes 501 to 600')
   await browser.press('Enter')
   assert.ok(
     await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
@@ -805,8 +807,152 @@ test('JUMP’s balloon fits inside the card on a small phone, all 12 of One Piec
         shown: box.top >= group.top - 0.5 && box.bottom <= group.bottom + 0.5 && inside(last),
       }
     })()`),
-    { balloon: true, focus: 'Episodes 1101 to 1180', shown: true },
+    { balloon: true, focus: '1101-1180: episodes 1101 to 1180', shown: true },
   )
+})
+
+// Whether the part with focus is whole and in reach: at least 44 px either way, and its focus
+// ring (its outline's width and offset around it) inside every box that would cut it off (each
+// scrolling or clipping box around it, the card's sheet), clear of the strip's fades and arrows at
+// an edge with more beyond it; and whether the card itself is scrolled.
+const REACH = `(() => {
+  const part = document.activeElement
+  const style = getComputedStyle(part)
+  const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+  const box = part.getBoundingClientRect()
+  const cut = []
+  const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet')
+  for (let up = part.parentElement; up && up !== document.body; up = up.parentElement) {
+    const over = getComputedStyle(up)
+    if (up !== sheet && over.overflowX === 'visible' && over.overflowY === 'visible') continue
+    const edge = up.getBoundingClientRect()
+    const back = up.hasAttribute('data-back') ? ${CLEAR} : 0
+    const on = up.hasAttribute('data-on') ? ${CLEAR} : 0
+    if (box.left - ring < edge.left + back - 0.5 || box.right + ring > edge.right - on + 0.5 || box.top - ring < edge.top - 0.5 || box.bottom + ring > edge.bottom + 0.5)
+      cut.push(up.className || up.localName)
+  }
+  return {
+    size: part.offsetWidth >= 44 && part.offsetHeight >= 44 ? 'at least 44' : part.offsetWidth + ' x ' + part.offsetHeight,
+    ring: style.outlineStyle + ' ' + style.outlineWidth,
+    cut,
+    cardScrolled: document.querySelector('dialog.ab-card[open]').scrollTop,
+  }
+})()`
+
+test('on a 360 px phone a four-digit tile, BACK, MORE, JUMP and each of the balloon’s buttons is 44 px or more, its focus ring whole', async () => {
+  await room('/anime/1?ep=1050', AS.long, { width: 360, height: 640, phone: true })
+  const seen: Record<string, unknown> = {}
+  const note = async () => {
+    await browser.evaluate(FRAMES)
+    seen[await browser.evaluate<string>(FOCUS)] = await browser.evaluate(REACH)
+  }
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('ArrowRight')
+  await note()
+  await browser.press('End')
+  await note()
+  await browser.press('Home')
+  await browser.press('ArrowRight')
+  await note()
+  await browser.press('ArrowRight')
+  await note()
+  await browser.press('Tab')
+  await note()
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`document.activeElement.id === 'ab-chat-number'`, 5000))
+  for (let i = 0; i < 4; i++) {
+    await browser.press('Tab')
+    await note()
+  }
+  const whole = { size: 'at least 44', ring: 'solid 4px', cut: [], cardScrolled: 0 }
+  assert.deepEqual(seen, {
+    'Episode 1051': whole,
+    'More: episodes 1101 to 1180': whole,
+    'Back: episodes 901 to 1000': whole,
+    'Episode 1001': whole,
+    'Jump to an episode': whole,
+    Go: whole,
+    'First: Ep 1': whole,
+    'Latest: Ep 1180': whole,
+    '1001-1100: episodes 1001 to 1100': whole,
+  })
+})
+
+test('past 12 hundreds, as at 2,800 episodes, the balloon stays inside the card on a 360 px phone, its hundreds scrolling: each one in reach by the arrow keys, the card never scrolled', async () => {
+  await room('/anime/1?ep=2750', AS.longest, { width: 360, height: 640, phone: true })
+  await openJump()
+  const inside = `(() => {
+    const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet').getBoundingClientRect()
+    const { left, right, top, bottom } = document.querySelector('.ab-chat-picker [role="dialog"]').getBoundingClientRect()
+    return left >= sheet.left - 0.5 && right <= sheet.right + 0.5 && top >= 0 && bottom <= Math.min(sheet.bottom, innerHeight) + 0.5
+  })()`
+  assert.equal(await browser.evaluate(inside), true, 'the balloon reaches past the card')
+  // Into the hundreds by Tab, at the one shown, then along them to the first and on to the last.
+  for (let i = 0; i < 4; i++) await browser.press('Tab')
+  const seen: string[] = []
+  const note = async () => {
+    await browser.evaluate(FRAMES)
+    const { cut, cardScrolled } = await browser.evaluate<{ cut: string[]; cardScrolled: number }>(
+      REACH,
+    )
+    const name = await browser.evaluate<string>(FOCUS)
+    seen.push(
+      cut.length || cardScrolled
+        ? `${name}: cut by ${cut.join(', ')}, the card scrolled ${cardScrolled}`
+        : name,
+    )
+  }
+  await note()
+  await browser.press('Home')
+  await note()
+  for (let i = 1; i < 28; i++) {
+    await browser.press('ArrowRight')
+    await note()
+  }
+  assert.deepEqual(seen, [
+    '2701-2800: episodes 2701 to 2800',
+    ...Array.from(
+      { length: 28 },
+      (_, i) => `${i * 100 + 1}-${i * 100 + 100}: episodes ${i * 100 + 1} to ${i * 100 + 100}`,
+    ),
+  ])
+  assert.equal(await browser.evaluate(inside), true, 'the balloon reaches past the card')
+})
+
+test('in a contrast theme the hundred shown is outlined and underlined among the balloon’s hundreds, as the open tile is', async () => {
+  await room('/anime/1?ep=150', AS.long, DESKTOP)
+  await openJump()
+  await browser.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+      { name: 'forced-colors', value: 'active' },
+    ],
+  })
+  try {
+    const looks = await browser.evaluate<{ pressed: boolean; border: string; line: string }[]>(
+      `[...document.querySelectorAll('.ab-chat-picker [role="dialog"] [role="group"] button')].map((button) => ({ pressed: button.getAttribute('aria-pressed') === 'true', border: getComputedStyle(button).borderTopColor, line: getComputedStyle(button).textDecorationLine }))`,
+    )
+    const pressed = looks.filter((look) => look.pressed)
+    const others = looks.filter((look) => !look.pressed)
+    assert.deepEqual(
+      {
+        pressed: pressed.length,
+        line: pressed[0]?.line,
+        border: others.every(({ border }) => border !== pressed[0]?.border),
+        others: [...new Set(others.map(({ line }) => line))],
+      },
+      { pressed: 1, line: 'underline', border: true, others: ['none'] },
+    )
+  } finally {
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+        { name: 'forced-colors', value: 'none' },
+      ],
+    })
+  }
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

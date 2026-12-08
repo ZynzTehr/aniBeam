@@ -391,15 +391,25 @@
   color: #fff;
 }
 
+/* Its hundreds: three rows and half the next show, and more scroll, as a long-running series has
+   dozens, so the balloon stays inside the card. A ring's room is kept around them, inside the
+   scroller, which draws no scrollbar over it: the half row says there is more. */
 .ab-chat-balloon .ab-chat-hundreds {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  max-height: 178px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  margin: -6px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+  scrollbar-width: none;
 }
 
 .ab-chat-hundreds button {
   justify-content: center;
-  padding: 0 4px;
+  padding: 0 2px;
   font-size: 13px;
 }
 
@@ -504,8 +514,10 @@
     display: none;
   }
 
-  /* A contrast theme paints every tile alike: the open room's is outlined and underlined. */
-  .ab-chat-tile[aria-pressed='true'] {
+  /* A contrast theme paints every tile alike: the open room's is outlined and underlined, and so
+     is the hundred shown among the balloon's. */
+  .ab-chat-tile[aria-pressed='true'],
+  .ab-chat-hundreds [aria-pressed='true'] {
     border-color: Highlight;
     text-decoration: underline 3px;
   }
