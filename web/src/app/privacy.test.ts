@@ -848,6 +848,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // first 50 B step over it, the line the user OK'd for the strip, 1,950 B past the 21,000 B D17
 // allows the chat at most. Its CSS 2,692 B, within its 3,000 B. The JS every visit loads 95,259 B,
 // as before, and with chat off 95,216 B.
+// Then the review's fixes to the strip (the hundred and Tab stop kept to the room open, the
+// balloon's hundreds scrolling, names that start with the words shown, the arrows clear of focus
+// rings and of focus): the chat 22,948 B, 41 B more, within its line, as the review asked the
+// review's fixes to be, two pieces of code that could never act taken out for it. Its CSS 2,713 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
