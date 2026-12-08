@@ -857,6 +857,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // its CSS changes, moved it by as much as 50 B with no change to its code. The chat 22,905 B,
 // weighed so (22,940 B as it ships today), within its 22,950 B line, kept as it was. Its CSS
 // 2,758 B.
+// Then the chat on a phone, the user's pick of 2026-12-08 (the phone-chat mockup's idea A, Fold,
+// with idea C's row for the keyboard held sideways), which the user OK'd raising the chat's lines
+// for, to their measure rounded up to the next 50 B, the JS every visit loads unchanged: first the
+// page behind held still while chat shows, as an iPhone scrolls the page as a text box takes
+// focus, in the chat's own file. The chat 22,982 B, 77 B more, so 23,000 B. The JS every visit
+// loads 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -864,7 +870,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 22_950,
+  'the chat': 23_000,
   'the chat’s CSS': 3_000,
   'the sign-in': 24_750,
   'every other file': 500,

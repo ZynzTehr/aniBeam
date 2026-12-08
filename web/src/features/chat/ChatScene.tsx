@@ -120,6 +120,19 @@ export function ChatScene({
       if (shown?.contains(document.activeElement)) chat?.focus({ preventScroll: true })
     }
   }, [button])
+  // The page behind holds still while the scene shows (the user's pick of 2026-12-08): an iPhone
+  // scrolls the page as a text box takes focus, its overflow hidden and all, and left it scrolled
+  // elsewhere. So the page is fixed where it shows, and scrolled back there as the scene goes: by
+  // Close, Details or Back. In the chat's own file, as the code every visit loads has no room.
+  useLayoutEffect(() => {
+    const { style } = document.body
+    const y = scrollY
+    Object.assign(style, { position: 'fixed', top: `${-y}px`, insetInline: 0 })
+    return () => {
+      style.position = style.top = style.insetInline = ''
+      scrollTo(0, y)
+    }
+  }, [])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
   // Android's keyboard fit, which shrinks the page as the keyboard opens (interactive-widget, D11
   // A), only while chat is open, so search's keyboard on the rest of the site is as before. An
