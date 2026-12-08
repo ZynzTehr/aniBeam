@@ -863,6 +863,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // page behind held still while chat shows, as an iPhone scrolls the page as a text box takes
 // focus, in the chat's own file. The chat 22,982 B, 77 B more, so 23,000 B. The JS every visit
 // loads 95,259 B, as before.
+// Then the card's backdrop painted in the title's color while chat shows, so the page never shows
+// between the card and the keyboard: the chat's CSS 2,832 B, 66 B more, within its 3,000 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

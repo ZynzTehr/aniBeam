@@ -1,10 +1,11 @@
 // The chat card on a phone (the user's pick of 2026-12-08, after the phone-chat mockup): the page
-// behind held still while chat shows, as an iPhone scrolls the page as a text box takes focus. The
-// page's chat is the file's own chat server (see chatServer.ts).
+// behind held still while chat shows, as an iPhone scrolls the page as a text box takes focus, and
+// the backdrop painted around the card, so the page never shows between the card and the keyboard.
+// The page's chat is the file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
-import { Browser, type Answer } from './browser.ts'
+import { BASE_URL, Browser, type Answer } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
 import { copyIn } from './recordings.ts'
 
@@ -63,6 +64,9 @@ const BOX = `document.querySelector('#ab-chat-say')`
 // Two frames, so that what a key press or a resize started has been drawn.
 const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`
 
+// The open card, the dialog.
+const CARD = `document.querySelector('dialog.ab-card[open]')`
+
 /** Puts focus on the button named `name` in `within`, and presses Enter. */
 async function press(name: string, within = 'dialog.ab-card[open]') {
   const found = await browser.evaluate<boolean>(`(() => {
@@ -112,6 +116,25 @@ async function signIn(name: string) {
       10_000,
     ),
     'the composer never showed, signed in and live',
+  )
+}
+
+/** Loads the long title's episode 1178 afresh at `size`, until its room shows its messages. */
+async function room(width: number, height: number) {
+  await browser.forget()
+  await browser.load({
+    width,
+    height,
+    phone: true,
+    reduceMotion: true,
+    url: new URL('/anime/1?ep=1178', BASE_URL).href,
+  })
+  assert.ok(
+    await browser.waitFor(
+      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelector('.ab-chat-room[data-live] .ab-chat-msg') && document.fonts.status === 'loaded'`,
+      10_000,
+    ),
+    'the room never went live with its messages',
   )
 }
 
@@ -202,6 +225,47 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   want['after Back'] = start
   assert.deepEqual(seen, want)
 })
+
+test('while chat shows, the card’s backdrop is painted, opaque, in the title’s color, so the page never shows between the card’s foot and the keyboard; with motion allowed, the card’s way back still shows the page', async () => {
+  const BACKDROP = `(() => {
+    const card = ${CARD}
+    const probe = document.createElement('i')
+    probe.style.color = getComputedStyle(card).getPropertyValue('--anime-accent')
+    card.append(probe)
+    const accent = getComputedStyle(probe).color
+    probe.remove()
+    const color = getComputedStyle(card, '::backdrop').backgroundColor
+    return { opaque: !/rgba\\(.*, 0(\\.\\d+)?\\)$/.test(color) && color !== 'transparent', accent: color === accent }
+  })()`
+  await room(PHONE.width, PHONE.height)
+  const seen: Record<string, unknown> = {}
+  seen['reduced motion'] = await browser.evaluate(BACKDROP)
+  // With motion allowed: painted once the card has landed, and not as it goes back.
+  await browser.forget()
+  await browser.load({
+    ...PHONE,
+    reduceMotion: false,
+    url: new URL('/anime/1?ep=1178', BASE_URL).href,
+  })
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed') && ${SCENE}`, 10_000),
+    'no landed card with chat',
+  )
+  seen.motion = await browser.evaluate(BACKDROP)
+  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').click(); true`)
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card.is-leaving')`, 5000))
+  seen['going back'] = await browser.evaluate(
+    `getComputedStyle(${CARD}, '::backdrop').backgroundColor`,
+  )
+  assert.deepEqual(seen, {
+    'reduced motion': { opaque: true, accent: true },
+    motion: { opaque: true, accent: true },
+    'going back': 'rgba(20, 20, 20, 0.35)',
+  })
+})
+
+// Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
+// itself here (fixed choice 26).
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).

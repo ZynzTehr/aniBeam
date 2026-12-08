@@ -15,6 +15,20 @@
   overflow: hidden;
 }
 
+/* While chat shows, the page behind never shows: the dialog's backdrop, the whole screen whatever
+   the card's height, fills the strip between the card's foot and an iPhone's keyboard (see fit.ts),
+   in the title's color with the wipe's speed lines, as around the card; in ink where a backdrop
+   can't read the title's color. Once the card has landed, and not on its way back, which shows
+   the page. */
+.ab-card.is-landed:not(.is-leaving, .is-closing):has(.ab-chat-scene)::backdrop {
+  background: var(--anime-accent, #141414)
+    repeating-conic-gradient(
+      from 0deg at 50% 45%,
+      transparent 0deg 6deg,
+      rgb(255 255 255 / 0.3) 6deg 8deg
+    );
+}
+
 .ab-sheet:has(> .ab-chat-scene) {
   display: flex;
   min-height: 0;
