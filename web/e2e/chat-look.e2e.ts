@@ -211,8 +211,9 @@ test('at 360, 768 and 1440 px, with a banner and without, opened and in a room, 
  * background, and its border on what lies around it, with their contrast. The names are the
  * scene's colors: ink, white, the paper, the name tag's grey for its time, the grey of a tile's
  * small label, brand hot-deep (your own messages, PR 4), brand hot (the open room's tile's label,
- * on ink, the episode strip of 2026-12-07), and the title's two accents (deriveAccent), the fill
- * under ink and the text color on white or paper. Any other color is named by its value.
+ * on ink, the episode strip of 2026-12-07), sun yellow (its stickers), and the title's two accents
+ * (deriveAccent), the fill under ink and the text color on white or paper. Any other color is named
+ * by its value.
  */
 const SCENE_COLORS = `(() => {
   const scene = ${SCENE}
@@ -222,7 +223,7 @@ const SCENE_COLORS = `(() => {
   const rgb = (value) => { swatch.style.color = value; return getComputedStyle(swatch).color }
   const accent = rgb(getComputedStyle(card).getPropertyValue('--anime-accent'))
   const accentText = rgb(getComputedStyle(card).getPropertyValue('--anime-accent-text'))
-  const named = new Map([[rgb('#141414'), 'ink'], [rgb('#fff'), 'white'], [rgb('#f6f1e6'), 'paper'], [rgb('#d8d2c6'), 'tag grey'], [rgb('#6b6b6b'), 'grey'], [rgb('#d6002a'), 'hot-deep'], [rgb('#ff2d55'), 'hot'], [accent, 'accent'], [accentText, 'accent text']])
+  const named = new Map([[rgb('#141414'), 'ink'], [rgb('#fff'), 'white'], [rgb('#f6f1e6'), 'paper'], [rgb('#d8d2c6'), 'tag grey'], [rgb('#6b6b6b'), 'grey'], [rgb('#d6002a'), 'hot-deep'], [rgb('#ff2d55'), 'hot'], [rgb('#ffd400'), 'sun'], [accent, 'accent'], [accentText, 'accent text']])
   swatch.remove()
   const channel = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
   const lum = (color) => { const [r, g, b] = color.match(/[\\d.]+/g).map(Number); return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) }
@@ -248,9 +249,10 @@ const SCENE_COLORS = `(() => {
 test('the scene paints only its own colors and the title’s accents as deriveAccent gives them, every text at 4.5:1 and every border at 3:1, for Frieren’s color and the lightest and darkest in the recordings', async () => {
   // Text in the title's color is deriveAccent's text color, on white or paper; ink on its fill.
   // The name tag is ink, with white and its grey on it, and your own red; a tile's small label is
-  // grey on white, and hot on the open room's ink.
+  // grey on white, and hot on the open room's ink; a sticker is ink on sun yellow, or grey on white
+  // (SOON).
   const PAIRS: Record<string, string[]> = {
-    ink: ['white', 'paper', 'accent'],
+    ink: ['white', 'paper', 'accent', 'sun'],
     white: ['ink', 'hot-deep'],
     'tag grey': ['ink'],
     grey: ['white', 'paper'],
@@ -259,19 +261,24 @@ test('the scene paints only its own colors and the title’s accents as deriveAc
     paper: [],
     accent: [],
     'hot-deep': [],
+    sun: [],
   }
   const wrong: string[] = []
   const checked = new Set<string>()
+  const stood = new Set<string>()
   try {
     for (const color of [null, LIGHTEST, DARKEST]) {
       look.color = color
-      for (const [id, size] of [
-        [BEBOP.id, SIZES[0]],
-        [BEBOP.id, SIZES[2]],
-        [FRIEREN, SIZES[2]],
+      // Frieren airing too, for NEW! and SOON.
+      for (const [id, size, airing] of [
+        [BEBOP.id, SIZES[0], false],
+        [BEBOP.id, SIZES[2], false],
+        [FRIEREN, SIZES[2], false],
+        [FRIEREN, SIZES[2], true],
       ] as const) {
+        look.airing = airing
         await scene(id, size, 'in a room')
-        const where = `${id === FRIEREN ? 'Frieren' : 'Cowboy Bebop'} in ${color ?? 'its own color'} at ${size.width}px`
+        const where = `${id === FRIEREN ? 'Frieren' : 'Cowboy Bebop'}${airing ? ' airing' : ''} in ${color ?? 'its own color'} at ${size.width}px`
         const colors = await browser.evaluate<
           {
             part: string
@@ -284,6 +291,7 @@ test('the scene paints only its own colors and the title’s accents as deriveAc
         >(SCENE_COLORS)
         for (const { part, what, color: painted, on, ratio, least } of colors) {
           checked.add(painted)
+          stood.add(on)
           if (!(painted in PAIRS))
             wrong.push(`${where}: ${part}'s ${what} in ${painted}, not one of the scene's colors`)
           else if (what === 'text' && !PAIRS[painted].includes(on))
@@ -295,10 +303,13 @@ test('the scene paints only its own colors and the title’s accents as deriveAc
     }
   } finally {
     look.color = null
+    look.airing = false
   }
   assert.deepEqual(wrong, [], 'colors in the chat scene out of their pairs, or too faint')
-  // So that a reading that misses can't pass: the title's own color, its text, is among them.
+  // So that a reading that misses can't pass: the title's own color, its text, is among them, and
+  // the stickers' yellow.
   assert.ok(checked.has('accent text'), `no text in the title's color: ${[...checked].join(', ')}`)
+  assert.ok(stood.has('sun'), `nothing read on a sticker: ${[...stood].join(', ')}`)
 })
 
 // Whether the chat's bar (its heading), Sign in to post and the card's AniList line are each whole

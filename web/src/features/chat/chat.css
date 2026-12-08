@@ -239,6 +239,37 @@
   color: var(--hot);
 }
 
+/* A sticker at a tile's corner: NEW!, FIN, and SOON on the greyed tile of an episode not out yet,
+   which is no button. */
+.ab-chat-tile i {
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  right: -6px;
+  padding: 1px 5px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--sun);
+  color: var(--ink);
+  font: 800 10px / 1.2 var(--body);
+  letter-spacing: 0.04em;
+  transform: rotate(9deg);
+}
+
+.ab-chat-soon {
+  border-style: dashed;
+  background: none;
+  box-shadow: none;
+  color: #6b6b6b;
+  cursor: default;
+}
+
+.ab-chat-soon i {
+  border-color: #6b6b6b;
+  background: #fff;
+  color: #6b6b6b;
+}
+
 .ab-chat-tile:focus-visible {
   outline: 4px solid var(--hot);
   outline-offset: 2px;

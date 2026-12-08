@@ -345,12 +345,12 @@ test('Details, Close, Esc and Back each leave the room and close the scene’s s
       await press('Chat about it')
       assert.ok(
         await browser.waitFor(
-          `document.querySelector('.ab-chat-picker [aria-label="Episode 28"]')`,
+          `document.querySelector('.ab-chat-picker [aria-label="Episode 28, last"]')`,
           10_000,
         ),
         'no Episode 28 in the picker',
       )
-      await press('Episode 28')
+      await press('Episode 28, last')
       assert.ok(await browser.waitFor(live(ROOM(28)), 10_000), 'episode 28 never went live')
     } else await openLive(5)
     assert.ok(await comes(1), `${how}: ${mine()} sockets open, not 1`)

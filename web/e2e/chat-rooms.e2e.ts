@@ -69,10 +69,10 @@ const SCENE = `(() => {
     line: scene.querySelector('.ab-chat-pick-first')?.textContent ?? null,
   }
 })()`
-/** Frieren's rooms in its strip, General and its 28 episodes, with `open` pressed. */
+/** Frieren's rooms in its strip, General and its 28 episodes, the last FIN, with `open` pressed. */
 const frieren = (open: string | null) =>
-  ['General', ...Array.from({ length: 28 }, (_, i) => `Episode ${i + 1}`)].map((name) =>
-    name === open ? `${name} (pressed)` : name,
+  ['General', ...Array.from({ length: 27 }, (_, i) => `Episode ${i + 1}`), 'Episode 28, last'].map(
+    (name) => (name === open ? `${name} (pressed)` : name),
   )
 const LINE = 'Pick the episode you just watched. Each room talks only up to its episode.'
 
@@ -286,7 +286,11 @@ test('Cowboy Bebop, opened from a list, shows General alone with the picker line
     )
     assert.deepEqual(await browser.evaluate(SCENE), {
       room: null,
-      rooms: ['General', ...Array.from({ length: 26 }, (_, i) => `Episode ${i + 1}`)],
+      rooms: [
+        'General',
+        ...Array.from({ length: 25 }, (_, i) => `Episode ${i + 1}`),
+        'Episode 26, last',
+      ],
       line: LINE,
     })
   } finally {
@@ -295,7 +299,7 @@ test('Cowboy Bebop, opened from a list, shows General alone with the picker line
   }
   const length = await browser.evaluate<number>(`history.length`)
   await browser.evaluate(
-    `document.querySelector('.ab-chat-picker button[aria-label="Episode 26"]').click(); true`,
+    `document.querySelector('.ab-chat-picker button[aria-label="Episode 26, last"]').click(); true`,
   )
   assert.ok(
     await browser.waitFor(`document.querySelector('.ab-chat-scene[data-room="anime:1:ep:26"]')`),
@@ -535,7 +539,7 @@ test('with motion allowed, each room picked plays one page turn inside the room,
   // the dialog cancels it, and a cancelled animation forgets its start), against the moment the
   // dialog loses [open].
   await watchTurns(300)
-  await pressRoom('Episode 28', 'anime:154587:ep:28')
+  await pressRoom('Episode 28, last', 'anime:154587:ep:28')
   assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Episode 28 played no turn')
   // The room's join answered, and a message come meanwhile, each redraw the scene (the announcer
   // speaks the message): the turn plays on, the same one, never started again.
@@ -655,14 +659,14 @@ test('with motion allowed, a card closed mid-turn before it has landed turns its
   await pressChat()
   assert.ok(
     await browser.waitFor(
-      `document.querySelector('.ab-chat-picker button[aria-label="Episode 28"]')`,
+      `document.querySelector('.ab-chat-picker button[aria-label="Episode 28, last"]')`,
       10_000,
     ),
     'no Episode 28 in the picker',
   )
   await pressRoom('General', 'anime:154587:all')
   await watchTurns(500)
-  await pressRoom('Episode 28', 'anime:154587:ep:28')
+  await pressRoom('Episode 28, last', 'anime:154587:ep:28')
   assert.ok(await browser.waitFor(`window.__turns.length === 1`, 5000), 'Episode 28 played no turn')
   assert.equal(
     await browser.evaluate(`document.querySelector('dialog.ab-card.is-landed') === null`),

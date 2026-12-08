@@ -172,7 +172,7 @@ test('in a room the Tab stops are the bar, the strip (one stop for its tiles), t
     await browser.press(key)
     keys.push(await browser.evaluate<string>(FOCUS))
   }
-  assert.deepEqual(keys, ['Episode 6', 'Episode 5', 'Episode 4', 'Episode 26', 'General'])
+  assert.deepEqual(keys, ['Episode 6', 'Episode 5', 'Episode 4', 'Episode 26, last', 'General'])
 
   // Past 26 episodes, one strip too, its tiles one stop (the long-series picker's Latest, Previous,
   // Next and its list, each a stop of its own, gave way to the strip on 2026-12-07).

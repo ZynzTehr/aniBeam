@@ -16,6 +16,12 @@ export const WORDS = {
   general: 'General',
   anyEpisode: 'ANY EP',
   ep: 'EP',
+  // Its marks (the user's OK, 2026-12-07), heard as part of the tile's name, never as the
+  // sticker's own words: the newest episode of a title still airing, a finished one's last, and an
+  // airing title's next, which isn't out yet.
+  marked: (episode: number, run: 'airing' | 'finished') =>
+    `Episode ${episode}, ${run === 'airing' ? 'newest' : 'last'}`,
+  soon: (episode: number) => `Episode ${episode}, not out yet`,
   pickFirst: 'Pick the episode you just watched. Each room talks only up to its episode.',
   /** The open room's messages, as a screen reader names them. */
   messagesIn: (room: string) => `Messages in ${room}`,
@@ -134,6 +140,9 @@ export const refusalLine = ({ error, retryAfterMs }: Refusal, wait: (seconds: nu
       : error === 'renewed'
         ? WORDS.signedInAgain
         : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
+
+/** The strip's stickers, as drawn (see WORDS.marked and WORDS.soon for what is heard). */
+export const STICKERS = { airing: 'NEW!', finished: 'FIN', soon: 'SOON' }
 
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)
