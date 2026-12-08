@@ -309,8 +309,8 @@
   right: 0;
   display: grid;
   width: min(310px, 100%);
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 12px;
   border: 3px solid var(--ink);
   border-radius: 14px;
   background: #fff;
@@ -346,6 +346,14 @@
   margin-left: 6px;
   color: var(--hot-text);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Too narrow for its kana beside its words, the heading goes without them. */
+@media (max-width: 340px) {
+  .ab-chat-balloon h3 span {
+    display: none;
+  }
 }
 
 .ab-chat-balloon form {
@@ -387,21 +395,29 @@
   font-size: 13px;
 }
 
+/* Saying nothing yet, its line takes no room, its gap given back. */
+.ab-chat-balloon p:empty {
+  margin-top: -8px;
+}
+
 .ab-chat-go {
   background: var(--ink);
   color: #fff;
 }
 
-/* Its hundreds: three rows and half the next show, and more scroll, as a long-running series has
-   dozens, so the balloon stays inside the card. A ring's room is kept around them, inside the
-   scroller, which draws no scrollbar over it: the half row says there is more. */
+/* Its hundreds: two rows and half the next show, and more scroll, as a long-running series has
+   dozens, so the balloon stays inside the card on a small phone. Inked rules above and below the
+   scroller say where it cuts a row, so a row cut reads as scrolled, not as one button over
+   another; the half row says there is more. Three columns where each label fits, else two. A
+   ring's room is kept around them, inside the scroller, which draws no scrollbar over it. */
 .ab-chat-balloon .ab-chat-hundreds {
   display: grid;
-  max-height: 178px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 132px;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 6px;
-  margin: -6px;
+  margin: 0 -6px;
   padding: 6px;
+  border-block: 2px solid var(--ink);
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding: 6px;

@@ -1102,6 +1102,81 @@ test('a room left and opened again by the browser’s Back shows its own hundred
   assert.deepEqual({ shown, pressed }, { shown: 'Episode 1 to Episode 100', pressed: 'Episode 5' })
 })
 
+// JUMP's balloon as drawn: whether it is inside the card's sheet and the window; each of its
+// buttons and its box under 44 px; each label wider than its button; each button whose middle is in
+// view (in its scroller, for a hundred) with something else over it; whether the hundreds'
+// scroller draws an edge at its top and its foot, so that a row it cuts reads as scrolled, not as
+// one button over another; and whether the card is scrolled.
+const BALLOON_DRAWN = `(() => {
+  const balloon = document.querySelector('.ab-chat-picker [role="dialog"]')
+  const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet').getBoundingClientRect()
+  const box = balloon.getBoundingClientRect()
+  const group = balloon.querySelector('[role="group"]')
+  const view = group.getBoundingClientRect()
+  const parts = [...balloon.querySelectorAll('button, input')]
+  const name = (part) => part.getAttribute('aria-label') ?? part.textContent ?? part.id
+  const style = getComputedStyle(group)
+  return {
+    inside: box.left >= sheet.left - 0.5 && box.right <= sheet.right + 0.5 && box.top >= 0 && box.bottom <= Math.min(sheet.bottom, innerHeight) + 0.5,
+    small: parts.filter((part) => part.offsetWidth < 44 || part.offsetHeight < 44).map(name),
+    cut: parts.filter((part) => part.scrollWidth > part.clientWidth).map(name),
+    covered: parts.filter((part) => {
+      const { left, right, top, bottom } = part.getBoundingClientRect()
+      const x = (left + right) / 2, y = (top + bottom) / 2
+      if (group.contains(part) && (y < view.top || y > view.bottom)) return false
+      const hit = document.elementFromPoint(x, y)
+      return !(hit && part.contains(hit))
+    }).map(name),
+    edges: parseFloat(style.borderTopWidth) >= 2 && parseFloat(style.borderBottomWidth) >= 2 && style.borderTopStyle !== 'none' && style.borderBottomStyle !== 'none',
+    cardScrolled: document.querySelector('dialog.ab-card[open]').scrollTop,
+  }
+})()`
+
+test('JUMP’s balloon fits and reads cleanly at 320, 360, 390 and 1440 px: inside the card, each label inside its button, nothing over a button, 44 px, an edge to the hundreds’ scroller, and every focus ring whole', async () => {
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const size of [
+    { width: 320, height: 568, phone: true },
+    { width: 320, height: 720, phone: true },
+    { width: 360, height: 640, phone: true },
+    { width: 390, height: 844, phone: true },
+    DESKTOP,
+  ]) {
+    const where = `${size.width} x ${size.height}`
+    // The hundred shown the last, as at One Piece's newest, its hundreds scrolled to their foot.
+    await room('/anime/1?ep=1152', AS.long, size)
+    await openJump()
+    await browser.evaluate(FRAMES)
+    seen[where] = await browser.evaluate(BALLOON_DRAWN)
+    want[where] = { inside: true, small: [], cut: [], covered: [], edges: true, cardScrolled: 0 }
+    // Every focus ring in the balloon whole: by Tab to the hundreds, then along them.
+    const rings: string[] = []
+    const note = async () => {
+      await browser.evaluate(FRAMES)
+      const { cut, cardScrolled } = await browser.evaluate<{ cut: string[]; cardScrolled: number }>(
+        REACH,
+      )
+      if (cut.length || cardScrolled)
+        rings.push(
+          `${await browser.evaluate(FOCUS)}: cut by ${cut.join(', ')}, the card scrolled ${cardScrolled}`,
+        )
+    }
+    for (let i = 0; i < 4; i++) {
+      await browser.press('Tab')
+      await note()
+    }
+    await browser.press('Home')
+    await note()
+    for (let i = 1; i < 12; i++) {
+      await browser.press('ArrowRight')
+      await note()
+    }
+    seen[`${where}, rings`] = rings
+    want[`${where}, rings`] = []
+  }
+  assert.deepEqual(seen, want)
+})
+
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {

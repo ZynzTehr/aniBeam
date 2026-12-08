@@ -613,6 +613,58 @@ test('with a mouse, the row’s arrows cover neither General’s focus ring nor 
   )
 })
 
+test('opened at 1024 px with a mouse, then narrowed to a 320 px touch screen with no reload, as a browser’s device mode does, the open room’s tile comes back into view, with motion allowed', async () => {
+  await browser.forget()
+  await browser.load({ width: 1024, height: 768, url: at('/anime/154587?ep=5') })
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-chat-tiles [aria-pressed="true"]') && document.fonts.status === 'loaded'`,
+      10_000,
+    ),
+  )
+  const inView = `(() => {
+    const strip = document.querySelector('.ab-chat-tiles')
+    const row = strip.getBoundingClientRect()
+    const tile = strip.querySelector('[aria-pressed="true"]').getBoundingClientRect()
+    return tile.left >= row.left + (strip.hasAttribute('data-back') ? ${CLEAR} : 0) && tile.right <= row.right - (strip.hasAttribute('data-on') ? ${CLEAR} : 0)
+  })()`
+  assert.equal(await browser.evaluate(inView), true, 'not in view at 1024 px')
+  try {
+    // In one step, and in several, as a window dragged narrower.
+    for (const widths of [[320], [900, 700, 500, 400, 320]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', {
+        width: 1024,
+        height: 768,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+      await browser.evaluate(FRAMES)
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      await browser.send('Emulation.setEmitTouchEventsForMouse', {
+        enabled: true,
+        configuration: 'mobile',
+      })
+      for (const width of widths)
+        await browser.send('Emulation.setDeviceMetricsOverride', {
+          width,
+          height: 720,
+          deviceScaleFactor: 2,
+          mobile: true,
+        })
+      // The row slides there, smoothly, as motion is allowed.
+      assert.ok(
+        await browser.waitFor(inView, 5000),
+        `not in view at 320 px after ${widths.join(', ')}`,
+      )
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await browser.send('Emulation.setEmitTouchEventsForMouse', { enabled: false })
+    }
+  } finally {
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await browser.send('Emulation.setEmitTouchEventsForMouse', { enabled: false })
+  }
+})
+
 test('the card fits the window, with the composer’s place whole in view and only the room scrolling, at 1440 × 900, 390 × 844 and 360 × 640, with a short strip and a long one', async () => {
   const fits: Record<string, unknown> = {}
   const whole: Record<string, unknown> = {}
