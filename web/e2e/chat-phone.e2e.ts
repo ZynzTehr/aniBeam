@@ -1,9 +1,9 @@
 // The chat card on a phone (the user's pick of 2026-12-08, after the phone-chat mockup's idea A,
 // Fold): the card is a size container, so its rules see the height fit.ts gives it while a text
 // box has focus, which is how an iPhone's keyboard shows here (Chrome shrinks the whole window for
-// it, as chat-post.e2e.ts's fit check does). Under 520 px the bar slims. Then the page behind, held
-// still while chat shows, and the backdrop painted around the card. The page's chat is the file's
-// own chat server (see chatServer.ts).
+// it, as chat-post.e2e.ts's fit check does). Under 520 px the bar slims; held sideways, the bar and
+// the strip share one row. Then the page behind, held still while chat shows, and the backdrop
+// painted around the card. The page's chat is the file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -113,6 +113,31 @@ const PARTS = `(() => {
   return { card, view, name, drawn, shows, whole, small }
 })()`
 
+// The focused part's ring, whether it shows whole: the outline drawn, at least 3 px, inside the
+// window and every box around it that cuts off what passes its edge (the row's scroller clear of a
+// fade at an edge with more beyond it, as chat-scene.e2e.ts's RING has it).
+const RING = `(() => {
+  const part = document.activeElement
+  const style = getComputedStyle(part)
+  const width = parseFloat(style.outlineWidth)
+  const reach = width + parseFloat(style.outlineOffset)
+  const box = part.getBoundingClientRect()
+  const ring = { left: box.left - reach, right: box.right + reach, top: box.top - reach, bottom: box.bottom + reach }
+  let whole = style.outlineStyle !== 'none' && width >= 3 && ring.left >= -0.5 && ring.top >= -0.5 && ring.right <= innerWidth + 0.5 && ring.bottom <= innerHeight + 0.5
+  for (let up = part.parentElement; up && up !== document.body; up = up.parentElement) {
+    const around = getComputedStyle(up)
+    if (around.overflowX === 'visible' && around.overflowY === 'visible') continue
+    const b = up.getBoundingClientRect()
+    const fade = (edge) => (up.matches('.ab-chat-tiles') && up.hasAttribute(edge) ? 32 : 0)
+    const left = b.left + up.clientLeft + fade('data-back')
+    const top = b.top + up.clientTop
+    const right = b.left + up.clientLeft + up.clientWidth - fade('data-on')
+    const bottom = top + up.clientHeight
+    if (ring.left < left - 0.5 || ring.right > right + 0.5 || ring.top < top - 0.5 || ring.bottom > bottom + 0.5) whole = false
+  }
+  return whole
+})()`
+
 /** Sizes the window, as a phone turned or its keyboard opening does here, and waits for it drawn. */
 async function resize(width: number, height: number) {
   await browser.send('Emulation.setDeviceMetricsOverride', {
@@ -194,6 +219,19 @@ async function room(width: number, height: number) {
     ),
     'the room never went live with its messages',
   )
+}
+
+/** The names of the parts Tab reaches from ✕ in the card, with whether each one's ring shows whole. */
+async function rings(stops: number) {
+  await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').focus(); true`)
+  const seen: Record<string, boolean> = {}
+  for (let i = 0; i < stops; i++) {
+    await browser.evaluate(FRAMES)
+    const name = await browser.evaluate<string>(`${PARTS}.name(document.activeElement)`)
+    seen[name] = await browser.evaluate<boolean>(RING)
+    await browser.press('Tab')
+  }
+  return seen
 }
 
 test('the page behind the chat holds still: as the card opens and chat shows, through the composer’s focus and blur as an iPhone scrolls the page for a text box, and back where it was after Close, after Details, and after Back', async () => {
@@ -398,6 +436,64 @@ test('upright under 520 px, as with the keyboard up, the bar slims: Details a ro
       `(() => { const { shows } = ${PARTS}; return { who: shows(document.querySelector('.ab-chat-who')), signOut: shows(document.querySelector('.ab-chat-out')) } })()`,
     )
     want[`${where}, keyboard down`] = { who: true, signOut: true }
+  }
+  assert.deepEqual(seen, want)
+})
+
+test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the strip share one row with ✕ at its end; the room shows two whole messages or more; the composer, Post, Sign out and ✕ show inside the card and take a press; every target is 44 px or more, and every focus ring shows whole', async () => {
+  await room(932, 430)
+  await signIn('tomo')
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const [width, height] of [
+    [932, 430],
+    [844, 390],
+    [932, 330],
+  ]) {
+    await resize(width, height)
+    const where = `${width} × ${height}`
+    const measured = await browser.evaluate<Record<string, unknown>>(`(() => {
+      const { shows, whole, small } = ${PARTS}
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect()
+      const bar = box('.ab-chat-bar')
+      const strip = box('.ab-chat-picker')
+      const jump = box('.ab-chat-jump')
+      const close = box('dialog.ab-card[open] .ab-close')
+      const messages = whole()
+      return {
+        oneRow: strip.top < bar.bottom && bar.top < strip.bottom && strip.left >= bar.right - 0.5,
+        closeAtItsEnd: close.left >= jump.right - 0.5 && close.top < strip.bottom && strip.top < close.bottom,
+        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
+        twoOrMore: messages.length >= 2,
+        newest: messages.at(-1) ?? null,
+        composer: shows(${BOX}),
+        post: shows(document.querySelector('.ab-chat-post')),
+        signOut: shows(document.querySelector('.ab-chat-out')),
+        small: small(),
+      }
+    })()`)
+    seen[where] = { ...measured, rings: await rings(8) }
+    want[where] = {
+      oneRow: true,
+      closeAtItsEnd: true,
+      close: true,
+      twoOrMore: true,
+      newest: 'Same! Can’t wait for 1179.',
+      composer: true,
+      post: true,
+      signOut: true,
+      small: [],
+      rings: {
+        'Close title card': true,
+        Details: true,
+        'Episode 1178': true,
+        'Jump to an episode': true,
+        'Messages in Episode 1178': true,
+        Message: true,
+        Post: true,
+        'Sign out': true,
+      },
+    }
   }
   assert.deepEqual(seen, want)
 })

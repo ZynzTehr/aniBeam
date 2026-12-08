@@ -1086,3 +1086,47 @@
     display: none;
   }
 }
+
+/* Held sideways (short and wide): the bar and the strip share one row, ✕ at its end, and the room
+   takes the rest, two messages or more at 330px in view. The strip, a grid item here, stacks
+   nothing over ✕. */
+@container (max-height: 450px) and (min-width: 600px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 4px;
+  }
+
+  .ab-sheet:has(> .ab-chat-scene) > .ab-close {
+    top: 14px;
+  }
+
+  .ab-chat-scene {
+    position: relative;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
+    gap: 6px 10px;
+    padding-top: 6px;
+  }
+
+  .ab-chat-bar {
+    padding-right: 0;
+  }
+
+  .ab-chat-title {
+    max-width: 7.5em;
+    font-size: 16px;
+  }
+
+  .ab-chat-title small {
+    display: block;
+  }
+
+  .ab-chat-picker {
+    position: static;
+    z-index: auto;
+    padding-right: 52px;
+  }
+
+  :is(.ab-chat-room, .ab-chat-foot) {
+    grid-column: 1 / -1;
+  }
+}
