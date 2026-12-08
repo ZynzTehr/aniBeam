@@ -65,6 +65,8 @@ const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844, phone: true }
 const at = (path: string) => new URL(path, BASE_URL).href
 const SCENE = `document.querySelector('dialog.ab-card[open] .ab-chat-scene')`
+// Two frames, so that what a key press started has been drawn.
+const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`
 // What has focus, by its name: its label, or its text, less any part hidden from screen readers.
 const FOCUS = `(() => {
   const part = document.activeElement
@@ -559,7 +561,7 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
     'Home, Right: Show episodes 101 to 200; Episode 201 to Episode 300',
     'Enter: Episode 200; Episode 101 to Episode 200',
   ])
-  // The room stays as it was, episode 150, and the Tab stop is the tile focus came to.
+  // The room stays as it was, episode 150.
   assert.equal(await browser.evaluate(`${SCENE}.dataset.room`), 'anime:1:ep:150')
 
   // The balloon's hundreds: one button each, the one shown pressed; the arrow keys move among them.
@@ -617,6 +619,165 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
     },
     { focus: 'Episode 1180, newest', shown: 'Episode 1101 to Episode 1180, newest' },
   )
+})
+
+// The strip's Tab stops, by name (one, always), and whether the focused tile is whole in the row,
+// clear of the fade, and of the mouse's arrow, at an edge with more beyond it (CLEAR px: the
+// arrow reaches 24 px into the row, the fade 22).
+const CLEAR = 28
+const STOP = `(() => {
+  const named = (part) => part.getAttribute('aria-label') ?? part.querySelector('b').textContent
+  const tile = document.activeElement
+  const strip = document.querySelector('.ab-chat-tiles')
+  const row = strip.getBoundingClientRect()
+  const box = tile.getBoundingClientRect()
+  return {
+    stops: [...document.querySelectorAll('.ab-chat-general, .ab-chat-tiles > *')].filter((part) => part.getAttribute('tabindex') === '0').map(named),
+    clear: !strip.contains(tile) || (box.left >= row.left + (strip.hasAttribute('data-back') ? ${CLEAR} : 0) - 0.5 && box.right <= row.right - (strip.hasAttribute('data-on') ? ${CLEAR} : 0) + 0.5),
+  }
+})()`
+
+/** Watches, from now, for focus ever falling to the page's body, a frame at a time. */
+const watchBody = () =>
+  browser.evaluate(`(() => {
+    window.__body = false
+    const look = () => {
+      if (document.activeElement === document.body) window.__body = true
+      window.__looking = requestAnimationFrame(look)
+    }
+    cancelAnimationFrame(window.__looking)
+    look()
+    return true
+  })()`)
+
+test('after BACK, MORE, a balloon hundred or the arrow keys, the strip has one Tab stop, the tile focus came to; Tab out and back lands on it, and the focused tile is clear of the fades', async () => {
+  await room('/anime/1?ep=150', AS.long)
+  const seen: Record<string, unknown> = {}
+  const note = async (step: string) => {
+    const now = await browser.evaluate<{ stops: string[]; clear: boolean }>(STOP)
+    const focus = await browser.evaluate<string>(FOCUS)
+    // Tab out, to JUMP, and back.
+    await browser.press('Tab')
+    const out = await browser.evaluate<string>(FOCUS)
+    await browser.press('Tab', true)
+    seen[step] = { ...now, focus, out, back: await browser.evaluate<string>(FOCUS) }
+    // Back where it was, for the next step.
+    await browser.evaluate(
+      `[...document.querySelectorAll('.ab-chat-tiles > button')].find((tile) => tile.getAttribute('aria-label') === ${JSON.stringify(focus)})?.focus(); true`,
+    )
+  }
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('ArrowLeft')
+  await note('ArrowLeft')
+  await browser.press('End')
+  await browser.press('Enter')
+  await note('MORE')
+  await browser.press('Home')
+  await browser.press('ArrowRight')
+  await browser.press('Enter')
+  await note('BACK')
+  await openJump()
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-chat-picker [role="dialog"] [role="group"] button')][7].focus(); true`,
+  )
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
+  )
+  await note('a hundred')
+  const step = (stop: string, focus: string) => ({
+    stops: [stop],
+    clear: true,
+    focus,
+    out: 'Jump to an episode',
+    back: stop,
+  })
+  // The stop follows focus (a roving tabindex): kept on the open room's tile, Tab from a tile
+  // before it went on to it, a second stop in the strip.
+  assert.deepEqual(seen, {
+    ArrowLeft: step('Episode 149', 'Episode 149'),
+    MORE: step('Episode 201', 'Episode 201'),
+    BACK: step('Episode 200', 'Episode 200'),
+    'a hundred': step('Episode 701', 'Episode 701'),
+  })
+})
+
+test('a room picked in the balloon shows its own hundred, its tile pressed and focused, whatever hundred BACK or MORE showed before, and focus never falls to the page', async () => {
+  const seen: Record<string, unknown> = {}
+  const state = async () => ({
+    room: await browser.evaluate(`${SCENE}.dataset.room`),
+    shown: (await browser.evaluate<{ shown: string }>(HUNDRED)).shown,
+    pressed: (await browser.evaluate<{ pressed: string | null }>(HUNDRED)).pressed,
+    focus: await browser.evaluate(FOCUS),
+    body: await browser.evaluate(`window.__body`),
+  })
+  /** From the open room's tile, End and Enter (MORE) or Home, Right and Enter (BACK). */
+  const away = async (way: 'more' | 'back') => {
+    await browser.evaluate(
+      `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+    )
+    if (way === 'more') await browser.press('End')
+    else {
+      await browser.press('Home')
+      await browser.press('ArrowRight')
+    }
+    await browser.press('Enter')
+  }
+  /** Picks in the balloon by `how`: a number typed, or First or Latest. */
+  const pick = async (how: string) => {
+    await openJump()
+    if (/^\d+$/.test(how)) {
+      await type(how)
+      await browser.press('Enter')
+    } else {
+      await browser.evaluate(
+        `[...document.querySelectorAll('.ab-chat-picker [role="dialog"] button')].find((button) => button.textContent === ${JSON.stringify(how)}).focus(); true`,
+      )
+      await browser.press('Enter')
+    }
+    assert.ok(
+      await browser.waitFor(`!document.querySelector('.ab-chat-picker [role="dialog"]')`, 5000),
+    )
+    await browser.evaluate(FRAMES)
+  }
+  // The open room picked again, from another hundred: by its number, First and Latest.
+  for (const [path, way, how] of [
+    ['/anime/1?ep=5', 'more', '5'],
+    ['/anime/1?ep=1', 'more', 'First: Ep 1'],
+    ['/anime/1?ep=1180', 'back', 'Latest: Ep 1180'],
+  ] as const) {
+    await room(path, AS.long)
+    await away(way)
+    await watchBody()
+    await pick(how)
+    seen[`${path}, ${way}, ${how}`] = await state()
+  }
+  // Another room, then the first again: the hundred BACK or MORE showed in it never comes back.
+  await room('/anime/1?ep=5', AS.long)
+  await away('more')
+  await pick('150')
+  await watchBody()
+  await pick('5')
+  seen['/anime/1?ep=5, more, 150, then 5'] = await state()
+  const at = (episode: number, shown: string, pressed = `Episode ${episode}`) => ({
+    room: `anime:1:ep:${episode}`,
+    shown,
+    pressed,
+    focus: pressed,
+    body: false,
+  })
+  assert.deepEqual(seen, {
+    '/anime/1?ep=5, more, 5': at(5, 'Episode 1 to Episode 100'),
+    '/anime/1?ep=1, more, First: Ep 1': at(1, 'Episode 1 to Episode 100'),
+    '/anime/1?ep=1180, back, Latest: Ep 1180': at(
+      1180,
+      'Episode 1101 to Episode 1180, newest',
+      'Episode 1180, newest',
+    ),
+    '/anime/1?ep=5, more, 150, then 5': at(5, 'Episode 1 to Episode 100'),
+  })
 })
 
 test('JUMP’s balloon fits inside the card on a small phone, all 12 of One Piece’s hundreds in reach', async () => {

@@ -16,6 +16,9 @@ import { roomName, STICKERS, WORDS } from './words.ts'
 const EDGE = 30
 const ARROW = 28
 
+/** A tile of the strip's, by its data-at: General, BACK, MORE, or an episode's. */
+type Stop = 'all' | 'back' | 'more' | number
+
 /** A tile's classes: its number smaller from four digits on, so the tile keeps its width. */
 const long = (episode: number) => (episode < 1000 ? 'ab-chat-tile' : 'ab-chat-tile ab-chat-long')
 
@@ -76,19 +79,27 @@ export function Picker({
   room: Room | null
   onPick: (room: Room) => void
 }) {
-  // The hundred shown: one a press of BACK, MORE or the balloon picked, while the room it was
-  // picked in stays open, else the open room's (hundredOf).
-  const [picked, setPicked] = useState<{ room: Room | null; hundred: number; stop: number }>()
-  const hundred = picked?.room === room ? picked.hundred : hundredOf(aired, room, run)
+  // Where the keyboard has been in this room: the hundred shown, as BACK, MORE or the balloon
+  // picked it, and the tile last focused, the strip's one Tab stop (a roving tabindex). It belongs
+  // to the room open, and goes as another opens, or one is picked in the balloon.
+  const [held, setHeld] = useState<{ room: Room | null; hundred: number; stop: Stop }>()
+  const mine = held?.room === room ? held : undefined
+  if (held && !mine) setHeld(undefined)
+  const hundred = mine ? mine.hundred : hundredOf(aired, room, run)
   const { from, to } = spanOf(aired, hundred)
   const episodes = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
-  // The one tile Tab reaches: the open room's, in the hundred shown; else the one a press of BACK,
-  // MORE or the balloon brought there; else General, or with an episode open, the first shown.
-  const current =
-    typeof room === 'number' && room >= from && room <= to
-      ? room
-      : picked?.room === room
-        ? picked.stop
+  const drawn = (at: Stop) =>
+    at === 'all' ||
+    (at === 'back' && hundred > 0) ||
+    (at === 'more' && to < aired) ||
+    (typeof at === 'number' && at >= from && at <= to)
+  // The one tile Tab reaches: the last focused, while drawn; else the open room's, in the hundred
+  // shown; else General, or with an episode open in another hundred, the first shown.
+  const current: Stop =
+    mine && drawn(mine.stop)
+      ? mine.stop
+      : typeof room === 'number' && room >= from && room <= to
+        ? room
         : typeof room === 'number'
           ? from
           : 'all'
@@ -125,9 +136,13 @@ export function Picker({
     else if (strip) strip.scrollLeft = strip.querySelector('.ab-chat-soon') ? strip.scrollWidth : 0
   }
   // The open room's tile, as the room opens, the title's run is known, or the hundred changes.
-  useLayoutEffect(showOpen, [room, aired, run, hundred])
+  useLayoutEffect(() => {
+    showOpen()
+    measure()
+  }, [room, aired, run, hundred])
   // And as the row's width changes, as a phone turned or a window resized does: a narrower row
-  // would leave the tile past its end. A swipe changes no width, so it never moves the row back.
+  // would leave the tile past its end. A swipe changes no width, so it never moves the row back,
+  // and nor does another hundred, drawn in the same row.
   useLayoutEffect(() => {
     const strip = row.current
     if (!strip) return
@@ -138,7 +153,7 @@ export function Picker({
     })
     resized.observe(strip)
     return () => resized.disconnect()
-  }, [aired, hundred])
+  }, [aired])
   // The tile asked for, once drawn, takes focus, in view.
   useLayoutEffect(() => {
     if (toFocus.current === null) return
@@ -151,12 +166,13 @@ export function Picker({
 
   // Another hundred, from BACK, MORE or the balloon, its tile `stop` taking focus.
   const toHundred = (next: number, stop: number) => {
-    setPicked({ room, hundred: next, stop })
+    setHeld({ room, hundred: next, stop })
     setOpen(false)
     toFocus.current = stop
   }
   // A room picked in the balloon, its tile taking focus, in its own hundred.
   const pickFrom = (next: Room) => {
+    setHeld(undefined)
     setOpen(false)
     toFocus.current = next
     onPick(next)
@@ -222,8 +238,9 @@ export function Picker({
       <button
         type="button"
         className="ab-chat-tile ab-chat-step"
+        data-at={way}
         aria-label={WORDS.showEpisodes(span.from, span.to)}
-        tabIndex={-1}
+        tabIndex={current === way ? 0 : -1}
         onClick={() => toHundred(next, way === 'more' ? span.from : span.to)}
       >
         <small>{way === 'more' ? WORDS.more : WORDS.back}</small>
@@ -239,10 +256,17 @@ export function Picker({
       aria-label={WORDS.rooms}
       data-long={kind === 'long' || undefined}
       onKeyDown={move}
+      onFocus={({ target }) => {
+        // A tile focused, by the keyboard or a press, is the strip's Tab stop from then on.
+        const at = (target as HTMLElement).dataset.at
+        const stop = at === 'all' || at === 'back' || at === 'more' ? at : Number(at)
+        if (at && stop !== mine?.stop) setHeld({ room, hundred, stop })
+      }}
     >
       <button
         type="button"
         className="ab-chat-tile ab-chat-general"
+        data-at="all"
         aria-pressed={room === 'all'}
         tabIndex={current === 'all' ? 0 : -1}
         onClick={() => onPick('all')}

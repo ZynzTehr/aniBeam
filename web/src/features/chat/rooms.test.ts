@@ -69,6 +69,8 @@ test('Frieren (28 aired) gets a long strip, with JUMP, and Cowboy Bebop (26) a s
   assert.deepEqual(roomsOf(bebop), { picker: 'short', aired: 26 })
   assert.equal(opens(bebop, '?ep=26'), 'anime:1:ep:26')
   assert.equal(opens(bebop, '?ep=27'), null)
+  // One past the cut, 27, is long.
+  assert.deepEqual(roomsOf({ ...bebop, episodes: 27 }), { picker: 'long', aired: 27 })
 })
 
 test('an airing title has aired up to the episode before its next, never counting the next', () => {
