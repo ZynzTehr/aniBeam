@@ -4,7 +4,7 @@
 // Then the composer's own rules: Shift and Enter make a line, a 6th message within 10 s waits and
 // Post comes back, 500 emoji send and 501 are stopped before sending, a blocked word keeps the
 // text, and an input method's Enter picks its word and sends nothing. Then the iPhone fit (item 5): on a phone, the card following the room the keyboard leaves
-// while the text box has focus. And core flow 3 by keyboard alone (item 8), from a title's page to
+// while the text box has focus, and the text box and Post inside the room's width. And core flow 3 by keyboard alone (item 8), from a title's page to
 // a posted message read in the signed-out window. No check signs in with Google. The pages' chat
 // is the file's own chat server (see chatServer.ts); each check signs in as a name of its own, as
 // the limit of 5 messages in 10 s counts per user.
@@ -426,6 +426,30 @@ test('on a phone, while the composer has focus, the card follows the part of the
     whole[`${path}, closed`] = first
   }
   assert.deepEqual(fits, whole)
+})
+
+test('on a phone, 390 and 320 wide, the text box and Post stay inside the room’s width, even as Safari draws an empty text box, wider than Chrome', async () => {
+  const sides: Record<string, unknown> = {}
+  const inside: Record<string, unknown> = {}
+  for (const [name, width] of [
+    ['ray', 390],
+    ['sol', 320],
+  ] as const) {
+    await signedIn(name, undefined, undefined, { ...PHONE, width })
+    // Safari's empty text box is wider than Chrome's (seen on an iPhone, 393 wide): 40 columns
+    // here, as wide as it, or wider.
+    await poster.evaluate(`${BOX}.cols = 40; true`)
+    sides[`${width} wide`] = await poster.evaluate(`(() => {
+      const foot = document.querySelector('.ab-chat-foot').getBoundingClientRect()
+      const within = (part) => {
+        const box = part.getBoundingClientRect()
+        return box.left >= foot.left && box.right <= foot.right
+      }
+      return { box: within(${BOX}), post: within(${POST}) }
+    })()`)
+    inside[`${width} wide`] = { box: true, post: true }
+  }
+  assert.deepEqual(sides, inside)
 })
 
 // What has focus, by its name: its label's words, its own name, or its text, less any part hidden

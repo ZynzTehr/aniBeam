@@ -412,8 +412,10 @@
 }
 
 /* The composer (see Composer): the text box, which grows to four lines, in 16px text so an iPhone
-   doesn't zoom, its count from 450, and Post. */
+   doesn't zoom, its count from 450, and Post. As wide as the foot, never the text box's own
+   width (Safari draws an empty one wider than Chrome), so Post stays in the room. */
 .ab-chat-composer {
+  min-width: 0;
   display: flex;
   align-items: flex-end;
   gap: 8px;
