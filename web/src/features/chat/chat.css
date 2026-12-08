@@ -1187,12 +1187,60 @@
   }
 }
 
+/* Too short for JUMP's balloon under the strip, upright to 390px (its box, First, Latest and a
+   row of its hundreds need about 220px under the strip) and sideways to 256px, as with the
+   number pad up: it covers the bar and the strip from the card's top, clear of ✕, the room and
+   the foot hidden under it, as tall as it needs up to the card's foot, its hundreds scrolling. */
+@container (max-height: 256px) or ((max-height: 390px) and (max-width: 599px)) {
+  .ab-chat-scene:has(.ab-chat-balloon) {
+    position: relative;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) .ab-chat-picker {
+    position: static;
+    z-index: auto;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) :is(.ab-chat-room, .ab-chat-foot) {
+    visibility: hidden;
+  }
+
+  .ab-chat-balloon {
+    z-index: 6;
+    inset: 0 50px auto 0;
+    width: auto;
+    max-height: calc(100cqh - 32px);
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .ab-chat-balloon::before,
+  .ab-chat-balloon::after {
+    display: none;
+  }
+}
+
+/* And as short as that sideways, its hundreds beside its box, sized by it. */
+@container (max-height: 256px) and (min-width: 600px) {
+  .ab-chat-balloon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+
+  .ab-chat-balloon > div:not([role]) {
+    margin-top: 6px;
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    grid-area: 1 / 2 / 5;
+    contain: size;
+  }
+}
+
 /* Very short, as sideways with the keyboard up: thinner margins still, and ✕ in the corner. While
    the composer has focus, Post too, the bar and the strip give way to the room, which keeps clear
    of ✕, and the open room's tile starts the composer's row (idea C's), with who is reading and
-   Sign out folded away. JUMP's balloon, as with the number pad up, covers the bar and the strip
-   from the card's top, clear of ✕, the room and the foot hidden under it, its hundreds beside its
-   box, sized by it and scrolling. */
+   Sign out folded away. JUMP's balloon (see above) is as tall as the card leaves it. */
 @container (max-height: 240px) {
   .ab-sheet:has(> .ab-chat-scene) {
     border-width: 3px;
@@ -1245,40 +1293,7 @@
     padding: 8px 12px;
   }
 
-  .ab-chat-scene:has(.ab-chat-balloon) {
-    position: relative;
-  }
-
-  .ab-chat-scene:has(.ab-chat-balloon) .ab-chat-picker {
-    position: static;
-    z-index: auto;
-  }
-
-  .ab-chat-scene:has(.ab-chat-balloon) :is(.ab-chat-room, .ab-chat-foot) {
-    visibility: hidden;
-  }
-
   .ab-chat-balloon {
-    z-index: 6;
-    inset: 0 50px auto 0;
-    width: auto;
     max-height: calc(100cqh - 20px);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 6px;
-    padding: 6px;
-  }
-
-  .ab-chat-balloon > div:not([role]) {
-    margin-top: 6px;
-  }
-
-  .ab-chat-balloon::before,
-  .ab-chat-balloon::after {
-    display: none;
-  }
-
-  .ab-chat-balloon .ab-chat-hundreds {
-    grid-area: 1 / 2 / 5;
-    contain: size;
   }
 }

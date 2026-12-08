@@ -896,6 +896,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // left its name to Chrome's say), the room's tile 44 px tall, outlined in a contrast theme, and
 // the foot's 6 px holding while the text box has focus: the chat 23,245 B and its CSS 3,394 B,
 // within their lines.
+// Then JUMP's balloon covering the bar and the strip on a card too short for it under the strip,
+// upright to 390 px and sideways to 256 px, First, Latest and every hundred in reach: the chat's
+// CSS 3,436 B, 42 B more, so 3,450 B, the first 50 B step over it. Over the change and its first
+// review, the chat 22,905 to 23,245 B (340 B), its CSS 2,766 to 3,436 B (670 B), and the JS every
+// visit loads 95,259 B throughout, with chat off 95,216 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -904,7 +909,7 @@ const BUDGET = {
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
   'the chat': 23_250,
-  'the chat’s CSS': 3_400,
+  'the chat’s CSS': 3_450,
   'the sign-in': 24_750,
   'every other file': 500,
 }

@@ -847,7 +847,7 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
   }
 })
 
-test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right, the two halves alike; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box brings the card above the pad, as the composer does', async () => {
+test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right, the two halves alike; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box brings the card above the pad, as the composer does; too short for that, upright to 390 px and sideways to 256 px, it covers the bar and the strip, First and Latest and every hundred still in reach', async () => {
   const seen: Record<string, unknown> = {}
   const want: Record<string, unknown> = {}
   for (const [width, height, kb, top] of [
@@ -856,6 +856,10 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
     [430, 932, 486, 54],
     [390, 844, 508, 180],
     [932, 430, 160, 44],
+    [932, 430, 250, 20],
+    [390, 844, 350, 100],
+    [390, 844, 280, 100],
+    [390, 844, 250, 60],
   ] as const) {
     await room(width, height)
     await browser.evaluate(`document.querySelector('.ab-chat-jump').click(); true`)
@@ -905,6 +909,9 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       }
     })()`)
     const sideways = width > height && !kb
+    // Too short for the balloon under the strip, it covers the bar and the strip from the card's
+    // top: to 256 px sideways, to 390 px upright.
+    const covering = kb !== null && (kb <= 256 || (width < 600 && kb <= 390))
     want[where] = {
       fits: true,
       edges: true,
@@ -916,7 +923,7 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       // Sideways, the box's column and the hundreds' side by side, under the row; upright with
       // the pad up, the hundreds under the box, scrolling; sideways with the pad up, over it all.
       sideBySide: width > height,
-      underTheRow: sideways || (width < height && Boolean(kb)),
+      underTheRow: !covering,
       hundredsScroll: !sideways,
     }
   }
