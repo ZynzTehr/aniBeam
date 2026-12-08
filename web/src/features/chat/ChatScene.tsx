@@ -168,6 +168,9 @@ export function ChatScene({
     return () => removeEventListener('popstate', moved, true)
   }, [])
   const room = picker === 'none' ? 'all' : roomIn({ aired }, episode)
+  // The open room's tile in the composer's row (see the foot) looks as the strip's own: General's,
+  // or with a number of four digits, smaller.
+  const tileLook = room === 'all' ? ' ab-chat-general' : (room ?? 0) > 999 ? ' ab-chat-long' : ''
   // What the address says, before the browser draws: the room open, or nothing at the picker; an
   // episode named while the title's status is still to come stays, as it may be the title's.
   const named = picker === 'waiting' && typeof episode === 'number' ? episode : (room ?? undefined)
@@ -390,6 +393,15 @@ export function ChatScene({
                 : me
                   ? REFUSALS['handle-required']
                   : WORDS.signedIn}
+          </p>
+          {/* The open room's tile, which shows only at the start of the composer's row, while it
+              has focus on a very short card, as sideways with the keyboard up, in the bar's and
+              the strip's place (chat.css, idea C's row): a sign of the room, heard as its name, no
+              button. To change room, the keyboard goes, and the strip comes back with it. */}
+          <p className={`ab-chat-tile ab-chat-here${tileLook}`}>
+            <span className="sr-only">{roomName(room)}</span>
+            <small aria-hidden="true">{room === 'all' ? WORDS.anyEpisode : WORDS.ep}</small>
+            <b aria-hidden="true">{room === 'all' ? WORDS.general : room}</b>
           </p>
           {me?.banned ? (
             // A banned account reads, and posts nothing: one line in the composer's place.

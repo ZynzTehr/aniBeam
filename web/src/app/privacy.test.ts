@@ -871,6 +871,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then, held sideways, the bar and the strip in one row with ✕ at its end, so the room shows two
 // messages or more at 330 px in view: the chat's CSS 3,068 B, 99 B more, so 3,100 B, the first
 // 50 B step over it.
+// Then, with the keyboard up sideways (idea C's row), the bar and the strip giving way to the room
+// and the open room's tile, no button, starting the composer's row: the chat 23,099 B, 117 B more,
+// so 23,100 B, and its CSS 3,203 B, 135 B more, so 3,250 B, each the first 50 B step over it.
+// The JS every visit loads 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -878,8 +882,8 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_000,
-  'the chat’s CSS': 3_100,
+  'the chat': 23_100,
+  'the chat’s CSS': 3_250,
   'the sign-in': 24_750,
   'every other file': 500,
 }

@@ -245,7 +245,8 @@
   font-size: 10px;
 }
 
-.ab-chat-tile[aria-pressed='true'] {
+.ab-chat-tile[aria-pressed='true'],
+.ab-chat-here {
   z-index: 1;
   background:
     linear-gradient(135deg, var(--ink) 42%, transparent 82%),
@@ -256,8 +257,19 @@
   transform: rotate(-4deg);
 }
 
-.ab-chat-tile[aria-pressed='true'] small {
+.ab-chat-tile[aria-pressed='true'] small,
+.ab-chat-here small {
   color: var(--hot);
+}
+
+/* The open room's tile in the composer's row (see ChatScene), inked and tilted as the strip's, which
+   shows only on a very short card while the composer has focus (at this file's end). */
+.ab-chat-here {
+  display: none;
+  height: 44px;
+  align-self: end;
+  margin: 0;
+  cursor: default;
 }
 
 /* A sticker at a tile's corner: NEW!, FIN, and SOON on the greyed tile of an episode not out yet,
@@ -1128,5 +1140,62 @@
 
   :is(.ab-chat-room, .ab-chat-foot) {
     grid-column: 1 / -1;
+  }
+}
+
+/* Very short, as sideways with the keyboard up: thinner margins still, and ✕ in the corner. While
+   the composer has focus, Post too, the bar and the strip give way to the room, which keeps clear
+   of ✕, and the open room's tile starts the composer's row (idea C's), with who is reading and
+   Sign out folded away. */
+@container (max-height: 240px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    border-width: 3px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .ab-sheet:has(> .ab-chat-scene) > .ab-close {
+    top: 1px;
+    right: 4px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ab-chat-scene {
+    gap: 4px;
+    padding-top: 3px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) {
+    display: flex;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within)
+    :is(.ab-chat-bar, .ab-chat-picker, .ab-chat-who, .ab-chat-out) {
+    display: none;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-room {
+    margin-right: 46px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-foot {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-here {
+    display: grid;
+  }
+
+  .ab-chat-foot:has(#ab-chat-say) {
+    padding-bottom: 6px;
+  }
+
+  .ab-chat-composer :is(textarea, .ab-chat-post) {
+    min-height: 44px;
+  }
+
+  .ab-chat-composer textarea {
+    padding: 8px 12px;
   }
 }

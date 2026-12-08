@@ -1,9 +1,11 @@
 // The chat card on a phone (the user's pick of 2026-12-08, after the phone-chat mockup's idea A,
-// Fold): the card is a size container, so its rules see the height fit.ts gives it while a text
-// box has focus, which is how an iPhone's keyboard shows here (Chrome shrinks the whole window for
-// it, as chat-post.e2e.ts's fit check does). Under 520 px the bar slims; held sideways, the bar and
-// the strip share one row. Then the page behind, held still while chat shows, and the backdrop
-// painted around the card. The page's chat is the file's own chat server (see chatServer.ts).
+// Fold, with idea C's row for the keyboard held sideways): the card is a size container, so its
+// rules see the height fit.ts gives it while a text box has focus, which is how an iPhone's
+// keyboard shows here (Chrome shrinks the whole window for it, as chat-post.e2e.ts's fit check
+// does). Under 520 px the bar slims; held sideways, the bar and the strip share one row; with the
+// keyboard up sideways, the room's tile starts the composer's row. Then the page behind, held
+// still while chat shows, and the backdrop painted around the card. The page's chat is the file's
+// own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -496,6 +498,102 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
     }
   }
   assert.deepEqual(seen, want)
+})
+
+test('sideways with the keyboard up, 160 px in view at 932 and 844 wide: the bar and the strip hide, the open room’s tile, no button, starts the composer’s row, the room shows its newest message whole, ✕, the composer and Post show and take a press, at 44 px or more, their rings whole; as the keyboard goes, the row of bar and strip comes back; ✕ closes the card', async () => {
+  await room(932, 430)
+  await signIn('kenji')
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const width of [932, 844]) {
+    await resize(width, 430)
+    await browser.evaluate(`${BOX}.focus(); true`)
+    for (const character of 'That last panel though')
+      await browser.send('Input.insertText', { text: character })
+    await resize(width, 160)
+    const where = `${width} × 160, typing`
+    assert.ok(
+      await browser.waitFor(`${CARD}.style.height === '160px'`, 5000),
+      `the card never followed the keyboard at ${where}`,
+    )
+    await browser.evaluate(FRAMES)
+    seen[where] = await browser.evaluate<Record<string, unknown>>(`(() => {
+      const { shows, drawn, whole, small } = ${PARTS}
+      const tile = document.querySelector('.ab-chat-here')
+      const t = tile?.getBoundingClientRect()
+      const box = ${BOX}.getBoundingClientRect()
+      const foot = document.querySelector('.ab-chat-foot').getBoundingClientRect()
+      const messages = whole()
+      return {
+        bar: drawn(document.querySelector('.ab-chat-bar')),
+        strip: drawn(document.querySelector('.ab-chat-picker')),
+        tile: shows(tile),
+        heard: tile?.querySelector('.sr-only')?.textContent ?? null,
+        drawn: tile ? [...tile.querySelectorAll('[aria-hidden="true"]')].map((part) => part.textContent).join(' ') : null,
+        button: tile ? tile.matches('button, [role="button"], [tabindex]') || Boolean(tile.querySelector('button, [tabindex]')) : null,
+        // Its place in the row, not its tilt's box: first in the foot, before the text box.
+        startsTheRow: Boolean(t && tile.offsetParent === document.querySelector('.ab-chat-foot') && tile.offsetLeft <= 1 && tile.offsetLeft + tile.offsetWidth <= ${BOX}.offsetLeft + ${BOX}.closest('form').offsetLeft && t.top < box.bottom && box.top < t.bottom),
+        newest: messages.at(-1) ?? null,
+        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
+        composer: shows(${BOX}),
+        post: shows(document.querySelector('.ab-chat-post')),
+        small: small(),
+      }
+    })()`)
+    want[where] = {
+      bar: false,
+      strip: false,
+      tile: true,
+      heard: 'Episode 1178',
+      drawn: 'EP 1178',
+      button: false,
+      startsTheRow: true,
+      newest: 'Same! Can’t wait for 1179.',
+      close: true,
+      composer: true,
+      post: true,
+      small: [],
+    }
+    // The rings of the text box and Post, then ✕'s.
+    const ringed: Record<string, boolean> = {}
+    for (const part of [BOX, `document.querySelector('.ab-chat-post')`]) {
+      await browser.evaluate(`${BOX}.focus(); true`)
+      if (part !== BOX) await browser.press('Tab')
+      await browser.evaluate(FRAMES)
+      ringed[await browser.evaluate<string>(`${PARTS}.name(document.activeElement)`)] =
+        await browser.evaluate<boolean>(RING)
+    }
+    await browser.evaluate(`document.querySelector('dialog.ab-card[open] .ab-close').focus(); true`)
+    await browser.evaluate(FRAMES)
+    ringed['Close title card'] = await browser.evaluate<boolean>(RING)
+    seen[`${where}, rings`] = ringed
+    want[`${where}, rings`] = { Message: true, Post: true, 'Close title card': true }
+    // The keyboard goes: the row of bar and strip again, and no tile in the composer's row.
+    await browser.evaluate(`document.activeElement.blur(); true`)
+    await resize(width, 430)
+    seen[`${width} × 430, keyboard down`] = await browser.evaluate(`(() => {
+      const { drawn } = ${PARTS}
+      const bar = document.querySelector('.ab-chat-bar').getBoundingClientRect()
+      const strip = document.querySelector('.ab-chat-picker').getBoundingClientRect()
+      return { oneRow: strip.top < bar.bottom && bar.top < strip.bottom, tile: drawn(document.querySelector('.ab-chat-here')) }
+    })()`)
+    want[`${width} × 430, keyboard down`] = { oneRow: true, tile: false }
+  }
+  assert.deepEqual(seen, want)
+  // ✕ takes a real press at 160 px, keyboard up: the card closes.
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await resize(932, 160)
+  await browser.waitFor(`${CARD}.style.height === '160px'`, 5000)
+  const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+    const { left, right, top, bottom } = document.querySelector('dialog.ab-card[open] .ab-close').getBoundingClientRect()
+    return { x: (left + right) / 2, y: (top + bottom) / 2 }
+  })()`)
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+  assert.ok(
+    await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
+    '✕ took no press at 160 px',
+  )
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
