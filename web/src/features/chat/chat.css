@@ -356,9 +356,12 @@
   }
 }
 
-/* Never as wide as its box's own width, which Safari draws wider than Chrome when empty (#58). */
+/* Never as wide as its box's own width, which Safari draws wider than Chrome when empty (#58):
+   its column may shrink below the box's width, and so may the form itself, should WebKit size its
+   column to the box's width all the same. */
 .ab-chat-balloon form {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   font-size: 13px;
@@ -424,6 +427,10 @@
   overscroll-behavior: contain;
   scroll-padding: 6px;
   scrollbar-width: none;
+}
+
+.ab-chat-hundreds::-webkit-scrollbar {
+  display: none;
 }
 
 .ab-chat-hundreds button {
