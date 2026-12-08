@@ -1,11 +1,11 @@
-// The chat card on a phone (the user's pick of 2026-12-08, after the phone-chat mockup's idea A,
+// The chat card on a short screen (the user's pick of 2026-12-08, the phone-chat mockup's idea A,
 // Fold, with idea C's row for the keyboard held sideways): the card is a size container, so its
 // rules see the height fit.ts gives it while a text box has focus, which is how an iPhone's
 // keyboard shows here (Chrome shrinks the whole window for it, as chat-post.e2e.ts's fit check
 // does). Under 520 px the bar slims; held sideways, the bar and the strip share one row; with the
-// keyboard up sideways, the room's tile starts the composer's row. Then the page behind, held
-// still while chat shows, and the backdrop painted around the card. The page's chat is the file's
-// own chat server (see chatServer.ts).
+// keyboard up sideways, the room's tile starts the composer's row; and JUMP's balloon stays inside
+// the card. Then the page behind, held still while chat shows, and the backdrop painted around the
+// card. The page's chat is the file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
@@ -594,6 +594,83 @@ test('sideways with the keyboard up, 160 px in view at 932 and 844 wide: the bar
     await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000),
     '✕ took no press at 160 px',
   )
+})
+
+test('JUMP’s balloon stays inside the card, ✕ showing and taking a press beside it: sideways at 932 × 430 and 844 × 390, under the row of bar and strip, its box, Go, First and Latest on the left and its hundreds on the right; upright with the number pad up, capped to the room, its hundreds scrolling; sideways with the pad up, as short as 160 px; and its box fits the card above the pad, as the composer does', async () => {
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  for (const [width, height, typing] of [
+    [932, 430, null],
+    [844, 390, null],
+    [430, 932, 486],
+    [390, 844, 508],
+    [932, 430, 160],
+  ] as const) {
+    await room(width, height)
+    await browser.evaluate(`document.querySelector('.ab-chat-jump').click(); true`)
+    assert.ok(
+      await browser.waitFor(`document.activeElement?.id === 'ab-chat-number'`, 5000),
+      'the balloon’s box took no focus',
+    )
+    if (typing) {
+      await resize(width, typing)
+      seen[`${width} × ${typing}, the card follows`] = await browser.waitFor(
+        `${CARD}.style.height === '${typing}px'`,
+        5000,
+      )
+      want[`${width} × ${typing}, the card follows`] = true
+    }
+    await browser.evaluate(FRAMES)
+    const where = `${width} × ${typing ?? height}${typing ? ', number pad up' : ''}`
+    seen[where] = await browser.evaluate(`(() => {
+      const { shows, name } = ${PARTS}
+      const balloon = document.querySelector('#ab-chat-jump')
+      const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet')
+      const s = sheet.getBoundingClientRect()
+      const inner = { left: s.left + sheet.clientLeft, right: s.left + sheet.clientLeft + sheet.clientWidth, top: s.top + sheet.clientTop, bottom: s.top + sheet.clientTop + sheet.clientHeight }
+      const b = balloon.getBoundingClientRect()
+      const group = balloon.querySelector('[role="group"]')
+      const scrolled = () => ${CARD}.scrollTop + document.scrollingElement.scrollTop
+      const before = scrolled()
+      const parts = [balloon.querySelector('input'), ...balloon.querySelectorAll('form button, div:not([role]) > button')]
+      const hidden = parts.filter((part) => !shows(part)).map(name)
+      // Each hundred, brought into view by scrolling its group alone.
+      const unreached = [...group.querySelectorAll('button')].filter((button) => {
+        group.scrollTop += button.getBoundingClientRect().top - group.getBoundingClientRect().top - 6
+        const box = button.getBoundingClientRect()
+        const view = group.getBoundingClientRect()
+        return !(box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5 && shows(button))
+      }).map(name)
+      group.scrollTop = 0
+      const form = balloon.querySelector('form').getBoundingClientRect()
+      const g = group.getBoundingClientRect()
+      const jump = document.querySelector('.ab-chat-jump').getBoundingClientRect()
+      return {
+        inside: b.left >= inner.left - 0.5 && b.right <= inner.right + 0.5 && b.top >= Math.max(inner.top, 0) - 0.5 && b.bottom <= Math.min(inner.bottom, innerHeight) + 0.5,
+        hidden,
+        unreached,
+        scrolled: before + scrolled(),
+        close: shows(document.querySelector('dialog.ab-card[open] .ab-close')),
+        sideBySide: g.left >= form.right - 0.5 && g.top < form.bottom,
+        underTheRow: b.top >= jump.bottom - 0.5,
+        hundredsScroll: group.scrollHeight > group.clientHeight + 1,
+      }
+    })()`)
+    const sideways = width > height && !typing
+    want[where] = {
+      inside: true,
+      hidden: [],
+      unreached: [],
+      scrolled: 0,
+      close: true,
+      // Sideways, the box's column and the hundreds' side by side, under the row; upright with
+      // the pad up, the hundreds under the box, scrolling; sideways with the pad up, over it all.
+      sideBySide: width > height,
+      underTheRow: sideways || (width < height && Boolean(typing)),
+      hundredsScroll: !sideways,
+    }
+  }
+  assert.deepEqual(seen, want)
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

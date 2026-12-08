@@ -1044,7 +1044,8 @@
    slimmer (Details a round ←, its word its name still, the title on one line) and the tiles
    shorter, with room under them for the open one's tilt and focus ring. While the composer has
    focus, who is reading and Sign out fold away, and come back as it loses focus: Tab from Post
-   reaches Sign out. */
+   reaches Sign out. JUMP's balloon is as tall as the room under the strip at most, as with the
+   number pad up, its heading given up, its hundreds taking what is left and scrolling. */
 @container (max-height: 520px) {
   .ab-sheet:has(> .ab-chat-scene) {
     margin-block: 8px;
@@ -1097,11 +1098,25 @@
   .ab-chat-scene:has(#ab-chat-say:focus) :is(.ab-chat-who, .ab-chat-out) {
     display: none;
   }
+
+  .ab-chat-balloon {
+    max-height: calc(100cqh - 163px);
+    grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+  }
+
+  .ab-chat-balloon h3 {
+    display: none;
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    max-height: none;
+  }
 }
 
 /* Held sideways (short and wide): the bar and the strip share one row, ✕ at its end, and the room
    takes the rest, two messages or more at 330px in view. The strip, a grid item here, stacks
-   nothing over ✕. */
+   nothing over ✕. JUMP's balloon spans the card under the row, as tall as it needs up to the
+   card's foot: its box, Go, First and Latest on the left, its hundreds on the right. */
 @container (max-height: 450px) and (min-width: 600px) {
   .ab-sheet:has(> .ab-chat-scene) {
     margin-block: 4px;
@@ -1141,12 +1156,35 @@
   :is(.ab-chat-room, .ab-chat-foot) {
     grid-column: 1 / -1;
   }
+
+  .ab-chat-balloon {
+    z-index: 6;
+    top: 75px;
+    left: 0;
+    width: auto;
+    max-height: calc(100cqh - 99px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    grid-area: 1 / 2 / 5;
+  }
+
+  .ab-chat-balloon::before {
+    right: 64px;
+  }
+
+  .ab-chat-balloon::after {
+    right: 67px;
+  }
 }
 
 /* Very short, as sideways with the keyboard up: thinner margins still, and ✕ in the corner. While
    the composer has focus, Post too, the bar and the strip give way to the room, which keeps clear
    of ✕, and the open room's tile starts the composer's row (idea C's), with who is reading and
-   Sign out folded away. */
+   Sign out folded away. JUMP's balloon, as with the number pad up, covers the bar and the strip
+   from the card's top, clear of ✕, the room and the foot hidden under it, its hundreds beside its
+   box, sized by it and scrolling. */
 @container (max-height: 240px) {
   .ab-sheet:has(> .ab-chat-scene) {
     border-width: 3px;
@@ -1197,5 +1235,42 @@
 
   .ab-chat-composer textarea {
     padding: 8px 12px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) {
+    position: relative;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) .ab-chat-picker {
+    position: static;
+    z-index: auto;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) :is(.ab-chat-room, .ab-chat-foot) {
+    visibility: hidden;
+  }
+
+  .ab-chat-balloon {
+    z-index: 6;
+    inset: 0 50px auto 0;
+    width: auto;
+    max-height: calc(100cqh - 20px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 6px;
+    padding: 6px;
+  }
+
+  .ab-chat-balloon > div:not([role]) {
+    margin-top: 6px;
+  }
+
+  .ab-chat-balloon::before,
+  .ab-chat-balloon::after {
+    display: none;
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    grid-area: 1 / 2 / 5;
+    contain: size;
   }
 }

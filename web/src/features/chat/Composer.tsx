@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { composer, COUNT_FROM, lengthOf, MOST, sends, type Posting } from './composer.ts'
-import { followKeyboard } from './fit.ts'
+import { useFit } from './fit.ts'
 import { refusalLine, WORDS } from './words.ts'
 
 /** The most lines the text box grows to before it scrolls. */
@@ -46,12 +46,7 @@ export function Composer({
   // The iPhone fit (fit.ts): while the text box has focus, the card follows the visual viewport,
   // which an iPhone's keyboard shrinks; as the box loses focus, or goes with it, the card takes the
   // window's height again.
-  const following = useRef<(() => void) | null>(null)
-  const unfollow = () => {
-    following.current?.()
-    following.current = null
-  }
-  useEffect(() => () => following.current?.(), [])
+  const fit = useFit()
   useLayoutEffect(() => {
     const field = box.current
     if (!field) return
@@ -102,8 +97,7 @@ export function Composer({
         aria-disabled={held || undefined}
         aria-describedby={count >= COUNT_FROM ? 'ab-chat-count' : undefined}
         onChange={(event) => doings.type(event.target.value)}
-        onFocus={(event) => (following.current ??= followKeyboard(event.target.closest('dialog')!))}
-        onBlur={unfollow}
+        {...fit}
         onKeyDown={(event) => {
           const { key, shiftKey, keyCode, nativeEvent } = event
           if (!sends({ key, shiftKey, keyCode, isComposing: nativeEvent.isComposing })) return
