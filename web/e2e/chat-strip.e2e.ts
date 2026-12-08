@@ -1077,6 +1077,31 @@ test('on a 390 px phone, by touch, how many episode tiles show whole: two-digit,
   )
 })
 
+test('a room left and opened again by the browser’s Back shows its own hundred, never the one MORE showed in it before', async () => {
+  await room('/anime/1?ep=5', AS.long)
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('End')
+  await browser.press('Enter')
+  assert.equal(
+    (await browser.evaluate<{ shown: string }>(HUNDRED)).shown,
+    'Episode 101 to Episode 200',
+  )
+  // Episode 150 at an entry of its own, as a link to it would add, and Back to episode 5.
+  await browser.evaluate(
+    `history.pushState(history.state, '', '/anime/1?ep=150'); dispatchEvent(new PopStateEvent('popstate', { state: history.state })); true`,
+  )
+  assert.ok(await browser.waitFor(`${SCENE}.dataset.room === 'anime:1:ep:150'`, 5000))
+  await browser.evaluate(`history.back(); true`)
+  assert.ok(await browser.waitFor(`${SCENE}.dataset.room === 'anime:1:ep:5'`, 5000))
+  await browser.evaluate(FRAMES)
+  const { shown, pressed } = await browser.evaluate<{ shown: string; pressed: string | null }>(
+    HUNDRED,
+  )
+  assert.deepEqual({ shown, pressed }, { shown: 'Episode 1 to Episode 100', pressed: 'Episode 5' })
+})
+
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {
