@@ -97,9 +97,30 @@ export const GOOGLE = [
 ]
 
 /**
+ * Firebase's addresses, which no browser here can resolve either, each with every address under it
+ * (the plan's fixed choice 22): its sign-in pages (<project>.firebaseapp.com and .web.app) and its
+ * database's. Google's sign-in itself is under GOOGLE (accounts.google.com, apis.google.com, and
+ * identitytoolkit.googleapis.com and securetoken.googleapis.com, where Firebase checks a sign-in).
+ * The checks sign in with the dev sign-in, never Google's.
+ */
+export const FIREBASE = ['firebaseapp.com', 'web.app', 'firebaseio.com']
+
+/**
+ * Whether `url` is Google's or Firebase's but YouTube's, where a sign-in would go: the checks count
+ * requests there, which must be none, as no check signs in with Google. YouTube's, under GOOGLE
+ * too, are the trailer's, whose frame the checks that press "Watch trailer" ask for, and fail.
+ */
+export function signInHost(url: string) {
+  const { hostname } = new URL(url)
+  return [...GOOGLE.filter((host) => !/youtube|ytimg|googlevideo/.test(host)), ...FIREBASE].some(
+    (host) => hostname === host || hostname.endsWith(`.${host}`),
+  )
+}
+
+/**
  * What a browser's Chrome starts with, its profile in `profile`; port 0 lets Chrome pick a free
- * debugging port. No browser's Chrome can resolve YouTube's or Google's addresses (GOOGLE), so a
- * trailer's frame fails before anything leaves the machine. A recorded browser's Chrome can't
+ * debugging port. No browser's Chrome can resolve YouTube's, Google's or Firebase's addresses
+ * (GOOGLE, FIREBASE), so a trailer's frame, or a sign-in, fails before anything leaves the machine. A recorded browser's Chrome can't
  * resolve AniList's address either, so a request that got past the recordings fails rather than
  * reach AniList. A live browser's must resolve it, as any visitor's does: the live checks would
  * otherwise take AniList for down on every run, and skip, saying it's not the app, while the run
@@ -108,7 +129,7 @@ export const GOOGLE = [
 export function chromeArgs(mode: AniListMode, profile: string): string[] {
   const unresolved = [
     ...(mode === 'recorded' ? ['graphql.anilist.co'] : []),
-    ...GOOGLE.flatMap((host) => [host, `*.${host}`]),
+    ...[...GOOGLE, ...FIREBASE].flatMap((host) => [host, `*.${host}`]),
   ]
   return [
     '--headless',

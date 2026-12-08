@@ -21,8 +21,20 @@
 // to the front). Out for over 1 s once it had connected, it says Reconnecting. Each new connection
 // joins the room again, and its listeners hear the answer, so the room asks for its newest page
 // again then, after the join, never before (fixed choice 15).
+//
+// From the plan's PR 4, a signed-in user posts through it too (send()): the server answers the
+// sender in its ack alone, and sends the message to the room's other sockets, so the session hands
+// the ack's message to the room's listeners, as the sender's own. And as someone signs in or out,
+// the socket connects again (renew()), as the server reads a token only as a socket connects.
+//
+// A sign-in's token ends (fixed choice 17): the server ends a signed-in socket as its token does,
+// and refuses a send after that with token-expired. Either way the session connects again with a
+// fresh token from the sign-in, which Firebase renews when asked. A send refused token-expired is
+// never sent again by itself: its answer says the sign-in was renewed, once the socket is back,
+// so the composer can ask for it to be sent once more.
 
 import { isMessage, type Message } from './history.ts'
+import type { Refusal } from './words.ts'
 
 /** A join's or a leave's answer, as the chat server sends it (server/src/sockets/rooms.ts). */
 type Answer = { ok?: true; error?: string } | null | undefined
@@ -53,13 +65,18 @@ export interface RoomSocket {
   connect(): unknown
   disconnect(): unknown
   /** The event sent, its answer awaited for at most `ms`, or refused as the socket drops. */
-  timeout(ms: number): { emitWithAck(event: 'join' | 'leave', payload: object): Promise<unknown> }
+  timeout(ms: number): {
+    emitWithAck(event: 'join' | 'leave' | 'message:send', payload: object): Promise<unknown>
+  }
 }
 
 /** What a room's part of the scene hears from the session, for its room alone. */
 export interface RoomListener {
-  /** A new message in the room, as the server sends it to the room's sockets: message:new. */
-  message(message: Message): void
+  /**
+   * A new message in the room, as the server sends it to the room's sockets (message:new), or the
+   * sender's own, `own`, from its send's answer.
+   */
+  message(message: Message, own?: boolean): void
   /** The room's join answered, on a connection: what came before it may be missing. */
   joined(): void
 }
@@ -69,6 +86,20 @@ export const ANSWER_MS = 10_000
 
 /** How long a socket that had connected is out before the scene says Reconnecting. */
 export const RECONNECTING_MS = 1_000
+
+/**
+ * How long a send waits for its answer: then the composer says it may not have posted, and nothing
+ * sends it again (D18). socket.io-client takes a send that times out out of what it waits to send,
+ * so a send made while the socket was out never goes later either.
+ */
+export const SEND_MS = 10_000
+
+/**
+ * A send's answer: the message, saved; or why not, by its code; or 'no-answer' within SEND_MS; or
+ * 'renewed', refused token-expired and connected again since with a fresh token, so it can be sent
+ * once more.
+ */
+export type Sent = { message: Message } | Refusal
 
 /** The waits before trying again after each refusal in a row, the last for every one after. */
 export const RETRY_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
@@ -119,6 +150,15 @@ export function chatSession(
   let renewed = false
   let fresh = false
   let signedOut = false
+  // Whether the last connect sent a token, and the sends refused token-expired waiting for the
+  // socket to be back, each told whether it is, signed in.
+  let sentToken = false
+  // A count of the connects asked for, renew() and stop(), so a token that comes late is dropped.
+  let asks = 0
+  const back = new Set<(signedIn: boolean) => void>()
+  const tellBack = (signedIn: boolean) => {
+    for (const done of [...back]) done(signedIn)
+  }
 
   const tell = (next: Partial<Link>) => {
     link = { ...link, ...next }
@@ -141,14 +181,30 @@ export function chatSession(
   }
 
   // Sent as each connect opens: the token, fresh after a bad-token refusal, or none signed out.
+  // A token that comes once a newer connect has begun, or renew() or stop() came since, is sent
+  // nowhere: socket.io-client would send it on the connection of the moment, so a token asked for
+  // before Sign out could sign in the connection Sign out made.
   const auth: Auth = (send) => {
+    const at = ++asks
     const renew = fresh
     fresh = false
+    sentToken = false
     if (signedOut || !token) return send({})
     token(renew).then(
-      (given) => send(given === null ? {} : { token: given }),
-      () => send({}),
+      (given) => {
+        if (at !== asks) return
+        sentToken = given !== null
+        send(given === null ? {} : { token: given })
+      },
+      () => at === asks && send({}),
     )
+  }
+
+  // Connects `made` again at once with a fresh token: a fresh one once, as after a bad-token.
+  const again = (made: RoomSocket) => {
+    renewed = fresh = true
+    made.disconnect()
+    made.connect()
   }
 
   const into = (room: string | null) => {
@@ -213,16 +269,20 @@ export function chatSession(
         if (link.line !== null) tell({ line: null })
         epoch++
         joined = null
+        tellBack(sentToken)
         void settle()
       })
-      // Ended by the server, it connects again at once; any other way it stops but by stop(),
-      // socket.io-client connects it again.
+      // Ended by the server, as at its token's end, it connects again at once, with a fresh token;
+      // any other way it stops but by stop(), socket.io-client connects it again.
       made.on('disconnect', (reason) => {
         if (socket !== made) return
         epoch++
         into(null)
         out()
-        if (reason === 'io server disconnect') made.connect()
+        if (reason === 'io server disconnect') {
+          renewed = fresh = true
+          made.connect()
+        }
       })
       // A connect that failed: socket.io-client tries again by itself unless the server refused it.
       made.on('connect_error', (error) => {
@@ -234,6 +294,7 @@ export function chatSession(
           if (renewed) {
             signedOut = true
             tell({ signedOut: true })
+            tellBack(false)
           } else renewed = fresh = true
           made.connect()
           return
@@ -262,7 +323,9 @@ export function chatSession(
       const made = socket
       if (!made) return
       socket = null
+      asks++
       stopTimers()
+      tellBack(false)
       if (link.line !== null) tell({ line: null })
       epoch++
       into(null)
@@ -281,6 +344,58 @@ export function chatSession(
       // socket.io-client's own wait before its next try ends, and it tries at once.
       if (made.active) made.disconnect()
       made.connect()
+    },
+    /**
+     * Connects the socket again, at once, as someone signs in or out: the server reads a token only
+     * as a socket connects, and the new connect sends theirs, or none.
+     */
+    renew() {
+      const made = socket
+      if (!made) return
+      asks++
+      signedOut = renewed = false
+      if (link.signedOut) tell({ signedOut: false })
+      made.disconnect()
+      made.connect()
+    },
+    /**
+     * Sends `body` to the room `roomKey`, once, never again by itself: its answer, the message as
+     * saved, which the room's listeners hear as the sender's own, or why not. Refused
+     * token-expired, the socket connects again with a fresh token, and the answer waits for it:
+     * 'renewed' once it is back signed in, or token-expired if it comes back signed out, or isn't
+     * back within ANSWER_MS.
+     */
+    send(roomKey: string, body: string): Promise<Sent> {
+      const made = socket
+      if (!made) return Promise.resolve({ error: 'no-answer' })
+      return made
+        .timeout(SEND_MS)
+        .emitWithAck('message:send', { roomKey, body, spoiler: false })
+        .then(
+          (answer) => {
+            const { message, error, retryAfterMs } = (answer ?? {}) as Record<string, unknown>
+            if (isMessage(message)) {
+              if (socket === made)
+                for (const listener of listeners.get(message.roomKey) ?? [])
+                  listener.message(message, true)
+              return { message }
+            }
+            if (typeof error !== 'string') return { error: 'server-error' }
+            if (error === 'token-expired' && socket === made)
+              return new Promise<Sent>((resolve) => {
+                const done = (signedIn: boolean) => {
+                  clearTimeout(late)
+                  back.delete(done)
+                  resolve({ error: signedIn ? 'renewed' : error })
+                }
+                const late = setTimeout(() => done(false), ANSWER_MS)
+                back.add(done)
+                again(made)
+              })
+            return typeof retryAfterMs === 'number' ? { error, retryAfterMs } : { error }
+          },
+          () => ({ error: 'no-answer' }),
+        )
     },
     /** Whether the socket is connected: a room asked for now is joined in a moment. */
     connected: () => socket?.connected === true,

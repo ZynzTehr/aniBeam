@@ -4,14 +4,15 @@
    carried some 600 bytes of rules that no page uses, such as .container and .transition. So it
    reads only the app's own code and index.html: not the tests, the browser checks, the scripts,
    or the development-only prototypes and gallery (privacy.test.ts makes sure). Nor the chat's
-   code, which has a stylesheet of its own, loaded with it (features/chat/chat.css), so this one
-   stays the same whatever the chat's code says. */
+   code, which has a stylesheet of its own, loaded with it (features/chat/chat.css), nor the
+   sign-in's, which chat loads, so this one stays the same whatever their code says. */
 @source '../';
 @source '../../index.html';
 @source not '../**/*.test.{ts,tsx}';
 @source not '../prototype';
 @source not '../gallery';
 @source not '../features/chat';
+@source not '../features/signin';
 @import '../components/components.css' layer(components);
 
 /*

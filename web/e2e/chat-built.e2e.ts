@@ -275,6 +275,65 @@ test('the built site loads the chat’s file and its stylesheet only as Chat abo
   assert.deepEqual(marked, [], 'these built files hold a dev sign-in or the dev switch')
 })
 
+test('the built site loads the sign-in’s file, Firebase in it, only as Sign in to post opens its sheet, which is ready with no request to Google or Firebase, and has no dev sign-in', async () => {
+  // The sign-in's file, as the build named it, one, and no stylesheet of its own.
+  const signIn = files.filter((file) => /^assets\/firebase-[\w-]{8}\.js$/.test(file))
+  assert.equal(
+    signIn.length,
+    1,
+    `the build has ${signIn.length} sign-in files: ${files.join(', ')}`,
+  )
+  assert.deepEqual(
+    files.filter((file) => /^assets\/firebase-.*\.css$/.test(file)),
+    [],
+    'the sign-in has a stylesheet of its own',
+  )
+  const from = requests.length
+  const asked = () => requests.slice(from).filter(({ url }) => url === `${site}/${signIn[0]}`)
+  // Anywhere but this computer: Google's, Firebase's, and the stand-in's own sign-in page.
+  const away = () =>
+    requests
+      .slice(from)
+      .filter(({ url }) => !['127.0.0.1', 's4.anilist.co'].includes(new URL(url).hostname))
+
+  await browser.forget()
+  await browser.load({ width: 1440, height: 900, reduceMotion: true, url: `${site}/anime/154587` })
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-card.is-landed')`, 10_000),
+    'no card at /anime/154587',
+  )
+  await press('Chat about it')
+  assert.ok(await browser.waitFor(`${SCENE}?.querySelector('.ab-chat-picker')`, 10_000))
+  await press('General', '.ab-chat-picker')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-sign-in')`, 10_000),
+    'no Sign in to post',
+  )
+  assert.deepEqual(asked(), [], 'the sign-in’s file loaded before Sign in to post')
+
+  await press('Sign in to post')
+  const sheet = `document.querySelector('dialog.ab-chat-signin')`
+  const button = `[...${sheet}?.querySelectorAll('button') ?? []].find((button) => button.textContent === 'Continue with Google')`
+  assert.ok(
+    await browser.waitFor(`${button} && !${button}.hasAttribute('aria-disabled')`, 10_000),
+    'Firebase never got ready',
+  )
+  assert.deepEqual(
+    await browser.evaluate(`({
+      modal: ${sheet}.matches(':modal'),
+      line: ${sheet}.querySelector('[role="status"]').textContent,
+      fields: ${sheet}.querySelectorAll('input').length,
+      dev: ${sheet}.textContent.includes('Dev sign-in'),
+    })`),
+    { modal: true, line: '', fields: 0, dev: false },
+    'the sheet should be ready for Google alone',
+  )
+  assert.equal(asked().length, 1, 'Sign in to post didn’t load the sign-in’s file, once')
+  assert.deepEqual(away(), [], 'the page asked somewhere other than this computer')
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!${sheet}`, 5000), 'Esc didn’t close the sheet')
+})
+
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {

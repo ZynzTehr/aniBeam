@@ -72,7 +72,9 @@ export class ChatServer {
       DEMO_WEB_ORIGIN: new URL(BASE_URL).origin,
       ...env,
     }
-    // Its own Postgres, and a development run: never the test runner's own context.
+    // Its own Postgres, a development run, never the test runner's own context, and the dev
+    // sign-in, never real Google sign-ins (DEMO_FIREBASE_PROJECT_ID), unless `env` asks.
+    if (!env.DEMO_FIREBASE_PROJECT_ID) delete settings.DEMO_FIREBASE_PROJECT_ID
     delete settings.DATABASE_URL
     delete settings.NODE_ENV
     delete settings.NODE_TEST_CONTEXT
@@ -155,6 +157,17 @@ export class ChatServer {
     if (answer.status !== 201)
       throw new Error(`Seeding ${roomKey} answered ${answer.status}: ${await answer.text()}`)
     return ((await answer.json()) as { message: ChatMessage }).message
+  }
+
+  /** Bans the user with `handle`, as the README's psql line does; returns how many it banned. */
+  async ban(handle: string) {
+    const answer = await fetch(`${this.address}/demo/test/ban`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ handle }),
+    })
+    if (!answer.ok) throw new Error(`Banning ${handle} answered ${answer.status}`)
+    return ((await answer.json()) as { banned: number }).banned
   }
 
   /**

@@ -1,5 +1,7 @@
 // The chat scene's words, in one place: those the user approved in the chat lab (draft #49, the
 // plan's D11 A: the lab's wordings over the plan's). Each part of the scene says them from here.
+import type { Failure } from '../signin/account.ts'
+import { HANDLE_RULE } from './handle.ts'
 import type { Room } from './rooms.ts'
 
 export const WORDS = {
@@ -22,6 +24,37 @@ export const WORDS = {
   // Where the composer will be (the plan's PR 4): who is posting, and the way to.
   guest: 'You’re reading as a guest.',
   signIn: 'Sign in to post',
+  signedIn: 'You’re signed in.',
+  signedInAs: (handle: string) => `Signed in as ${handle}`,
+  // The composer (fixed choice 20, D18), in the lab's words: its box's name and hint, Post, its
+  // count, and its line over the room's foot.
+  message: 'Message',
+  sayAbout: (room: string) => `Say something about ${room}`,
+  post: 'Post',
+  count: (count: number) => `${count} / 500`,
+  sending: 'Sending…',
+  postWait: (seconds: number) => `Slow down: you can post again in ${seconds} s.`,
+  noAnswer: 'This may not have posted. Check the list before you send it again.',
+  /** Once chat renewed a sign-in that ended, and connected again, the text kept. */
+  signedInAgain: 'Signed in again. Send it once more.',
+  /** At the composer's foot, signed in. */
+  signOut: 'Sign out',
+
+  // The sign-in sheet (D6 A, fixed choice 39), in the lab's words: its title is signIn's.
+  sheetLine: 'Sign in with Google to post. AniBeam keeps your handle, never your email.',
+  google: 'Continue with Google',
+  preparing: 'Getting sign-in ready…',
+  signInFailed: 'Sign-in couldn’t load. Try again.',
+  cancel: 'Cancel',
+  // The sheet's second step, the handle picker (fixed choice 39), in the lab's words, with its rule
+  // shown before anything is typed (handle.ts), and its own line for a limit's wait.
+  pickHandle: 'Pick your handle',
+  handleLine: 'Others see it beside your messages. You pick it once.',
+  handleLabel: 'Handle',
+  handleRule: HANDLE_RULE,
+  handleChars: `Use ${HANDLE_RULE}, with no spaces.`,
+  handleWait: (seconds: number) => `Slow down: you can try again in ${seconds} s.`,
+  handleSave: 'Save handle',
 
   // The room's own line, where no messages show. The lab wrote the empty room's line as one
   // sentence, "Nothing in Episode 5 yet. Be the first to say something.", whose second half is
@@ -84,5 +117,37 @@ export const REFUSALS = {
   'server-error': WORDS.serverError(8),
 }
 
+/**
+ * Why the chat server said no, by its code (shared/src/errors.ts), with the ms to wait for a
+ * limit's; or 'unreachable' when no answer came, and 'offline' when the browser is.
+ */
+export type Refusal = { error: string; retryAfterMs?: number }
+
+/**
+ * A refusal from the chat server in words: a limit's as `wait` says it, with its seconds rounded
+ * up, no answer, the browser offline, a send to send once more as chat renewed an ended sign-in
+ * (session.ts's 'renewed'), or the code's own words.
+ */
+export const refusalLine = ({ error, retryAfterMs }: Refusal, wait: (seconds: number) => string) =>
+  error === 'rate-limited' && retryAfterMs !== undefined
+    ? wait(Math.ceil(retryAfterMs / 1000))
+    : error === 'offline'
+      ? WORDS.offline
+      : error === 'renewed'
+        ? WORDS.signedInAgain
+        : (REFUSALS[error as keyof typeof REFUSALS] ?? WORDS.unreachable)
+
 /** A room's name, as the picker and the room say it: General, or Episode 5. */
 export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episode ${room}`)
+
+/**
+ * Why a sign-in didn't finish, in the sheet, each in a line of its own (the plan's PR 4, item 1):
+ * the dev sign-in's own line is the sheet's, in development alone.
+ */
+export const SIGN_IN_FAILED: Record<Exclude<Failure, 'dev-name'>, string> = {
+  blocked: 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.',
+  closed: 'Google’s window closed before you signed in. Try again when you’re ready.',
+  offline: 'Sign-in needs a connection. Check yours and try again.',
+  'in-app': 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.',
+  other: 'Sign-in didn’t work. Try again.',
+}

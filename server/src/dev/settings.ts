@@ -1,6 +1,7 @@
 // The dev entry's own settings (npm run demo:chat), set before its command, as
 // DEMO_WEB_ORIGIN=http://localhost:5600 npm run demo:chat, for the web app's browser checks
-// (fixed choices 25 and 26). It reads none of server/.env. A bad one stops it before its Postgres
+// (fixed choices 25 and 26), and DEMO_FIREBASE_PROJECT_ID for real Google sign-ins on this
+// computer (the plan's PR 4, item 7). It reads none of server/.env. A bad one stops it before its Postgres
 // starts, with every problem named at once, as config.ts does for the real server.
 import { MOST_CONNECTIONS_PER_IP } from '../config.ts'
 import { MAX_CONNECTIONS_PER_IP } from '../moderation/connections.ts'
@@ -29,6 +30,11 @@ export interface DemoSettings {
   maxConnectionsPerIp: number
   /** The ways a socket may connect: polling alone with DEMO_TRANSPORTS=polling, else both. */
   transports: readonly Transport[] | undefined
+  /**
+   * The Firebase project whose sign-ins it takes in place of the dev sign-in's dev:<name>
+   * (DEMO_FIREBASE_PROJECT_ID), or none for the dev sign-in.
+   */
+  firebaseProjectId: string | undefined
 }
 
 /** This computer's host names, as URL writes them, that a page of DEMO_WEB_ORIGIN may have. */
@@ -68,9 +74,21 @@ export function demoSettings(env: NodeJS.ProcessEnv = process.env): DemoSettings
       `DEMO_TRANSPORTS has ${JSON.stringify(ways)}: set it to polling to refuse WebSockets, or leave it unset for both.`,
     )
 
+  // A Firebase project's id, as Firebase writes them: 6 to 30 of a to z, 0 to 9 and -, a letter
+  // first and no - last. Not a secret: every page that signs in with it holds it. Set, the dev
+  // entry checks real Google sign-ins against that project, as the real server does, and refuses
+  // dev:<name>; it still listens on 127.0.0.1 alone.
+  const project = env.DEMO_FIREBASE_PROJECT_ID?.trim()
+  let firebaseProjectId: string | undefined
+  if (project && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) firebaseProjectId = project
+  else if (project)
+    problems.push(
+      `DEMO_FIREBASE_PROJECT_ID has ${JSON.stringify(project)}, which isn't a Firebase project's id: 6 to 30 of a to z, 0 to 9 and -, as the Firebase console's project settings show it, or leave it unset for the dev sign-in.`,
+    )
+
   if (problems.length > 0)
     throw new Error(`The dev entry can't start:\n${problems.map((p) => `- ${p}`).join('\n')}`)
-  return { webOrigin, maxConnectionsPerIp, transports }
+  return { webOrigin, maxConnectionsPerIp, transports, firebaseProjectId }
 }
 
 /** Whether `entry` is http://localhost or http://127.0.0.1, a port if any, as browsers send it. */

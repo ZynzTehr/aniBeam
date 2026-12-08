@@ -86,6 +86,18 @@ const chatChunks = (built: Rolldown.RolldownOutput['output']) =>
   built.filter(
     (file): file is Rolldown.OutputChunk => file.type === 'chunk' && file.moduleIds.some(fromChat),
   )
+// The sign-in's own file (the plan's PR 4, item 1): Firebase and the code that starts it, which
+// chat's file loads as "Sign in to post" opens its sheet (see features/chat/account.ts). Firebase's
+// packages are named firebase and @firebase/*.
+const SIGN_IN = 'src/features/signin/'
+const SIGN_IN_FILE = 'src/features/signin/firebase.ts'
+const fromSignIn = (id: string) =>
+  fromWeb(id).startsWith(SIGN_IN) || /[/\\]node_modules[/\\](firebase|@firebase)[/\\]/.test(id)
+const signInChunks = (built: Rolldown.RolldownOutput['output']) =>
+  built.filter(
+    (file): file is Rolldown.OutputChunk =>
+      file.type === 'chunk' && file.moduleIds.some(fromSignIn),
+  )
 // A stylesheet a chunk brings in, which Vite notes on the chunk: as Vite brings one in, or by its
 // name, as the chat's file does its own (see features/chat/chat.ts).
 const cssOf = (chunk: Rolldown.OutputChunk) => [
@@ -138,8 +150,9 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 })
 
 // Development-only code: the Phase 2 design prototypes in src/prototype, the component gallery in
-// src/gallery, GSAP's ScrollTrigger, which only the draft scroll prototype used, and chat's dev
-// switch (see lib/chat.ts). main.tsx opens the prototypes and the gallery by address, inside
+// src/gallery, GSAP's ScrollTrigger, which only the draft scroll prototype used, chat's dev
+// switch (see lib/chat.ts), and the dev sign-in (features/signin/dev.ts, and the sheet's field for
+// its name, which says Dev sign-in, both left out with import.meta.env.DEV false). main.tsx opens the prototypes and the gallery by address, inside
 // import.meta.env.DEV, which a production build reads as false, so the pages, their files and the
 // address checks are all left out, as is the dev switch. This reads the build, with chat on, for
 // any trace of them: a file made from their folders (a stylesheet of theirs would join the app's
@@ -153,7 +166,7 @@ test('the production build holds nothing from e2e/, which must stay out of the a
 // made from, so the production stylesheet is also read for a class that only their stylesheets
 // name.
 const DEVELOPMENT_ONLY = {
-  folders: /^src\/(gallery|prototype)\//i,
+  folders: /^src\/(gallery|prototype)\/|^src\/features\/signin\/dev\./i,
   names: /gallery|prototype|variant/i,
   markers: [
     'Design prototype switcher',
@@ -161,6 +174,7 @@ const DEVELOPMENT_ONLY = {
     'ScrollTrigger',
     'anibeam:chat:dev',
     '127.0.0.1:3001',
+    'Dev sign-in',
     'the crash screen’s check',
   ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
@@ -266,6 +280,7 @@ const CANARIES = {
   capitalize: 'src/gallery/Gallery.tsx',
   'line-through': 'scripts/refresh-samples.ts',
   grayscale: 'src/features/chat/ChatScene.tsx',
+  'subpixel-antialiased': 'src/features/signin/firebase.ts',
 }
 
 // The production stylesheet, as text: the site's own, which every visit loads, without the chat's,
@@ -777,6 +792,50 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // the same words heard twice, and presses through the Reconnecting pill: the chat 18,238 B, its CSS
 // 1,691 B. Every other file, index.html alone, weighed 454 to 468 B over these builds, by the
 // hashed names it holds alone: 455 B at the last. The JS every visit loads 95,407 B throughout.
+// Then Phase 7's PR 4, the sign-in (item 1): Firebase 12.19.0's app and auth with Google's popup,
+// in a file of its own that the chat's file loads as "Sign in to post" opens its sheet, never in
+// the chat's file nor the code every visit loads (D17 A allows it 25,264 B at most, the lab's
+// 24,528 B plus 3%): 24,699 B, so 24,700 B, the first 50 B step over it, a new line, which needs
+// the user's word. The chat's file grew with the sheet (its dialog, its lines for each way a
+// sign-in fails, the dev sign-in's loader, and the line once signed in): 19,405 B, so 19,450 B,
+// which needs it too. Its CSS 1,852 B, within its 3,000 B. The JS every visit loads 95,259 B, as
+// Brotli packs it, with chat off 95,216 B; every other file 454 B.
+// Then the handle picker (the plan's PR 4, item 2), the sheet's second step, in the chat's file
+// alone: GET /me as chat opens for a browser signed in before, POST /me/handle, the handle rule
+// and its words, and each refusal in words. The chat 20,228 B, 823 B more, so 20,250 B, the first
+// 50 B step over it, within the 21,000 B D17 allows the chat at most, which needs the user's word.
+// Its CSS 1,868 B. The JS every visit loads 95,259 B, as before; every other file 453 B.
+// Then the composer and posting (the plan's PR 4, item 3): the text box, its count, Enter and its
+// guard for an input method, Sending, each refusal in words, the limit's countdown, the send over
+// the socket with its 10 s wait, the socket connecting again as someone signs in, and your own
+// messages in red. The chat 21,173 B, 945 B more, so 21,200 B, the first 50 B step over it. That is
+// 200 B past the 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS
+// 2,045 B, within its 3,000 B. The JS every visit loads 95,259 B, as before; every other file 457 B.
+// Then a sign-in's life (the plan's PR 4, item 4): Sign out, the socket connecting again with a
+// fresh token once the server ends it or refuses a send token-expired, "Signed in again. Send it
+// once more.", and the composer waiting while Reconnecting shows. The chat 21,422 B, 249 B more,
+// so 21,450 B, the first 50 B step over it, 450 B past the 21,000 B D17 allows the chat at most,
+// which needs the user's word. Its CSS 2,098 B. The JS every visit loads 95,259 B, as before;
+// every other file 458 B. Then a banned account's line in the composer's place (item 6): the chat
+// 21,424 B, within its line, its CSS 2,122 B; every other file 454 B.
+// Then the iPhone fit (item 5): while the text box has focus, the card follows the visual viewport,
+// which an iPhone's keyboard shrinks (fit.ts), and Android's keyboard fit is set while chat is
+// open. The chat 21,619 B, 195 B more, so 21,650 B, the first 50 B step over it, 650 B past the
+// 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS 2,135 B. The JS
+// every visit loads 95,259 B, as before; every other file 456 B.
+// Then the review's fixes to PR 4: a token that comes after Sign out sent on no connection, the
+// chat 21,640 B; Sign in to post kept while GET /me has not answered, 21,647 B; and a sign-in
+// ended in another tab, or dropped by Firebase, signing this tab out too (Firebase's
+// onAuthStateChanged, heard by the scene): the chat 21,696 B, so 21,700 B, the first 50 B step
+// over it, 700 B past the 21,000 B D17 allows the chat at most, and the sign-in 24,720 B, so
+// 24,750 B, within the 25,264 B D17 A allows it, both of which need the user's word. The JS every
+// visit loads 95,259 B, as before.
+// Then the sign-in sheet centred in the window (margin: auto in chat.css): the chat 21,700 B by
+// the hashed name of its stylesheet alone, its whole line, so 21,750 B, the first 50 B step over
+// it, 750 B past the 21,000 B D17 allows the chat at most, which needs the user's word. Its CSS
+// 2,136 B. The JS every visit loads 95,259 B, 148 B under main's 95,407 B with the same code: the
+// file differs only in its list of exports at its end, one more for the sign-in's file, which
+// Brotli packs the whole file around. My List's page 2,342 B, every other file 450 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -784,8 +843,9 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 18_250,
+  'the chat': 21_750,
   'the chat’s CSS': 3_000,
+  'the sign-in': 24_750,
   'every other file': 500,
 }
 
@@ -842,6 +902,7 @@ test('the production bundle stays within its byte budget', () => {
     'the mood scoring': 0,
     'the chat': 0,
     'the chat’s CSS': 0,
+    'the sign-in': 0,
     'every other file': 0,
   }
   // My List's page is loaded only when needed, or once the browser is idle after the list holds a
@@ -883,6 +944,33 @@ test('the production bundle stays within its byte budget', () => {
     [{ everyVisit: false, samples: false, css: 1 }],
     `the chat must be one file of its own, loaded only when needed, with its stylesheet: ${CHAT}`,
   )
+  // The sign-in is loaded only as chat's sheet asks for it, never with every visit nor in chat's
+  // own file, and all of Firebase in one file of its own, with no stylesheet: one of its own would
+  // be a file every sign-in waits for, weighed with the site's CSS (fixed choice 39).
+  const signIn = signInChunks(output)
+  assert.deepEqual(
+    signIn.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      chat: chat.includes(chunk),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+      file: chunk.moduleIds.map(fromWeb).includes(SIGN_IN_FILE),
+      'loaded by chat': chat.some((file) => file.dynamicImports.includes(chunk.fileName)),
+      'imported by chat': chat.some((file) => file.imports.includes(chunk.fileName)),
+    })),
+    [
+      {
+        everyVisit: false,
+        chat: false,
+        samples: false,
+        css: 0,
+        file: true,
+        'loaded by chat': true,
+        'imported by chat': false,
+      },
+    ],
+    `the sign-in must be one file of its own, Firebase in it, loaded by chat's when asked for, with no stylesheet: ${SIGN_IN}`,
+  )
   const chatCss = cssOf(chat[0])
   for (const file of output) {
     if (file.type === 'chunk')
@@ -895,7 +983,9 @@ test('the production bundle stays within its byte budget', () => {
               ? 'the mood scoring'
               : chat.includes(file)
                 ? 'the chat'
-                : 'the JS loaded only when needed'
+                : signIn.includes(file)
+                  ? 'the sign-in'
+                  : 'the JS loaded only when needed'
       ] += brotli(loaded.has(file.fileName) ? namesAlike(file.code, output) : file.code)
     else
       sizes[
@@ -913,7 +1003,8 @@ test('the production bundle stays within its byte budget', () => {
       sizes['the CSS'] > 5_000 &&
       sizes['every other file'] > 200 &&
       sizes['the chat'] > 200 &&
-      sizes['the chat’s CSS'] > 200,
+      sizes['the chat’s CSS'] > 200 &&
+      sizes['the sign-in'] > 20_000,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
   // And the names it writes alike must be found: the code every visit loads names the chat's file
@@ -966,11 +1057,12 @@ test("the code every visit loads holds no part of the chat server's address, whi
 // stylesheet but the site's own, and the title card says "Chat about it Soon" as the intro says
 // chat is coming soon; with the stand-in address, the chat's file and its stylesheet are there,
 // and neither Soon. Read from the code itself, in either quote the minifier may write.
-test('built with no chat address there is no chat file and the card says “Chat about it Soon”; with the stand-in address, the chat file is there', () => {
+test('built with no chat address there is no chat file nor sign-in file and the card says “Chat about it Soon”; with the stand-in address, both files are there', () => {
   const read = (built: Rolldown.RolldownOutput['output']) => {
     const code = built.map((file) => (file.type === 'chunk' ? file.code : '')).join('\n')
     return {
       'chat files': chatChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
+      'sign-in files': signInChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
       stylesheets: built.filter((file) => file.fileName.endsWith('.css')).length,
       'Chat about it Soon': /Chat about it ["'`][^]{0,40}["'`]Soon["'`]/.test(code),
       'Coming soon: chat': code.includes('Coming soon: chat'),
@@ -978,12 +1070,14 @@ test('built with no chat address there is no chat file and the card says “Chat
   }
   assert.deepEqual(read(chatOff), {
     'chat files': [],
+    'sign-in files': [],
     stylesheets: 1,
     'Chat about it Soon': true,
     'Coming soon: chat': true,
   })
   assert.deepEqual(read(output), {
     'chat files': ['src/features/chat/chat.ts'],
+    'sign-in files': [SIGN_IN_FILE],
     stylesheets: 2,
     'Chat about it Soon': false,
     'Coming soon: chat': false,

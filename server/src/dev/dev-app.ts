@@ -1,9 +1,11 @@
 // The dev entry's app (demo.ts), apart from starting its Postgres and listening, so that tests can
 // build it in their own process: the chat server's routes and sockets, with the dev sign-in
-// (verify.ts), the two-tab demo's page (page.ts), and the routes for the browser checks
-// (test-routes.ts), under the dev entry's settings (settings.ts).
+// (verify.ts), or real Google sign-ins with DEMO_FIREBASE_PROJECT_ID set, the two-tab demo's page
+// (page.ts), and the routes for the browser checks (test-routes.ts), under the dev entry's
+// settings (settings.ts).
 import type pg from 'pg'
 import { buildApp } from '../app.ts'
+import { firebaseVerifier } from '../auth/verify.ts'
 import type { RestLimits } from '../moderation/rest-limits.ts'
 import { demoPage } from './page.ts'
 import { DEMO_REST_LIMITS, type DemoSettings } from './settings.ts'
@@ -51,7 +53,9 @@ export function devApp({
     // Its pages load Socket.IO's browser file from it.
     serveClient: true,
     transports: settings.transports,
-    verify: devVerifier,
+    // With a Firebase project set, its sign-ins, checked as the real server checks them, and no
+    // dev:<name>; else the dev sign-in.
+    verify: settings.firebaseProjectId ? firebaseVerifier(settings.firebaseProjectId) : devVerifier,
   })
   // The two-tab demo's page, at /demo, and the checks' routes, under /demo/test/.
   demoPage(app)

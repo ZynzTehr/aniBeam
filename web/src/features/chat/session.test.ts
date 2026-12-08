@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { roomStore, type Message } from './history.ts'
 import {
+  ANSWER_MS,
   chatSession,
   RECONNECTING_MS,
   RETRY_MS,
+  SEND_MS,
   type Auth,
   type Link,
   type RoomSocket,
@@ -25,7 +27,8 @@ const MAX_ROOMS = 5
  * itself), or else connects it. `active` is as socket.io-client's: true from connect() until the
  * client disconnects it, the server refuses it or ends it. Dropped beneath it, socket.io-client
  * waits to try again by itself, which a check does with back(), and connect() does nothing
- * meanwhile, as socket.io-client's does while it waits.
+ * meanwhile, as socket.io-client's does while it waits. A message:send is answered with the next of
+ * `answers`, or never with none, when socket.io-client gives up on it after the timeout's ms.
  */
 class FakeSocket implements RoomSocket {
   connected = false
@@ -35,6 +38,7 @@ class FakeSocket implements RoomSocket {
   log: string[] = []
   sent: object[] = []
   refusing: string[] = []
+  answers: object[] = []
   #auth: Auth
   #waiting = false
   #listeners = new Map<string, ((payload?: unknown) => void)[]>()
@@ -58,17 +62,31 @@ class FakeSocket implements RoomSocket {
     if (this.connected || this.#waiting) return
     this.active = true
     this.log.push('connect')
-    this.#auth((data) => {
-      this.sent.push(data)
-      const refused = this.refusing.shift()
-      if (refused !== undefined) {
-        this.active = false
-        this.#emit('connect_error', new Error(refused))
-        return
-      }
-      this.connected = true
-      this.#emit('connect')
-    })
+    const open = () =>
+      this.#auth((data) => {
+        this.sent.push(data)
+        const refused = this.refusing.shift()
+        if (refused !== undefined) {
+          this.active = false
+          this.#emit('connect_error', new Error(refused))
+          return
+        }
+        this.connected = true
+        this.#emit('connect')
+      })
+    if (this.slow) this.#opening = open
+    else open()
+  }
+  /**
+   * While `slow`, a connect asks for the session's auth only once opened() is called, as
+   * socket.io-client does once its connection has opened.
+   */
+  slow = false
+  #opening: (() => void) | null = null
+  opened() {
+    const open = this.#opening
+    this.#opening = null
+    open?.()
   }
   disconnect() {
     this.active = false
@@ -106,10 +124,20 @@ class FakeSocket implements RoomSocket {
     this.#out.clear()
     this.#emit('disconnect', reason)
   }
-  timeout() {
+  timeout(ms: number) {
     return {
-      emitWithAck: (event: 'join' | 'leave', { roomKey }: { roomKey?: string }) =>
+      emitWithAck: (
+        event: 'join' | 'leave' | 'message:send',
+        { roomKey, body }: { roomKey?: string; body?: string },
+      ) =>
         new Promise<unknown>((resolve, reject) => {
+          if (event === 'message:send') {
+            this.log.push(`send ${roomKey} ${body}`)
+            const answer = this.answers.shift()
+            if (answer) setImmediate(() => resolve(answer))
+            else setTimeout(() => reject(new Error('operation has timed out')), ms)
+            return
+          }
           this.log.push(`${event} ${roomKey}`)
           this.#out.add(reject)
           setImmediate(() => {
@@ -525,6 +553,239 @@ test('stopped while waiting to try again, it never tries, and says nothing', (t)
   tick(30_000)
   assert.equal(socket.log.filter((line) => line === 'connect').length, 2)
   assert.equal(socket.active, false)
+})
+
+test('a send goes once, its answer the message, which the room’s listeners hear as the sender’s own; a refusal comes back by its code', async () => {
+  const { session: chat, sockets } = session()
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  const heard: [number, boolean | undefined][] = []
+  chat.listen(ROOM(5), { message: (message, own) => heard.push([message.id, own]), joined() {} })
+  const message: Message = {
+    id: 7,
+    roomKey: ROOM(5),
+    handle: 'rei',
+    body: 'Episode 5 was beautiful',
+    spoiler: false,
+    createdAt: '2026-12-07T10:00:00.000Z',
+  }
+  sockets[0].answers.push(
+    { ok: true, message },
+    { error: 'rate-limited', retryAfterMs: 4_200 },
+    { error: 'message-blocked' },
+  )
+  assert.deepEqual(await chat.send(ROOM(5), 'Episode 5 was beautiful'), { message })
+  assert.deepEqual(heard, [[7, true]])
+  assert.deepEqual(await chat.send(ROOM(5), 'six'), { error: 'rate-limited', retryAfterMs: 4_200 })
+  assert.deepEqual(await chat.send(ROOM(5), 'that ending'), { error: 'message-blocked' })
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [
+      `send ${ROOM(5)} Episode 5 was beautiful`,
+      `send ${ROOM(5)} six`,
+      `send ${ROOM(5)} that ending`,
+    ],
+  )
+  assert.deepEqual(heard, [[7, true]], 'a refusal reached the room')
+})
+
+test('a send with no answer in 10 s says so, and is never sent again', async (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets } = session()
+  chat.start()
+  let sent: unknown = null
+  void chat.send(ROOM(5), 'hello?').then((answer) => (sent = answer))
+  tick(SEND_MS - 1)
+  await settled()
+  assert.equal(sent, null, 'it gave up before 10 s')
+  tick(1)
+  await settled()
+  assert.deepEqual(sent, { error: 'no-answer' })
+  tick(60_000)
+  await settled()
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [`send ${ROOM(5)} hello?`],
+    'the send went again',
+  )
+})
+
+test('renew() connects the socket again at once, with the token of the moment, and joins its room again', async () => {
+  let token: string | null = null
+  const { session: chat, sockets, joined } = session(async () => token)
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = 'dev:rei'
+  chat.renew()
+  await settled()
+  assert.equal(sockets.length, 1)
+  assert.deepEqual(sockets[0].sent, [{}, { token: 'dev:rei' }])
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  assert.equal(sockets[0].connected, true)
+})
+
+test('signing in, then out: renew() connects again with the token, then with none, joining the room again each time', async () => {
+  let token: string | null = null
+  const { session: chat, sockets, joined } = session(async () => token)
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = 'dev:rei'
+  chat.renew()
+  await settled()
+  token = null
+  chat.renew()
+  await settled()
+  assert.equal(sockets.length, 1)
+  assert.deepEqual(sockets[0].sent, [{}, { token: 'dev:rei' }, {}])
+  assert.deepEqual(sockets[0].log.filter((line) => line === 'connect').length, 3)
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5), null, ROOM(5)])
+  assert.equal(sockets[0].connected, true)
+})
+
+test('a token still on its way as Sign out connects again is sent on no connection: the one Sign out made stays signed out', async () => {
+  // Signed in, the token slow to come (Firebase asking the network for a fresh one); then signed
+  // out before it comes.
+  let late: (token: string) => void = () => {}
+  let token: Token = async () => null
+  const { session: chat, sockets, joined } = session((fresh) => token(fresh))
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  token = async () => null
+  chat.renew()
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}])
+  late('dev:rin')
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}], 'the late token was sent')
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  // The same with the connection Sign out made still opening as the token comes.
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  sockets[0].slow = true
+  token = async () => null
+  chat.renew()
+  late('dev:rin')
+  await settled()
+  sockets[0].slow = false
+  sockets[0].opened()
+  await settled()
+  assert.deepEqual(
+    sockets[0].sent,
+    [{}, {}, {}],
+    'the late token was sent as the connection opened',
+  )
+  // A token asked for that fails late sends nothing either: not a signed-out connect in place of
+  // the newer one's token.
+  let failed: (error: Error) => void = () => {}
+  token = () => new Promise((_, reject) => (failed = reject))
+  chat.renew()
+  await settled()
+  token = async () => 'dev:rin'
+  chat.renew()
+  await settled()
+  failed(new Error('network'))
+  await settled()
+  assert.deepEqual(sockets[0].sent, [{}, {}, {}, { token: 'dev:rin' }])
+  // And stopped while a token is on its way, the socket sends nothing more.
+  token = () => new Promise((resolve) => (late = resolve))
+  chat.renew()
+  await settled()
+  chat.stop()
+  late('dev:rin')
+  await settled()
+  assert.deepEqual(
+    sockets[0].sent,
+    [{}, {}, {}, { token: 'dev:rin' }],
+    'a token was sent after stop()',
+  )
+})
+
+test('ended by the server, as at its token’s end, the socket connects again with a fresh token', async () => {
+  const asked: boolean[] = []
+  const {
+    session: chat,
+    sockets,
+    joined,
+  } = session(async (fresh) => {
+    asked.push(fresh)
+    return fresh ? 'fresh' : 'old'
+  })
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].end()
+  await settled()
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }])
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+})
+
+test('a send refused token-expired connects again with a fresh token, and answers renewed once back in its room; it is never sent again', async () => {
+  const asked: boolean[] = []
+  const {
+    session: chat,
+    sockets,
+    joined,
+  } = session(async (fresh) => {
+    asked.push(fresh)
+    return fresh ? 'fresh' : 'old'
+  })
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  assert.deepEqual(await chat.send(ROOM(5), 'still here?'), { error: 'renewed' })
+  assert.equal(sockets[0].connected, true)
+  assert.deepEqual(asked, [false, true])
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }])
+  await settled()
+  assert.deepEqual(joined, [ROOM(5), null, ROOM(5)])
+  assert.deepEqual(
+    sockets[0].log.filter((line) => line.startsWith('send')),
+    [`send ${ROOM(5)} still here?`],
+    'the send went again',
+  )
+})
+
+test('a send refused token-expired whose fresh token is refused too answers token-expired, reading signed out', async () => {
+  const { session: chat, sockets, link } = session(async (fresh) => (fresh ? 'fresh' : 'old'))
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  sockets[0].refusing = ['bad-token']
+  assert.deepEqual(await chat.send(ROOM(5), 'still here?'), { error: 'token-expired' })
+  assert.deepEqual(sockets[0].sent, [{ token: 'old' }, { token: 'fresh' }, {}])
+  assert.equal(link().signedOut, true)
+  assert.equal(sockets[0].connected, true, 'left with no socket')
+})
+
+test('a send refused token-expired whose socket isn’t back within 10 s answers token-expired', async (t) => {
+  const tick = clock(t)
+  // The fresh token never comes, so the socket never connects again.
+  const { session: chat, sockets } = session((fresh) =>
+    fresh ? new Promise<string>(() => {}) : Promise.resolve('old'),
+  )
+  chat.start()
+  await settled()
+  sockets[0].answers.push({ error: 'token-expired' })
+  let answer: unknown = null
+  void chat.send(ROOM(5), 'still here?').then((given) => (answer = given))
+  await settled()
+  tick(ANSWER_MS - 1)
+  await settled()
+  assert.equal(answer, null, 'it gave up before 10 s')
+  tick(1)
+  await settled()
+  assert.deepEqual(answer, { error: 'token-expired' })
 })
 
 test('on a new connection the room is joined first, and its newest page asked for after the join’s answer, never before', async () => {

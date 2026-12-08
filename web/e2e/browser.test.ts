@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chromeArgs, GOOGLE, poll, sessionWindow } from './browser.ts'
+import { chromeArgs, FIREBASE, GOOGLE, poll, sessionWindow, signInHost } from './browser.ts'
 
 // The addresses Chrome is started unable to resolve: those its --host-resolver-rules map to
 // ~NOTFOUND, one rule each, as Chrome reads them, comma-separated.
@@ -41,7 +41,7 @@ test('only a recorded browser starts Chrome unable to resolve AniList’s addres
 // must play none. So no browser's Chrome, live or recorded, can resolve YouTube's or Google's
 // addresses, nor any under them: a frame or image from them fails before it leaves the machine,
 // and the checks still see what the page asked for (see Browser.watchRequests).
-test('every browser starts Chrome unable to resolve YouTube’s and Google’s addresses, and those under them', () => {
+test('every browser starts Chrome unable to resolve YouTube’s, Google’s and Firebase’s addresses, and those under them', () => {
   for (const mode of ['recorded', 'live'] as const) {
     const hosts = unresolved(chromeArgs(mode, 'profile'))
     assert.deepEqual(
@@ -50,7 +50,14 @@ test('every browser starts Chrome unable to resolve YouTube’s and Google’s a
       'GOOGLE leaves out the trailer’s own addresses',
     )
     assert.deepEqual(
-      GOOGLE.flatMap((host) => [host, `*.${host}`]).filter((host) => !hosts.includes(host)),
+      ['firebaseapp.com', 'web.app', 'firebaseio.com'].filter((host) => !FIREBASE.includes(host)),
+      [],
+      'FIREBASE leaves out the addresses of its sign-in pages or its database',
+    )
+    assert.deepEqual(
+      [...GOOGLE, ...FIREBASE]
+        .flatMap((host) => [host, `*.${host}`])
+        .filter((host) => !hosts.includes(host)),
       [],
       `a ${mode} browser’s Chrome can resolve these`,
     )
@@ -60,6 +67,36 @@ test('every browser starts Chrome unable to resolve YouTube’s and Google’s a
       `rules a ${mode} browser’s Chrome would read some other way`,
     )
   }
+})
+
+// The checks count requests to where a sign-in would go, which must be none: Google's sign-in and
+// the parts of Firebase's that check one, and Firebase's own pages, not YouTube's for the trailer.
+test('a sign-in’s addresses are told from the trailer’s and the app’s', () => {
+  const signIn = [
+    'https://accounts.google.com/o/oauth2/auth',
+    'https://apis.google.com/js/api.js',
+    'https://identitytoolkit.googleapis.com/v1/accounts:lookup',
+    'https://securetoken.googleapis.com/v1/token',
+    'https://www.gstatic.com/firebasejs/x.js',
+    'https://anibeam-12345.firebaseapp.com/__/auth/handler',
+    'https://anibeam-12345.web.app/__/auth/iframe',
+    'https://anibeam-12345-default-rtdb.firebaseio.com/.json',
+  ]
+  const others = [
+    'https://www.youtube-nocookie.com/embed/abc',
+    'https://i.ytimg.com/vi/abc/hq.jpg',
+    'https://graphql.anilist.co/',
+    'https://s4.anilist.co/file/a.jpg',
+    'http://127.0.0.1:3001/socket.io/',
+    'https://notgoogle.com/',
+    'https://firebaseapp.com.example.test/',
+  ]
+  assert.deepEqual(
+    signIn.filter((url) => !signInHost(url)),
+    [],
+    'missed',
+  )
+  assert.deepEqual(others.filter(signInHost), [], 'taken for a sign-in’s')
 })
 
 // Layout shift is counted as web-vitals counts CLS: shifts within 500 ms of the visitor's input
