@@ -768,10 +768,30 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
           boxRing: ring(),
           post: shows(document.querySelector('.ab-chat-post')),
           small: small(),
+          // The tile as tall as the composer's row, 44 px, not the strip's 46; the foot's 6 px under
+          // it while the text box has focus.
+          tileHeight: tile?.offsetHeight,
+          footPad: getComputedStyle(foot).paddingBottom,
         }
       })()`)),
       heard: await heardIn('.ab-chat-here'),
     }
+    // In a contrast theme, the tile is outlined and underlined, as the strip's open room's is.
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+        { name: 'forced-colors', value: 'active' },
+      ],
+    })
+    ;(seen[where] as Record<string, unknown>).contrast = await browser.evaluate(
+      `getComputedStyle(document.querySelector('.ab-chat-here')).textDecorationLine`,
+    )
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+        { name: 'forced-colors', value: 'none' },
+      ],
+    })
     want[where] = {
       typing: true,
       fits: true,
@@ -789,7 +809,10 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
       boxRing: true,
       post: true,
       small: [],
+      tileHeight: 44,
+      footPad: '6px',
       heard: 'Episode 1178',
+      contrast: 'underline',
     }
     // The keyboard goes: the row of bar and strip again, and no tile in the composer's row.
     await browser.evaluate(`document.activeElement.blur(); true`)

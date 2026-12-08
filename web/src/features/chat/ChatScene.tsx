@@ -331,7 +331,8 @@ export function ChatScene({
           }}
         >
           <span aria-hidden="true">←</span>
-          {WORDS.details}
+          {/* Its word, out of sight on a short card (chat.css), its name still. */}
+          <span>{WORDS.details}</span>
         </button>
         <h2 ref={heading} id="ab-chat-title" className="ab-chat-title" tabIndex={-1}>
           <small>{WORDS.sceneLabel}</small> {titleOf(media)}

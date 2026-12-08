@@ -572,8 +572,9 @@
   }
 
   /* A contrast theme paints every tile alike: the open room's is outlined and underlined, and so
-     is the hundred shown among the balloon's. */
+     are its tile in the composer's row and the hundred shown among the balloon's. */
   .ab-chat-tile[aria-pressed='true'],
+  .ab-chat-here,
   .ab-chat-hundreds [aria-pressed='true'] {
     border-color: Highlight;
     text-decoration: underline 3px;
@@ -1042,7 +1043,8 @@
    with idea C's row for the keyboard held sideways) ---------- */
 
 /* Under 520px, as with the keyboard up or held sideways: the sheet's margins thinner, the bar
-   slimmer (Details a round ←, its word its name still, the title on one line) and the tiles
+   slimmer (Details a round ←, its word out of sight, its name still, the title on one line) and
+   the tiles
    shorter, with room under them for the open one's tilt and focus ring. While the composer has
    focus, who is reading and Sign out fold away, and come back as it loses focus: Tab from Post
    reaches Sign out. JUMP's balloon is as tall as the room under the strip at most, as with the
@@ -1068,11 +1070,16 @@
     justify-content: center;
     gap: 0;
     padding: 0;
-    font-size: 0;
+    font-size: 20px;
   }
 
-  .ab-chat-bar > .ab-chat-chip span {
-    font-size: 20px;
+  .ab-chat-bar > .ab-chat-chip span + span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .ab-chat-title {
@@ -1092,7 +1099,7 @@
     padding: 9px 6px 8px;
   }
 
-  .ab-chat-tile {
+  .ab-chat-picker .ab-chat-tile {
     height: 46px;
   }
 
@@ -1226,7 +1233,7 @@
     display: grid;
   }
 
-  .ab-chat-foot:has(#ab-chat-say) {
+  .ab-chat-scene .ab-chat-foot:has(#ab-chat-say) {
     padding-bottom: 6px;
   }
 

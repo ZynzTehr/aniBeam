@@ -856,7 +856,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // is (see namesAlike), the user's pick on 2026-12-08: its stylesheet's name, which any change to
 // its CSS changes, moved it by as much as 50 B with no change to its code. The chat 22,905 B,
 // weighed so (22,940 B as it ships today), within its 22,950 B line, kept as it was. Its CSS
-// 2,758 B.
+// 2,758 B. Then the strip's last commit (6446ffe: the JUMP form's min-width, and the hundreds'
+// scrollbar hidden) brought its CSS to 2,766 B, which the README's table said, with no step here.
 // Then the chat on a phone, the user's pick of 2026-12-08 (the phone-chat mockup's idea A, Fold,
 // with idea C's row for the keyboard held sideways), which the user OK'd raising the chat's lines
 // for, to their measure rounded up to the next 50 B, the JS every visit loads unchanged: first the
@@ -891,6 +892,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // typing lands on ✕), and, as the keyboard closes with the part in view still scrolled (iOS 26,
 // WebKit bug 297779), the card taking that offset once, in fit.ts: the chat 23,232 B, 53 B more,
 // so 23,250 B, the first 50 B step over it. The JS every visit loads 95,259 B, as before.
+// Then Details' word in a span of its own, out of sight under 520 px, its name still (font-size: 0
+// left its name to Chrome's say), the room's tile 44 px tall, outlined in a contrast theme, and
+// the foot's 6 px holding while the text box has focus: the chat 23,245 B and its CSS 3,394 B,
+// within their lines.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
