@@ -11,9 +11,10 @@ import {
 import { roomName, STICKERS, WORDS } from './words.ts'
 
 // A tile brought into view keeps this clear of the row's edge, where it fades (22px) under its
-// arrow, which reaches 32px in with its shadow (chat.css), with room for its focus ring (6px); and
-// an arrow pages the row by a little less than its width, keeping this as overlap.
-const EDGE = 38
+// arrow, which reaches 32px in with its shadow (chat.css), with room for its focus ring (6px) and
+// the open room's tilt (2px); and an arrow pages the row by a little less than its width, keeping
+// this as overlap.
+const EDGE = 40
 const ARROW = 28
 
 /** A tile's classes: its number smaller from four digits on, so the tile keeps its width. */
@@ -120,7 +121,7 @@ export function Picker({
   // or its start.
   const showOpen = () => {
     const strip = row.current
-    const tile = strip?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    const tile = strip?.querySelector<HTMLElement>('[aria-pressed=true]')
     if (tile) show(tile)
     else if (strip) strip.scrollLeft = strip.querySelector('.ab-chat-soon') ? strip.scrollWidth : 0
   }
@@ -197,7 +198,7 @@ export function Picker({
     }
     const tile = roving(event, [
       ...event.currentTarget.querySelectorAll<HTMLElement>(
-        '.ab-chat-general, .ab-chat-tiles > button',
+        '.ab-chat-general,.ab-chat-tiles>button',
       ),
     ])
     if (tile) show(tile)
@@ -207,18 +208,19 @@ export function Picker({
     const strip = row.current
     if (strip) strip.scrollBy({ left: way * (strip.clientWidth - 2 * ARROW) })
   }
+  // An arrow, for a mouse alone, and so no button, whose press leaves focus where it was: taken,
+  // it would fall to the page as the row reaches its end and the arrow goes.
   const arrow = (way: 'back' | 'on') =>
     more[way] && (
-      <button
-        type="button"
+      <span
         className="ab-chat-page"
         data-way={way}
-        tabIndex={-1}
         aria-hidden="true"
+        onMouseDown={(event) => event.preventDefault()}
         onClick={() => page(way === 'on' ? 1 : -1)}
       >
         {way === 'on' ? '›' : '‹'}
-      </button>
+      </span>
     )
   // BACK or MORE, to the hundred before or after, whose last or first tile takes focus.
   const step = (way: 'back' | 'more') => {
@@ -354,7 +356,7 @@ function Jump({
   useEffect(() => {
     box.current?.focus({ preventScroll: true })
     document
-      .querySelector('.ab-chat-hundreds [aria-pressed="true"]')
+      .querySelector('.ab-chat-hundreds [aria-pressed=true]')
       ?.scrollIntoView({ block: 'nearest' })
   }, [])
   return (

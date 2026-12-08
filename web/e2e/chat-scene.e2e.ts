@@ -213,9 +213,10 @@ const box = (selector: string) => `(() => {
 })()`
 type Box = { left: number; right: number; top: number; bottom: number; shows: boolean } | null
 
-// The fades at the row's edges, with more beyond them (chat.css): a tile brought into view is clear
-// of them.
-const FADE = 22
+// How far in from an edge of the row with more beyond it the fade (22 px) and, with a mouse, the
+// arrow (2 px in, 28 px wide, its shadow 2 px) reach (chat.css): a tile brought into view is clear
+// of them, its focus ring too.
+const CLEAR = 32
 
 test('on a narrow card General stays pinned while the tiles scroll beside it; with a mouse › pages the row on, ‹ back, and the open room’s tile is in view as it opens', async () => {
   await room('/anime/1?ep=20', PHONE)
@@ -233,8 +234,8 @@ test('on a narrow card General stays pinned while the tiles scroll beside it; wi
   assert.ok(opened.chip && opened.row, 'no tile or row')
   assert.ok(
     opened.chip.shows &&
-      opened.chip.left >= opened.row.left + FADE &&
-      opened.chip.right <= opened.row.right - FADE,
+      opened.chip.left >= opened.row.left + CLEAR &&
+      opened.chip.right <= opened.row.right - CLEAR,
     `Episode 20's tile isn't in view as its room opens: ${JSON.stringify(opened)}`,
   )
   // General is the strip's first tile, by its name.
@@ -293,7 +294,7 @@ type RowState = {
 }
 // The open room's tile whole inside the row, clear of the fades at its edges.
 const chipInView = ({ chip, row }: RowState) =>
-  Boolean(chip && row && chip.left >= row.left + FADE && chip.right <= row.right - FADE)
+  Boolean(chip && row && chip.left >= row.left + CLEAR && chip.right <= row.right - CLEAR)
 
 test('on a touch screen the row has no arrows, as a finger swipes it: it fades at each edge with more beyond it, and the open room’s tile is in view', async () => {
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
@@ -327,7 +328,7 @@ test('the open room’s tile stays in view as the card narrows and widens, as a 
   const inView = `(() => {
     const chip = document.querySelector('.ab-chat-tile[aria-pressed="true"]').getBoundingClientRect()
     const row = document.querySelector('.ab-chat-tiles').getBoundingClientRect()
-    return chip.left >= row.left + ${FADE} && chip.right <= row.right - ${FADE}
+    return chip.left >= row.left + ${CLEAR} && chip.right <= row.right - ${CLEAR}
   })()`
   // Episode 5 shows without scrolling at 768px, and is past the row's end at 375px.
   await room('/anime/1?ep=5', { width: 768, height: 875, phone: true })
@@ -420,12 +421,13 @@ test('on a 390 px phone the strip shows at least five of Frieren’s 28 episodes
       await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
     }
   }
-  // With a mouse the arrows cover the row's ends, so fewer may show whole: the touch screen's count
-  // is the one a phone sees, and a mouse's must still show four.
+  // With a mouse the arrows cover the row's ends, so fewer show: the touch screen's count is the one
+  // a phone sees, and a mouse's must still show three, the arrows inside the row since the review
+  // (clear of General's and JUMP's focus rings), and a tile kept 40 px from them.
   for (const where of Object.keys(seen))
     if (where.endsWith('mouse')) {
       const { five } = seen[where] as { five: true | number }
-      if (five === true || five >= 4) (seen[where] as { five: unknown }).five = true
+      if (five === true || five >= 3) (seen[where] as { five: unknown }).five = true
     }
   assert.deepEqual(seen, want)
 })
@@ -517,8 +519,8 @@ test('the open room’s tile is pressed, inked solid, tilted, with a hot offset 
 const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`
 
 // The focused tile's focus ring, its outline, and whether the ring, the outline's width and
-// offset around the tile, lies whole inside the row's scroller, clear of a fade at an edge with
-// more beyond it, so that nothing cuts it off: General's, inside the card's sheet.
+// offset around the tile, lies whole inside the row's scroller, clear of a fade and an arrow at an
+// edge with more beyond it, so that nothing cuts it off: General's, inside the card's sheet.
 const RING = `(() => {
   const tile = document.activeElement
   const style = getComputedStyle(tile)
@@ -527,8 +529,8 @@ const RING = `(() => {
   const strip = tile.closest('.ab-chat-tiles')
   // General's, outside the row, inside the card's sheet, which cuts off what passes its edge.
   const row = (strip ?? tile.closest('.ab-sheet')).getBoundingClientRect()
-  const back = strip?.hasAttribute('data-back') ? ${FADE} : 0
-  const on = strip?.hasAttribute('data-on') ? ${FADE} : 0
+  const back = strip?.hasAttribute('data-back') ? ${CLEAR} : 0
+  const on = strip?.hasAttribute('data-on') ? ${CLEAR} : 0
   return {
     outline: style.outlineStyle + ' ' + style.outlineWidth + ' ' + style.outlineColor,
     whole: left - ring >= row.left + back - 0.5 && right + ring <= row.right - on + 0.5 && top - ring >= row.top - 0.5 && bottom + ring <= row.bottom + 0.5,
@@ -554,6 +556,61 @@ test('a tile’s 4 px hot focus ring shows whole, never cut off by the scrolling
   }
   assert.deepEqual(seen, want)
   assert.equal(Object.keys(seen).length, 10)
+})
+
+test('with a mouse, the row’s arrows cover neither General’s focus ring nor JUMP’s, and pressing them never takes focus, which never falls to the page as the row reaches its end', async () => {
+  await room('/anime/154587?ep=5', PHONE)
+  // General's ring with the row scrolled, ‹ drawn; JUMP's with more on, › drawn.
+  const overlap = (part: string, way: string) => `(() => {
+    const focused = document.activeElement
+    const style = getComputedStyle(focused)
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+    const box = focused.getBoundingClientRect()
+    const arrow = document.querySelector('.ab-chat-page[data-way="${way}"]')
+    if (!arrow) return 'no arrow'
+    const a = arrow.getBoundingClientRect()
+    return {
+      focused: focused.matches(${JSON.stringify(part)}),
+      overlap: a.left < box.right + ring && a.right > box.left - ring && a.top < box.bottom + ring && a.bottom > box.top - ring,
+    }
+  })()`
+  await browser.evaluate(
+    `document.querySelector('.ab-chat-tile[aria-pressed="true"]').focus(); true`,
+  )
+  await browser.press('Home')
+  await browser.evaluate(FRAMES)
+  const general = await browser.evaluate(overlap('.ab-chat-general', 'back'))
+  await browser.press('Tab')
+  await browser.evaluate(FRAMES)
+  const jump = await browser.evaluate(overlap('.ab-chat-jump', 'on'))
+  assert.deepEqual(
+    { general, jump },
+    { general: { focused: true, overlap: false }, jump: { focused: true, overlap: false } },
+  )
+
+  // Pressed by the mouse, › pages the row on to its end, where it goes: focus stays on JUMP.
+  const took: string[] = []
+  for (let i = 0; i < 20; i++) {
+    const at = await browser.evaluate<{ x: number; y: number } | null>(`(() => {
+      const arrow = document.querySelector('.ab-chat-page[data-way="on"]')
+      if (!arrow) return null
+      const { left, right, top, bottom } = arrow.getBoundingClientRect()
+      return { x: (left + right) / 2, y: (top + bottom) / 2 }
+    })()`)
+    if (!at) break
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+    await browser.evaluate(FRAMES)
+    took.push(await browser.evaluate<string>(`document.activeElement.className`))
+  }
+  assert.deepEqual(
+    {
+      end: await browser.evaluate(`!document.querySelector('.ab-chat-page[data-way="on"]')`),
+      took: [...new Set(took)],
+      focus: await browser.evaluate(FOCUS),
+    },
+    { end: true, took: ['ab-chat-tile ab-chat-jump'], focus: 'Jump to an episode' },
+  )
 })
 
 test('the card fits the window, with the composer’s place whole in view and only the room scrolling, at 1440 × 900, 390 × 844 and 360 × 640, with a short strip and a long one', async () => {

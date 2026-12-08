@@ -625,8 +625,8 @@ test('MORE and BACK show the next and the last hundred, focus on its first or la
 
 // The strip's Tab stops, by name (one, always), and whether the focused tile is whole in the row,
 // clear of the fade, and of the mouse's arrow, at an edge with more beyond it (CLEAR px: the
-// arrow reaches 24 px into the row, the fade 22).
-const CLEAR = 28
+// arrow reaches 32 px into the row with its shadow, the fade 22).
+const CLEAR = 32
 const STOP = `(() => {
   const named = (part) => part.getAttribute('aria-label') ?? part.querySelector('b').textContent
   const tile = document.activeElement
@@ -953,6 +953,128 @@ test('in a contrast theme the hundred shown is outlined and underlined among the
       ],
     })
   }
+})
+
+test('an airing title opened at a middle episode on a phone scrolls its row to that tile, clear of the fades', async () => {
+  await room('/anime/1?ep=8', AS.airing)
+  assert.deepEqual(
+    await browser.evaluate(`(() => {
+      const strip = document.querySelector('.ab-chat-tiles')
+      const row = strip.getBoundingClientRect()
+      const tile = strip.querySelector('[aria-pressed="true"]')
+      const box = tile.getBoundingClientRect()
+      return {
+        name: tile.getAttribute('aria-label'),
+        scrolled: strip.scrollLeft > 0,
+        clear: box.left >= row.left + (strip.hasAttribute('data-back') ? ${CLEAR} : 0) && box.right <= row.right - (strip.hasAttribute('data-on') ? ${CLEAR} : 0),
+      }
+    })()`),
+    { name: 'Episode 8', scrolled: true, clear: true },
+  )
+})
+
+// Each sticker drawn: what it says, whether its box is whole inside the row's (its scroller cuts
+// off what passes its edge), and whether a press at its middle finds it, nothing over it.
+const STICKERS_SHOWN = `[...document.querySelectorAll('.ab-chat-tiles i')].map((sticker) => {
+  const row = sticker.closest('.ab-chat-tiles').getBoundingClientRect()
+  const { left, right, top, bottom } = sticker.getBoundingClientRect()
+  const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+  return {
+    says: sticker.textContent,
+    whole: left >= row.left - 0.5 && right <= row.right + 0.5 && top >= row.top - 0.5 && bottom <= row.bottom + 0.5,
+    seen: Boolean(hit && sticker.contains(hit)),
+  }
+})`
+
+test('NEW!, SOON and FIN show whole inside the row, never cut off by it nor covered, by touch and with a mouse', async () => {
+  const seen: Record<string, unknown> = {}
+  for (const touch of [true, false]) {
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 })
+    try {
+      for (const [path, how] of [
+        ['/anime/1?ep=all', AS.airing],
+        ['/anime/1?ep=12', AS.airing],
+        ['/anime/154587?ep=28', AS.finished],
+        ['/anime/154587?ep=all', AS.finished],
+      ] as const) {
+        await room(path, how)
+        // To the newest end, where the stickers are.
+        await browser.evaluate(
+          `(() => { const strip = document.querySelector('.ab-chat-tiles'); strip.scrollLeft = strip.scrollWidth; return true })()`,
+        )
+        await browser.evaluate(FRAMES)
+        seen[`${path} ${touch ? 'by touch' : 'with a mouse'}`] =
+          await browser.evaluate(STICKERS_SHOWN)
+      }
+    } finally {
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    }
+  }
+  const whole = (...says: string[]) => says.map((word) => ({ says: word, whole: true, seen: true }))
+  assert.deepEqual(seen, {
+    '/anime/1?ep=all by touch': whole('NEW!', 'SOON'),
+    '/anime/1?ep=12 by touch': whole('NEW!', 'SOON'),
+    '/anime/154587?ep=28 by touch': whole('FIN'),
+    '/anime/154587?ep=all by touch': whole('FIN'),
+    '/anime/1?ep=all with a mouse': whole('NEW!', 'SOON'),
+    '/anime/1?ep=12 with a mouse': whole('NEW!', 'SOON'),
+    '/anime/154587?ep=28 with a mouse': whole('FIN'),
+    '/anime/154587?ep=all with a mouse': whole('FIN'),
+  })
+})
+
+// On a phone, by touch: the episode tiles whole in the row, each box inside it, clear of a fade
+// at an edge with more beyond it (22 px).
+const WHOLE = `(() => {
+  const strip = document.querySelector('.ab-chat-tiles')
+  const row = strip.getBoundingClientRect()
+  const back = strip.hasAttribute('data-back') ? 22 : 0
+  const on = strip.hasAttribute('data-on') ? 22 : 0
+  return [...strip.querySelectorAll('.ab-chat-tile[aria-label^="Episode"]')].filter((tile) => {
+    const { left, right } = tile.getBoundingClientRect()
+    return left >= row.left + back - 0.5 && right <= row.right - on + 0.5
+  }).length
+})()`
+
+test('on a 390 px phone, by touch, how many episode tiles show whole: two-digit, three-digit and four-digit numbers', async () => {
+  const seen: Record<string, number> = {}
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  try {
+    for (const [path, how] of [
+      ['/anime/154587?ep=5', AS.finished],
+      ['/anime/154587?ep=28', AS.finished],
+      ['/anime/154587?ep=all', AS.finished],
+      ['/anime/1?ep=150', AS.long],
+      ['/anime/1?ep=1150', AS.long],
+    ] as const) {
+      await room(path, how)
+      await browser.evaluate(FRAMES)
+      seen[path] = await browser.evaluate<number>(WHOLE)
+    }
+  } finally {
+    await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  }
+  // Fewer than five whole, the fades taking a part of the tiles at an edge with more beyond it,
+  // and three- and four-digit tiles wider (measured in review round 1, 2026-12-07, and reported:
+  // the strip was not redesigned for it). Held at what holds, as the least each must show; five
+  // show at least in half (chat-scene.e2e.ts) for Frieren's two-digit tiles.
+  const least = {
+    '/anime/154587?ep=5': 3,
+    '/anime/154587?ep=28': 4,
+    '/anime/154587?ep=all': 4,
+    '/anime/1?ep=150': 2,
+    '/anime/1?ep=1150': 3,
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(seen).map(([path, count]) => [
+        path,
+        count >= least[path as keyof typeof least],
+      ]),
+    ),
+    Object.fromEntries(Object.keys(least).map((path) => [path, true])),
+    JSON.stringify(seen),
+  )
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

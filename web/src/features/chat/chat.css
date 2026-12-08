@@ -170,12 +170,13 @@
   cursor: pointer;
 }
 
+/* Inside the row's ends, clear of General's focus ring, and JUMP's, which reach 2px into it. */
 .ab-chat-page[data-way='back'] {
-  left: -4px;
+  left: 2px;
 }
 
 .ab-chat-page[data-way='on'] {
-  right: -4px;
+  right: 2px;
 }
 
 @media (pointer: coarse) {
