@@ -1113,6 +1113,12 @@ test('a title’s card stops its work, and closed it picks up where the page is;
   // Back home, at its top: it starts again, on the new panels.
   await browser.evaluate(`document.querySelector('.ab-logo').click(); true`)
   const home = await browser.waitFor(started, 15_000)
+  // At the top, no panel in view nor landed: a search from here leaves every panel unseen, so
+  // clearing it must start the shatter again.
+  await scrollTo(0)
+  const fresh = await browser.evaluate<string[]>(
+    `[...${GRID}.children].map((li) => li.dataset.land)`,
+  )
   // A search takes the intro's place: it ends, and hands every panel back to the slam.
   await browser.search('frieren')
   assert.ok(
@@ -1124,8 +1130,8 @@ test('a title’s card stops its work, and closed it picks up where the page is;
     layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
     taken: await browser.evaluate('document.querySelectorAll(\'[data-land="morph"]\').length'),
   }
-  // The search cleared, the intro is back, and the shatter runs again only if no panel has landed
-  // meanwhile (the search's results took the top, where panels may have shown and landed).
+  // The search cleared, the intro is back, and the shatter runs again, every panel its own: none
+  // showed meanwhile (the search's results, at the top, keep trending below the screen's foot).
   await browser.search('')
   assert.ok(
     await browser.waitFor(
@@ -1134,15 +1140,12 @@ test('a title’s card stops its work, and closed it picks up where the page is;
     ),
     'the intro never came back',
   )
+  const again = await browser.waitFor(started, 15_000)
   const cleared = await browser.evaluate<{ layer: boolean; taken: number; landed: number }>(`({
     layer: Boolean(document.querySelector('.ab-shatter')),
     taken: document.querySelectorAll('[data-land="morph"]').length,
     landed: [...${GRID}.children].filter((li) => li.dataset.land === 'go' || li.dataset.land === 'done').length,
   })`)
-  assert.ok(
-    cleared.landed > 0 ? !cleared.layer && cleared.taken === 0 : true,
-    JSON.stringify(cleared),
-  )
   const none = { listeners: [], observers: 0 }
   assert.deepEqual(
     {
@@ -1154,19 +1157,23 @@ test('a title’s card stops its work, and closed it picks up where the page is;
         layer: onList.layer,
       },
       home,
+      fresh,
       searching: {
         listeners: searching.work.listeners,
         observers: searching.work.observers,
         layer: searching.layer,
         taken: searching.taken,
       },
+      cleared: { again, ...cleared },
     },
     {
       covered: none,
       closed: { listening: true, shot: before },
       onList: { ...none, layer: false },
       home: true,
+      fresh: fresh.map(() => 'morph'),
       searching: { ...none, layer: false, taken: 0 },
+      cleared: { again: true, layer: true, taken: fresh.length, landed: 0 },
     },
   )
 })
@@ -1508,8 +1515,17 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
       ),
       'the fan never changed',
     )
+    // Planned again for the new fan, every shard its card's; then a slam, had one started, would
+    // have begun within two frames of its panel being handed back.
+    assert.ok(
+      await browser.waitFor(
+        `(() => { const fan = [...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id); return [...document.querySelectorAll('.ab-shatter [data-card]')].every((shard) => fan.includes(shard.dataset.card)) })()`,
+        5_000,
+      ),
+      'the shatter never planned for the new fan',
+    )
     await frames()
-    await sleep(600) // a slam, had one started, plays 500 ms
+    await frames()
     refresh = {
       before,
       after: await wholeNow(),
@@ -2403,10 +2419,11 @@ test('with the shatter’s file failing to load, the page is as it was without i
     const atTop = await browser.evaluate<string[]>(
       `[...${GRID}.children].map((li) => li.dataset.land)`,
     )
-    const failed = requests
-      .slice(from)
-      .filter(({ url }) => FILE.test(new URL(url).pathname))
-      .map(({ error }) => error)
+    // Chrome says why a request failed a moment after the page saw it fail.
+    const asked = () => requests.slice(from).filter(({ url }) => FILE.test(new URL(url).pathname))
+    for (let i = 0; i < 100 && !(asked().length && asked().every(({ error }) => error)); i++)
+      await sleep(50)
+    const failed = asked().map(({ error }) => error)
     // Down through the panels as a visitor scrolls, each slamming in as it shows.
     const last = await gridEnd()
     for (let y = 0; y <= last + 150; y += 150) {

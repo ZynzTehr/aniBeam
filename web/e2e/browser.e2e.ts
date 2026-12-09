@@ -693,10 +693,14 @@ test('a browser lets the home page’s shatter load, unless told not to: then it
       ),
       'the shatter’s file was never asked for',
     )
-    const failed = requests
-      .slice(from)
-      .filter(({ url }) => /\/shatter(\.ts|-[\w-]+\.js)$/.test(new URL(url).pathname))
-      .map(({ error }) => error)
+    // Chrome says why a request failed a moment after the page saw it fail.
+    const asked = () =>
+      requests
+        .slice(from)
+        .filter(({ url }) => /\/shatter(\.ts|-[\w-]+\.js)$/.test(new URL(url).pathname))
+    for (let i = 0; i < 100 && !(asked().length && asked().every(({ error }) => error)); i++)
+      await sleep(50)
+    const failed = asked().map(({ error }) => error)
     assert.deepEqual(
       {
         on,
