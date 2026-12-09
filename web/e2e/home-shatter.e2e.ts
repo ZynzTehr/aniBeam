@@ -15,10 +15,60 @@ const PHONE = { width: 390, height: 844, phone: true }
 // The shatter's file, as the dev server serves it and as a build names it.
 const FILE = /\/shatter(\.ts|-[\w-]+\.js)(\?|$)/
 
+// The shatter's work, as the page itself counts it from its first moment: each listener the
+// shatter's file adds and has not taken off yet, each observer it has watching, and each frame it
+// asks for. Told apart from the rest of the page by the stack, which names the file.
+const WORK = `(() => {
+  const ours = () => /\\/shatter(\\.ts|-[\\w-]+\\.js)/.test(new Error().stack)
+  const work = (window.__shatterWork = { listeners: new Map(), observers: new Set(), frames: 0 })
+  const key = (target, type, listener) => [target === window ? 'window' : target === document ? 'document' : target.constructor.name, type, listener]
+  const add = EventTarget.prototype.addEventListener
+  const remove = EventTarget.prototype.removeEventListener
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (ours() && !(this instanceof HTMLImageElement)) {
+      const list = work.listeners.get(this) ?? new Map()
+      list.set(type + ' ' + listener.name, listener)
+      work.listeners.set(this, list)
+    }
+    return add.call(this, type, listener, options)
+  }
+  EventTarget.prototype.removeEventListener = function (type, listener, options) {
+    const list = work.listeners.get(this)
+    for (const [name, one] of list ?? []) if (one === listener && name.startsWith(type + ' ')) list.delete(name)
+    return remove.call(this, type, listener, options)
+  }
+  const frame = window.requestAnimationFrame
+  window.requestAnimationFrame = function (callback) {
+    if (ours()) work.frames++
+    return frame.call(window, callback)
+  }
+  for (const name of ['IntersectionObserver', 'ResizeObserver', 'MutationObserver']) {
+    const proto = window[name].prototype
+    const observe = proto.observe
+    const disconnect = proto.disconnect
+    proto.observe = function (...args) {
+      if (ours()) work.observers.add(this)
+      return observe.apply(this, args)
+    }
+    proto.disconnect = function () {
+      work.observers.delete(this)
+      return disconnect.call(this)
+    }
+  }
+})()`
+/** The shatter's work now: its listeners, by what they listen to, its observers, its frames. */
+const work = () =>
+  browser.evaluate<{ listeners: string[]; observers: number; frames: number }>(`({
+    listeners: [...window.__shatterWork.listeners].flatMap(([target, list]) => [...list.keys()].map((name) => (target === window ? 'window' : target === document ? 'document' : target.constructor.name) + ': ' + name)).sort(),
+    observers: window.__shatterWork.observers.size,
+    frames: window.__shatterWork.frames,
+  })`)
+
 let browser: Browser
 before(async () => {
   browser = await Browser.open({ shatter: true })
   await browser.watchLayoutShifts()
+  await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: WORK })
 })
 after(() => browser?.close())
 
@@ -827,4 +877,200 @@ test('the covers the shards turn into load only once the page scrolls, and a sha
       landed: true,
     },
   )
+})
+
+test('past the panels the shatter does no work, no listener and no frame, and scrolled back it picks up again', async () => {
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 3))
+  const live = await work()
+  // Past every landing: the scroll's listener goes, and scrolling there asks for no frame.
+  const bottom = await browser.evaluate<number>(
+    'document.documentElement.scrollHeight - innerHeight',
+  )
+  await scrollTo(bottom)
+  await browser.waitFor(
+    `window.__shatterWork.listeners.size === 0 || [...window.__shatterWork.listeners.values()].every((list) => list.size === 0)`,
+    3_000,
+  )
+  const past = await work()
+  for (const y of [bottom - 120, bottom - 40, bottom]) await scrollTo(y)
+  const still = await work()
+  // Back up: listening again, and drawing, the same as before.
+  const shown = await (async () => (
+    await scrollTo(Math.round((await gridEnd()) / 3)),
+    snapshot()
+  ))()
+  // and a scroll there asks for a frame again.
+  const listening = await work()
+  await scrollTo(Math.round((await gridEnd()) / 3) + 10)
+  const back = await work()
+  assert.deepEqual(
+    {
+      live: live.listeners.includes('window: scroll scrolled'),
+      past: past.listeners,
+      watching: past.observers > 0,
+      frames: still.frames - past.frames,
+      back: listening.listeners,
+      drawing: back.frames > listening.frames && shown.shards.some((shard) => shard.shown),
+    },
+    { live: true, past: [], watching: true, frames: 0, back: live.listeners, drawing: true },
+  )
+})
+
+test('a title’s card stops its work, and closed it picks up where the page is; My List or a search ends it, and coming back home starts it again', async () => {
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 3))
+  const before = await snapshot()
+  // A panel's card, opened from a panel in view.
+  await browser.evaluate(
+    `[...${GRID}.querySelectorAll('.ab-link')].find((a) => { const r = a.getBoundingClientRect(); return r.top > 120 && r.bottom < innerHeight }).click(); true`,
+  )
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  await frames()
+  const covered = await work()
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  await frames()
+  const closed = { work: await work(), shot: await snapshot() }
+  // My List, from the header: the intro goes, and so does the shatter, all of it.
+  await browser.evaluate(`document.querySelector('.ab-top a[href="/list"]').click(); true`)
+  assert.ok(await browser.waitFor(`document.getElementById('ab-list')`))
+  await frames()
+  const onList = {
+    work: await work(),
+    layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+  }
+  // Back home, at its top: it starts again, on the new panels.
+  await browser.evaluate(`document.querySelector('.ab-logo').click(); true`)
+  const home = await browser.waitFor(started, 15_000)
+  // A search takes the intro's place: it ends, and hands every panel back to the slam.
+  await browser.search('frieren')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-results .ab-strip-panel[href]')`, 10_000),
+  )
+  await frames()
+  const searching = {
+    work: await work(),
+    layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+    taken: await browser.evaluate('document.querySelectorAll(\'[data-land="morph"]\').length'),
+  }
+  await browser.search('')
+  const none = { listeners: [], observers: 0 }
+  assert.deepEqual(
+    {
+      covered: { listeners: covered.listeners, observers: covered.observers },
+      closed: { listening: closed.work.listeners.length > 0, shot: closed.shot },
+      onList: {
+        listeners: onList.work.listeners,
+        observers: onList.work.observers,
+        layer: onList.layer,
+      },
+      home,
+      searching: {
+        listeners: searching.work.listeners,
+        observers: searching.work.observers,
+        layer: searching.layer,
+        taken: searching.taken,
+      },
+    },
+    {
+      covered: none,
+      closed: { listening: true, shot: before },
+      onList: { ...none, layer: false },
+      home: true,
+      searching: { ...none, layer: false, taken: 0 },
+    },
+  )
+})
+
+test('a visitor who has seen a panel land before the shatter’s file comes keeps the page as it is', async () => {
+  // The file held, the visitor scrolls to the panels, which slam in; then it comes.
+  await browser.holdRequests(FILE)
+  let landed: string[]
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    await browser.evaluate(`${GRID}.scrollIntoView(); true`)
+    assert.ok(await browser.waitFor(`${GRID}.firstElementChild.dataset.land === 'done'`, 5_000))
+    landed = await browser.evaluate<string[]>(`[...${GRID}.children].map((li) => li.dataset.land)`)
+  } finally {
+    await browser.holdRequests(null)
+  }
+  assert.ok(
+    await browser.waitFor(
+      `[...document.scripts].length >= 0 && performance.getEntriesByType('resource').some((entry) => ${FILE}.test(new URL(entry.name).pathname))`,
+      10_000,
+    ),
+    'the file never came',
+  )
+  await browser.evaluate('new Promise((resolve) => setTimeout(() => resolve(true), 500))')
+  await scrollTo(0)
+  const now = await browser.evaluate(`({
+    shards: document.querySelectorAll('.ab-shatter [data-card]').length,
+    taken: document.querySelectorAll('[data-land="morph"]').length,
+    cards: [...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity),
+  })`)
+  assert.ok(
+    landed.some((land) => land !== 'wait'),
+    `no panel landed: ${landed}`,
+  )
+  assert.deepEqual(now, { shards: 0, taken: 0, cards: ['1', '1', '1'] })
+})
+
+test('the burst stays in the fan’s own box, and it and the shards keep off the intro’s words and the section heading’s while they fly', async () => {
+  const wrong: string[] = []
+  for (const [name, screen] of Object.entries({
+    '1440px': DESKTOP,
+    '900px': { width: 900, height: 900 },
+    '390px phone': PHONE,
+  })) {
+    await loadShattered(screen)
+    const last = await gridEnd()
+    for (let y = 1; y <= last; y += 23) {
+      await scrollTo(y)
+      // Each flyer's corners as drawn (a shard's box is its whole card, so its piece is checked by
+      // the points of its outline), against each line of words, in the page.
+      wrong.push(
+        ...(
+          await browser.evaluate<string[]>(`(() => {
+          const words = [
+            ...document.querySelectorAll('.ab-intro-kicker, .ab-intro-title > span, .ab-intro-lede'),
+          ].map((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() })
+          const heading = document.getElementById('ab-trending')
+          const r = document.createRange()
+          r.selectNodeContents(heading)
+          r.setEndBefore(heading.lastElementChild)
+          words.push(r.getBoundingClientRect())
+          const art = document.querySelector('.ab-intro-art').getBoundingClientRect()
+          // On a phone nothing is kept off the words but by the burst's box (the shards fly out
+          // above the headline, as another check sees).
+          const phone = innerWidth <= 820
+          const hits = []
+          for (const flyer of document.querySelectorAll('.ab-shatter > [data-card], .ab-shatter > [data-burst]')) {
+            if (flyer.style.visibility !== 'visible' || Number(flyer.style.opacity || 1) < 0.05) continue
+            const m = new DOMMatrix(getComputedStyle(flyer).transform)
+            const [ox, oy] = flyer.style.transformOrigin.split(' ').map(parseFloat)
+            const outline = flyer.matches('[data-burst]')
+              ? [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]
+              : (flyer.lastElementChild.style.clipPath.match(/[\\d.]+% [\\d.]+%/g) || []).map((p) => p.split(' ').map((n) => parseFloat(n) / 100))
+            const layer = flyer.parentElement.getBoundingClientRect()
+            for (const [px, py] of outline) {
+              const p = m.transformPoint(new DOMPoint(px * flyer.offsetWidth - ox, py * flyer.offsetHeight - oy))
+              const sx = layer.left + ox + p.x
+              const sy = layer.top + oy + p.y
+              const pad = 0.12
+              if (flyer.matches('[data-burst]') && !(sx > art.left - pad * art.width && sx < art.right + pad * art.width && sy > art.top - pad * art.height && sy < art.bottom + pad * art.height))
+                hits.push('the burst outside the fan at (' + Math.round(sx) + ', ' + Math.round(sy) + ')')
+              if (phone && flyer.dataset.card) continue
+              if (words.some((w) => sx > w.left && sx < w.right && sy > w.top && sy < w.bottom))
+                hits.push((flyer.dataset.card ? 'shard of ' + flyer.dataset.card : 'the burst') + ' at (' + Math.round(sx) + ', ' + Math.round(sy) + ')')
+            }
+          }
+          return hits
+        })()`)
+        ).map((hit) => `${name}, ${y}px: ${hit}`),
+      )
+    }
+  }
+  assert.deepEqual([...new Set(wrong)].slice(0, 12), [])
 })
