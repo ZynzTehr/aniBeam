@@ -1,0 +1,533 @@
+// The intro's shatter: the cover fan's cards breaking into trending's panels as the page scrolls
+// (see src/features/shatter and the Shatter section of components.css), the home-morph mockup's
+// idea B. Every other browser check runs with the shatter's file failing to load (see
+// Browser.open), which proves the page without it is the page as it was; this file lets it load.
+import assert from 'node:assert/strict'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { TIMING } from '../src/features/shatter/shatter.ts'
+import { BASE_URL, Browser } from './browser.ts'
+
+const DESKTOP = { width: 1440, height: 900 }
+const PHONE = { width: 390, height: 844, phone: true }
+// The shatter's file, as the dev server serves it and as a build names it.
+const FILE = /\/shatter(\.ts|-[\w-]+\.js)(\?|$)/
+
+let browser: Browser
+before(async () => {
+  browser = await Browser.open({ shatter: true })
+  await browser.watchLayoutShifts()
+})
+after(() => browser?.close())
+
+// Each check fails on an uncaught exception, or a console error or warning, from the page while it
+// ran (see Browser.problems).
+let problemsBefore = 0
+beforeEach(() => {
+  problemsBefore = browser.problems.length
+})
+afterEach(() => {
+  assert.deepEqual(browser.problems.slice(problemsBefore), [], 'the page reported problems')
+})
+
+const frames = () =>
+  browser.evaluate(
+    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+  )
+const GRID = `document.querySelector('#ab-trending ~ .ab-grid')`
+const started = `document.querySelector('.ab-shatter [data-card]') && document.querySelector('.ab-panel[data-land="morph"]')`
+
+/** Loads the page at the top, and waits for the shatter to have taken the panels and to settle. */
+async function loadShattered(screen: Parameters<Browser['load']>[0] = DESKTOP) {
+  await browser.load(screen)
+  assert.ok(await browser.titlesShown())
+  assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
+  await browser.animationsDone()
+  await browser.evaluate('scrollTo(0, 0); true')
+  await frames()
+}
+
+/** Scrolls to `y` and waits for the next frames to be drawn. */
+async function scrollTo(y: number) {
+  await browser.evaluate(`scrollTo(0, ${y}); true`)
+  await frames()
+}
+
+type Shard = {
+  card: string
+  panel: string
+  piece: string
+  shown: boolean
+  x: number
+  y: number
+  rot: number
+  sc: number
+  op: number
+}
+type PanelState = {
+  id: string
+  land: string
+  opacity: string
+  transform: string
+  box: number[]
+  rect: number[]
+}
+type Snapshot = { s: number; shards: Shard[]; panels: PanelState[]; cards: string[] }
+
+// Where each shard is, from its inline transform: the point its transform turns about (its piece's
+// middle) is drawn at x, y in the page. Each panel's computed look and its layout box in the page
+// (offsets leave transforms out), and where it is drawn; each card's opacity.
+const SNAPSHOT = `(() => {
+  const box = (el) => { let x = 0, y = 0; for (let n = el; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop } return [x, y, el.offsetWidth, el.offsetHeight] }
+  const round = (n) => Math.round(n * 10) / 10
+  const shards = [...document.querySelectorAll('.ab-shatter [data-card]')].map((el) => {
+    const m = /translate\\(([-\\d.]+)px, ([-\\d.]+)px\\) rotate\\(([-\\d.]+)deg\\) scale\\(([-\\d.]+)\\)/.exec(el.style.transform)
+    const [ox, oy] = el.style.transformOrigin.split(' ').map(parseFloat)
+    const shown = el.style.visibility === 'visible'
+    return { card: el.dataset.card, panel: el.dataset.panel, piece: el.dataset.piece, shown, x: shown ? round(+m[1] + ox) : null, y: shown ? round(+m[2] + oy) : null, rot: shown ? +m[3] : null, sc: shown ? +m[4] : null, op: shown ? Number(el.style.opacity || 1) : 0 }
+  })
+  const panels = [...${GRID}.children].map((li) => {
+    const r = li.getBoundingClientRect()
+    return { id: li.dataset.id, land: li.dataset.land, opacity: getComputedStyle(li).opacity, transform: getComputedStyle(li).transform, box: box(li), rect: [r.left + scrollX, r.top + scrollY, r.width, r.height].map(round) }
+  })
+  const cards = [...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity)
+  return { s: scrollY, shards, panels, cards }
+})()`
+const snapshot = () => browser.evaluate<Snapshot>(SNAPSHOT)
+/** The scroll at which the trending panels' list ends at the screen's foot. */
+const gridEnd = () =>
+  browser.evaluate<number>(
+    `Math.min(document.documentElement.scrollHeight - innerHeight, ${GRID}.getBoundingClientRect().bottom + scrollY - innerHeight + 40)`,
+  )
+
+test('the shatter’s file loads once the page has loaded, where the intro shows, and not for reduced motion, the site’s setting, a contrast theme or a Tab', async () => {
+  const requests = await browser.watchRequests()
+  const asked = (from: number) =>
+    requests.slice(from).filter(({ url }) => FILE.test(new URL(url).pathname)).length
+  // Once the browser is idle after the page has loaded: never with what the page loads first.
+  let from = requests.length
+  await loadShattered()
+  const timing = await browser.evaluate<{ asked: number; loaded: number }>(`({
+    asked: performance.getEntriesByType('resource').find((entry) => ${FILE}.test(new URL(entry.name).pathname))?.startTime ?? -1,
+    loaded: performance.getEntriesByType('navigation')[0].loadEventEnd,
+  })`)
+  const home = asked(from)
+  // Then the ways it never loads. Each waits a second past the page's idle for it.
+  const idle = () =>
+    browser.evaluate(
+      'new Promise((resolve) => requestIdleCallback(() => setTimeout(() => resolve(true), 1000)))',
+    )
+  const none: Record<string, number> = {}
+  const settle = async () => {
+    assert.ok(await browser.titlesShown())
+    await browser.waitFor(`document.readyState === 'complete'`)
+    await idle()
+  }
+  from = requests.length
+  await browser.load({ ...DESKTOP, reduceMotion: true })
+  await settle()
+  none['the device asking for reduced motion'] = asked(from)
+  from = requests.length
+  await browser.evaluate(`localStorage.setItem('anibeam:motion', 'reduce'); true`)
+  try {
+    await browser.load()
+    await settle()
+  } finally {
+    await browser.evaluate(`localStorage.removeItem('anibeam:motion'); true`)
+  }
+  none['the site set to reduce motion'] = asked(from)
+  const motion = { name: 'prefers-reduced-motion', value: 'no-preference' }
+  from = requests.length
+  try {
+    await browser.send('Emulation.setEmulatedMedia', {
+      features: [motion, { name: 'forced-colors', value: 'active' }],
+    })
+    await browser.send('Page.navigate', { url: BASE_URL })
+    await browser.waitFor(`document.readyState === 'complete' && document.querySelector('#main')`)
+    await settle()
+  } finally {
+    await browser.send('Emulation.setEmulatedMedia', { features: [motion] })
+  }
+  none['a contrast theme'] = asked(from)
+  // Tab pressed before the page has loaded: its fonts held, so it can't have.
+  await browser.holdFonts()
+  from = requests.length
+  try {
+    await browser.send('Page.navigate', { url: BASE_URL })
+    assert.ok(await browser.titlesShown())
+    assert.equal(await browser.evaluate('document.readyState'), 'interactive')
+    await browser.press('Tab')
+  } finally {
+    await browser.holdFonts(false)
+  }
+  await settle()
+  none['a Tab before the page had loaded'] = asked(from)
+  // My List shows no intro: none there, until the visitor goes to Discover's page.
+  from = requests.length
+  await browser.load({ ...DESKTOP, url: new URL('/list', BASE_URL).href })
+  await browser.waitFor(`document.readyState === 'complete'`)
+  await idle()
+  none['My List'] = asked(from)
+  await browser.evaluate(`document.querySelector('.ab-logo').click(); true`)
+  const fromList = await browser.waitFor(started, 15_000)
+  assert.deepEqual(
+    { home, after: timing.asked >= timing.loaded, none, fromList },
+    {
+      home: 1,
+      after: true,
+      none: {
+        'the device asking for reduced motion': 0,
+        'the site set to reduce motion': 0,
+        'a contrast theme': 0,
+        'a Tab before the page had loaded': 0,
+        'My List': 0,
+      },
+      fromList: true,
+    },
+  )
+})
+
+test('the shatter follows the scrollbar: each scroll draws the same, down and back up, and back at the top the cards are whole again', async () => {
+  await loadShattered()
+  const top = await snapshot()
+  const last = await gridEnd()
+  const steps: number[] = []
+  for (let y = 0; y <= last; y += 37) steps.push(y)
+  const down = new Map<number, Snapshot>()
+  for (const y of steps) {
+    await scrollTo(y)
+    down.set(y, await snapshot())
+  }
+  const differ: string[] = []
+  for (const y of steps.toReversed()) {
+    await scrollTo(y)
+    const up = await snapshot()
+    try {
+      assert.deepEqual(up, down.get(y))
+    } catch {
+      differ.push(`${y}px`)
+    }
+  }
+  const back = await snapshot()
+  // On the way: past the crack, shards show, and no card does.
+  const midway = steps
+    .filter((y) => y > 200 && y < last / 2)
+    .map((y) => down.get(y)!)
+    .filter((shot) => shot.shards.some((shard) => shard.shown))
+  assert.deepEqual(
+    {
+      differ,
+      top: [
+        top.cards,
+        top.shards.filter((shard) => shard.shown).length,
+        top.panels.map((p) => `${p.land} ${p.opacity}`),
+      ],
+      back: [
+        back.cards,
+        back.shards.filter((shard) => shard.shown).length,
+        back.panels.map((p) => `${p.land} ${p.opacity}`),
+      ],
+      midway:
+        midway.length > 3 && midway.every((shot) => shot.cards.every((opacity) => opacity === '0')),
+    },
+    {
+      differ: [],
+      top: [top.cards.map(() => '1'), 0, top.panels.map(() => 'morph 0')],
+      back: [top.cards.map(() => '1'), 0, top.panels.map(() => 'morph 0')],
+      midway: true,
+    },
+  )
+})
+
+/** Whether a panel shows whole, as it does landed: opaque, with no transform. */
+const whole = (panel?: PanelState) => panel?.opacity === '1' && panel.transform === 'none'
+
+/**
+ * Each panel a shard flies to, at the scroll where it first shows whole (found 20px at a time,
+ * then pixel by pixel), and as it and its shard were drawn a pixel before.
+ */
+async function landings() {
+  const last = await gridEnd()
+  const coarse = new Map<string, number>()
+  for (let y = 0; y <= last + 20; y += 20) {
+    await scrollTo(y)
+    for (const p of (await snapshot()).panels)
+      if (!coarse.has(p.id) && p.land === 'morph' && whole(p)) coarse.set(p.id, y)
+  }
+  const found: { id: string; before: Snapshot; at: Snapshot }[] = []
+  for (const [id, y] of coarse) {
+    let before = await (async () => (await scrollTo(Math.max(0, y - 20)), snapshot()))()
+    for (let s = Math.max(1, y - 19); s <= y; s++) {
+      await scrollTo(s)
+      const at = await snapshot()
+      if (whole(at.panels.find((p) => p.id === id))) {
+        found.push({ id, before, at })
+        break
+      }
+      before = at
+    }
+  }
+  return found
+}
+
+test('every shard lands on its own panel: a pixel before, it is over the panel’s middle, and then the panel shows whole, still, in its place', async () => {
+  const wrong: string[] = []
+  const counts: Record<string, number> = {}
+  for (const [name, screen] of Object.entries({
+    '1440px': DESKTOP,
+    '900px': { width: 900, height: 900 },
+    '390px phone': PHONE,
+    'a phone held sideways': { width: 844, height: 390, phone: true },
+  })) {
+    await loadShattered(screen)
+    const taken = (await snapshot()).panels.filter((p) => p.land === 'morph').length
+    const found = await landings()
+    counts[name] = found.length
+    if (found.length !== taken) wrong.push(`${name}: ${found.length} of ${taken} panels landed`)
+    for (const { id, before, at } of found) {
+      const panel = at.panels.find((p) => p.id === id)!
+      const [x, y, w, h] = panel.box
+      const shard = before.shards.find((one) => one.panel === id)
+      const after = at.shards.find((one) => one.panel === id)
+      const off = shard
+        ? Math.max(Math.abs(shard.x - (x + w / 2)), Math.abs(shard.y - (y + h / 2)))
+        : NaN
+      if (!shard?.shown || !(off <= 3))
+        wrong.push(
+          `${name}, panel ${id} at ${before.s}px: its shard ${shard?.shown ? `${off.toFixed(1)}px off its middle` : 'not shown'}`,
+        )
+      if (after?.shown) wrong.push(`${name}, panel ${id} at ${at.s}px: its shard still shown`)
+      if (panel.transform !== 'none' || panel.rect.some((n, i) => Math.abs(n - panel.box[i]) > 0.5))
+        wrong.push(
+          `${name}, panel ${id} at ${at.s}px: drawn at ${panel.rect}, laid out at ${panel.box}, ${panel.transform}`,
+        )
+    }
+  }
+  assert.deepEqual(wrong, [])
+  assert.ok(
+    Object.values(counts).every((n) => n >= 6),
+    JSON.stringify(counts),
+  )
+})
+
+test('the cards crack, then on a phone the shards fly out sideways above the headline, and wider the six drop off the foot of the screen', async () => {
+  const wrong: string[] = []
+  for (const [name, screen] of Object.entries({ '390px phone': PHONE, '1440px': DESKTOP })) {
+    await loadShattered(screen)
+    const phone = name.includes('phone')
+    const { crack, out } = TIMING[phone ? 'phone' : 'wide']
+    const { vw, vh, title } = await browser.evaluate<{ vw: number; vh: number; title: number }>(
+      `({ vw: document.documentElement.clientWidth, vh: innerHeight, title: document.querySelector('.ab-intro-title').getBoundingClientRect().top + scrollY })`,
+    )
+    // Cracked: every shard shows, near where its card was.
+    await scrollTo(crack)
+    const cracked = (await snapshot()).shards.filter((shard) => shard.shown).length
+    if (cracked !== 9) wrong.push(`${name}: ${cracked} of 9 shards show as the cards crack`)
+    for (let s = crack + 10; s < crack + out; s += 20) {
+      await scrollTo(s)
+      for (const shard of (await snapshot()).shards.filter((one) => one.shown))
+        if (phone && shard.y >= title)
+          wrong.push(
+            `${name} at ${s}px: shard of ${shard.card} at ${shard.y}px, not above the headline at ${title}px`,
+          )
+    }
+    await scrollTo(crack + out - 1)
+    const first = (await snapshot()).panels.slice(0, 3).map((p) => p.id)
+    for (const shard of (await snapshot()).shards.filter((one) => one.shown)) {
+      // On a phone each is off the screen's side by now; wider, all but the three flying to the
+      // first row have dropped below its foot.
+      if (phone && Math.abs(shard.x - vw / 2) <= vw / 2)
+        wrong.push(`${name}: shard of ${shard.card} still on screen at ${shard.x}px`)
+      if (
+        !phone &&
+        !(shard.piece === '0' && first.includes(shard.panel)) &&
+        shard.y - (crack + out - 1) <= vh
+      )
+        wrong.push(`${name}: shard for ${shard.panel} still on screen at ${shard.y}px`)
+    }
+  }
+  assert.deepEqual(wrong, [])
+})
+
+test('the shards are decoration: outside the page’s content, hidden from screen readers, out of the Tab order and the pointer’s way', async () => {
+  await loadShattered()
+  await scrollTo(300)
+  const layer = await browser.evaluate<Record<string, unknown> & { shown: number }>(`(() => {
+    const layer = document.querySelector('.ab-shatter')
+    return {
+      outside: layer.parentElement === document.body,
+      hidden: layer.getAttribute('aria-hidden'),
+      pointer: getComputedStyle(layer).pointerEvents,
+      focusable: layer.querySelectorAll('a, button, input, select, textarea, iframe, [tabindex], [contenteditable]').length,
+      shown: [...layer.querySelectorAll('[data-card]')].filter((shard) => shard.style.visibility === 'visible').length,
+    }
+  })()`)
+  // Chrome's accessibility tree, as a screen reader gets it, holds none of it: not the burst's
+  // sound, nor a shard's picture.
+  const { nodes } = await browser.send('Accessibility.getFullAXTree')
+  const heard = nodes.filter((node: any) => /バキッ/.test(node.name?.value ?? '')).length
+  assert.deepEqual(
+    { ...layer, shown: layer.shown > 0, heard },
+    { outside: true, hidden: 'true', pointer: 'none', focusable: 0, shown: true, heard: 0 },
+  )
+})
+
+test('the panels hold their place and stay links the pointer reaches and focus takes, all the way down and back, and the shatter moves neither focus nor the page', async () => {
+  // As it starts: the page where it was, focus where it was.
+  await browser.load()
+  assert.ok(await browser.titlesShown())
+  await browser.evaluate('scrollTo(0, 120); true')
+  assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
+  await frames()
+  const atStart = await browser.evaluate(
+    '({ y: scrollY, focus: document.activeElement === document.body })',
+  )
+  await scrollTo(0)
+  const shifts = await browser.evaluate<number>('window.__layoutShifts.length')
+  const laidOut = (await snapshot()).panels.map((p) => p.box.join())
+  const last = await gridEnd()
+  const steps: number[] = []
+  for (let y = 0; y <= last; y += 61) steps.push(y)
+  const wrong: string[] = []
+  for (const y of [...steps, ...steps.toReversed()]) {
+    await scrollTo(y)
+    const shot = await snapshot()
+    shot.panels.forEach((p, i) => {
+      if (p.box.join() !== laidOut[i])
+        wrong.push(`${y}px: panel ${p.id} moved from ${laidOut[i]} to ${p.box}`)
+    })
+    // The point at the middle of each panel in view, below the header, is the panel's link's.
+    const missed = await browser.evaluate<string[]>(`(() => {
+      const below = document.querySelector('.ab-top').getBoundingClientRect().bottom
+      return [...${GRID}.children].flatMap((li) => {
+        const r = li.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+        if (y < below + 4 || y > innerHeight - 4) return []
+        const link = li.querySelector('.ab-link')
+        const hit = document.elementFromPoint(x, y)?.closest('.ab-link')
+        return hit === link && link.tabIndex === 0 && !link.closest('[inert], [aria-hidden="true"]') ? [] : [li.dataset.id + ': ' + (hit ? hit.getAttribute('href') : 'nothing')]
+      })
+    })()`)
+    wrong.push(...missed.map((m) => `${y}px: ${m}`))
+  }
+  // Mid-way, a panel's link takes focus, and keeps it, and the page stays where it is.
+  await scrollTo(Math.round(last / 2))
+  const focused = await browser.evaluate(`(() => {
+    const before = scrollY
+    const link = [...${GRID}.querySelectorAll('.ab-link')].find((a) => { const r = a.getBoundingClientRect(); return r.top > 100 && r.bottom < innerHeight })
+    link.focus()
+    const taken = document.activeElement === link
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      resolve({ taken, kept: document.activeElement === link, moved: scrollY - before, running: Boolean(document.querySelector('.ab-shatter')) })
+      link.blur()
+    })))
+  })()`)
+  const shifted = await browser.evaluate<number>(
+    `window.__takeLayoutShifts(), window.__layoutShifts.slice(${shifts}).reduce((sum, shift) => sum + shift.value, 0)`,
+  )
+  assert.deepEqual(
+    { atStart, wrong, focused, shifted },
+    {
+      atStart: { y: 120, focus: true },
+      wrong: [],
+      focused: { taken: true, kept: true, moved: 0, running: true },
+      shifted: 0,
+    },
+  )
+})
+
+test('printed, mid-shatter, the page is as it is without it: no shards, and every card and panel shows in place', async () => {
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 3))
+  const before = await snapshot()
+  assert.ok(
+    before.shards.some((shard) => shard.shown),
+    'no shard showed to print over',
+  )
+  const motion = [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+  let printed: { layer: string; cards: string[]; panels: string[] }
+  try {
+    await browser.send('Emulation.setEmulatedMedia', { media: 'print', features: motion })
+    await frames()
+    printed = await browser.evaluate(`({
+      layer: getComputedStyle(document.querySelector('.ab-shatter')).display,
+      cards: [...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity),
+      panels: [...${GRID}.children].map((li) => getComputedStyle(li).opacity + ' ' + getComputedStyle(li).transform),
+    })`)
+  } finally {
+    await browser.send('Emulation.setEmulatedMedia', { media: '', features: motion })
+  }
+  assert.deepEqual(printed, {
+    layer: 'none',
+    cards: before.cards.map(() => '1'),
+    panels: before.panels.map(() => '1 none'),
+  })
+})
+
+test('mid-shatter, Tab shows every panel whole in its place at once, and reduced motion or a contrast theme turned on shows the page as it is without the shatter', async () => {
+  const motion = { name: 'prefers-reduced-motion', value: 'no-preference' }
+  const ways: Record<string, { on: () => Promise<unknown>; off: () => Promise<unknown> }> = {
+    Tab: { on: () => browser.press('Tab'), off: async () => {} },
+    'the device asking for reduced motion': {
+      on: () =>
+        browser.send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+        }),
+      off: () => browser.send('Emulation.setEmulatedMedia', { features: [motion] }),
+    },
+    'the site’s Reduce motion switch': {
+      on: () => browser.evaluate(`document.getElementById('reduce-motion').click(); true`),
+      off: () =>
+        browser.evaluate(
+          `localStorage.removeItem('anibeam:motion'); delete document.documentElement.dataset.motion; true`,
+        ),
+    },
+    'a contrast theme': {
+      on: () =>
+        browser.send('Emulation.setEmulatedMedia', {
+          features: [motion, { name: 'forced-colors', value: 'active' }],
+        }),
+      off: () => browser.send('Emulation.setEmulatedMedia', { features: [motion] }),
+    },
+  }
+  const seen: Record<string, unknown> = {}
+  const wanted: Record<string, unknown> = {}
+  for (const [name, way] of Object.entries(ways)) {
+    await loadShattered()
+    await scrollTo(Math.round((await gridEnd()) / 3))
+    const before = await snapshot()
+    assert.ok(
+      before.shards.some((shard) => shard.shown) && before.panels.some((p) => p.opacity !== '1'),
+      `${name}: nothing mid-shatter to end`,
+    )
+    let after: Record<string, unknown>
+    try {
+      await way.on()
+      await frames()
+      // With motion allowed in a contrast theme, the panels slam in as they show, as without the
+      // shatter: those it hands back waiting in view land, and those below wait.
+      if (name === 'a contrast theme')
+        assert.ok(await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 5_000))
+      after = await browser.evaluate(`({
+        layer: Boolean(document.querySelector('.ab-shatter')),
+        cards: [...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity),
+        panels: [...${GRID}.children].map((li) => {
+          const shown = getComputedStyle(li).opacity + ' ' + getComputedStyle(li).transform
+          const below = li.getBoundingClientRect().top > innerHeight
+          return ${JSON.stringify(name)} === 'a contrast theme' && li.dataset.land === 'wait' && below ? '1 none' : shown
+        }),
+        taken: document.querySelectorAll('.ab-panel[data-land="morph"]').length,
+        whole: [...${GRID}.children].every((li) => li.dataset.land === 'done'),
+      })`)
+    } finally {
+      await way.off()
+    }
+    seen[name] = name === 'Tab' ? after : { ...after, whole: undefined }
+    wanted[name] = {
+      layer: false,
+      cards: before.cards.map(() => '1'),
+      panels: before.panels.map(() => '1 none'),
+      taken: 0,
+      whole: name === 'Tab' ? true : undefined,
+    }
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), JSON.parse(JSON.stringify(wanted)))
+})

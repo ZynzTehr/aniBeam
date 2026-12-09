@@ -123,6 +123,7 @@ function Panel({
   const cut = rank === 4 ? 'ab-cut-right' : rank === 5 ? 'ab-cut-left' : ''
   return (
     <li
+      data-id={media.id}
       className={`ab-panel ${splash ? 'ab-splash' : ''} ${cut}`}
       style={{
         ...accentVars(media.coverImage.color),

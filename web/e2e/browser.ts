@@ -211,6 +211,9 @@ const ANSWER_MS = 200
 // AniList's API, which a recorded browser answers itself.
 const ANILIST = 'https://graphql.anilist.co/'
 
+// The intro's shatter's file, as the dev server serves it and as a build names it (see open).
+const SHATTER = /\/shatter(\.ts|-[\w-]+\.js)$/
+
 // Where the app's own web fonts are (see Browser.holdFonts).
 const FONTS = new URL('/fonts/', BASE_URL).href
 
@@ -335,6 +338,8 @@ export class Browser {
   #failing: RegExp | null = null
   #holding: RegExp | null = null
   #heldOwn = new Map<string, () => Promise<unknown>>()
+  // Whether the intro's shatter may load (see open).
+  #shatter: boolean
   #answering = new Set<Promise<unknown>>()
   // Requests a recorded browser had no recording for, until waitFor() or close() throws them.
   #misses = new Set<string>()
@@ -353,7 +358,9 @@ export class Browser {
     socket: WebSocket,
     aniList: AniListMode,
     recordings: Recording[] | undefined,
+    shatter: boolean,
   ) {
+    this.#shatter = shatter
     this.#chrome = chrome
     this.profile = profile
     this.#socket = socket
@@ -408,11 +415,19 @@ export class Browser {
    * waitFor() throws, naming it and saying how to record it, or, for a search that went out
    * mid-word, that it needs no recording. Nothing is sent to AniList: Chrome doesn't even resolve
    * its address, so a request that got past the recordings would fail rather than reach it.
+   * The intro's shatter (src/features/shatter) fails to load, as a dropped connection would leave
+   * it, unless `shatter` is true: the page is then the page as it was without it, which every
+   * check but home-shatter.e2e.ts's looks at.
    */
   static async open({
     aniList,
     recordings,
-  }: { aniList?: AniListMode; recordings?: Recording[] } = {}): Promise<Browser> {
+    shatter = false,
+  }: {
+    aniList?: AniListMode
+    recordings?: Recording[]
+    shatter?: boolean
+  } = {}): Promise<Browser> {
     const mode = modeOf(aniList)
     const chromeBin = process.env.CHROME_BIN
     if (!chromeBin || !existsSync(chromeBin))
@@ -457,10 +472,10 @@ export class Browser {
           once: true,
         })
       })
-      const browser = new Browser(chrome, profile, socket, mode, recordings)
+      const browser = new Browser(chrome, profile, socket, mode, recordings, shatter)
       await browser.send('Page.enable')
       await browser.send('Runtime.enable')
-      if (mode === 'recorded') await browser.#intercept()
+      await browser.#intercept()
       return browser
     } catch (error) {
       await stop(chrome, profile)
@@ -780,6 +795,12 @@ export class Browser {
   #paused(params: any) {
     const { requestId, request, responseStatusCode, responseErrorReason } = params
     const go = () => this.send('Fetch.continueRequest', { requestId }).catch(() => {})
+    if (!this.#shatter && SHATTER.test(new URL(request.url).pathname)) {
+      void this.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' }).catch(
+        () => {},
+      )
+      return
+    }
     if (
       (this.#failing || this.#holding) &&
       !request.url.startsWith(ANILIST) &&
@@ -972,6 +993,12 @@ export class Browser {
       ...(!recorded && this.#rewrite ? [{ urlPattern, requestStage: 'Response' }] : []),
     ]
     if (this.#fontsHeld) patterns.push({ urlPattern: `${FONTS}*`, requestStage: 'Request' })
+    // The shatter's file, which fails unless the check lets it load (see open).
+    if (!this.#shatter)
+      patterns.push(
+        { urlPattern: '*/shatter.ts*', requestStage: 'Request' },
+        { urlPattern: '*/shatter-*.js*', requestStage: 'Request' },
+      )
     // Every request of the page's own, which #paused fails, holds or lets go.
     if (this.#failing || this.#holding) patterns.push({ urlPattern: '*', requestStage: 'Request' })
     // Answers still being rewritten go through first: switching interception off drops them.

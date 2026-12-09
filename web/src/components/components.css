@@ -752,6 +752,42 @@ img[data-broken] {
   }
 }
 
+/* ---------- Shatter: the intro's cards breaking into trending's panels ----------
+   features/shatter draws the shards on a layer of its own over the page, .ab-shatter, and shows
+   each panel it has taken (data-land="morph", see lib/landing.ts) by --shatter-o (its opacity),
+   --shatter-t (its transform) and --shatter-sp (its speed lines) as its shard comes in. Only with
+   motion allowed, on a screen, with no contrast theme: printed, with motion reduced, or in a
+   contrast theme, the layer goes, and every card and panel shows, whole and in its place. */
+.ab-shatter {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-motion='reduce'])) {
+    @media screen and (forced-colors: none) {
+      .ab-shatter {
+        display: block;
+      }
+
+      /* The fan's cards give way to their shards once the page has scrolled. */
+      .ab-intro-art[data-shattered] .ab-intro-cover {
+        opacity: 0;
+      }
+
+      /* Turned as it slams in, a panel stops scroll anchoring, as one landing does (see Landing). */
+      .ab-panel[data-land='morph'] {
+        opacity: var(--shatter-o, 0);
+        overflow-anchor: none;
+        transform: var(--shatter-t, none);
+      }
+
+      .ab-panel[data-land='morph'] .ab-link:not(:hover, :focus-visible) .ab-speed {
+        opacity: var(--shatter-sp, 0);
+      }
+    }
+  }
+}
+
 /* ---------- Refinements: splash caption, diagonal cut, phone panels ---------- */
 @media (min-width: 900px) {
   .ab-splash .ab-caption {

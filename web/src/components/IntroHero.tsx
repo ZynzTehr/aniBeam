@@ -49,6 +49,7 @@ export function IntroHero({
           // The frame holds the cover's place in its title's color, as a trending panel does.
           <span
             key={media.id}
+            data-id={media.id}
             className="ab-intro-cover"
             style={{ ...accentVars(media.coverImage.color), ...cssVars({ '--i': i }) }}
           >

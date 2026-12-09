@@ -313,14 +313,15 @@ Each part of the production build, compressed with Brotli at quality 11, against
 
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
-| The JS every visit loads                     | 95,259 of 95,450 B |
-| The CSS                                      | 13,256 of 13,300 B |
+| The JS every visit loads                     | 95,716 of 95,750 B |
+| The CSS                                      | 13,362 of 13,400 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
 | My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
 | The chat, a file of its own                  | 23,347 of 23,400 B |
 | The chat's CSS, a file of its own            | 3,457 of 3,500 B   |
 | The sign-in, a file of its own               | 24,720 of 24,750 B |
+| The home page's shatter, a file of its own   | 4,821 of 4,850 B   |
 | Every other file                             | 450 of 500 B       |
 
 ## Notes
@@ -484,6 +485,12 @@ The gacha took the JS every visit loads from 93,711 to 94,504 B, 793 B more (the
 Parts of the page land once, as they scroll into view: the trending panels, the decade and search cards, the pull machine and the section headings. The intro, the splash cover's drift, the title card and the pull's reveal play as before. A part waits, see-through in its place, until 15% of it shows, then slams in: a trending panel as solid ink from 1.14 times its size and turned 2.5 degrees, then its ink wipes off, its cover settles and its caption pops; a card pops in; the machine drops in; a heading's sound effect booms. Parts that come into view together land one after another, in reading order, 90 ms apart (cards 60 ms), and a card scrolled into view sideways lands then. After that nothing moves again: scrolling back replays nothing, and neither does a refresh that moves a panel. Keyboard focus lands a part at once, but a heading reached through a header link or an intro button, or handed focus by Try again, booms as it takes focus, and a printed page shows every part. Under reduced motion, from the device or the switch, nothing waits and nothing moves.
 
 `web/src/lib/landing.ts` decides when: one IntersectionObserver, a MutationObserver that finds parts as titles load and lists change (before the browser draws them), and a focus listener. Each part carries `data-land`: `wait`, `go` while its slam plays, then `done`, with no animation left. The Landing section of `web/src/components/components.css` does the moving, inside the motion gate. The knobs, `--slam-scale`, `--slam-tilt` and `--slam-stagger`, are tokens in `web/src/styles/index.css`. A part showing by less than 15% lands once it has stayed in view 0.2 s, and a part lands as it shows below the sticky header, not under it, or at the screen's top while a phone's header is hidden. `web/e2e/landing.e2e.ts` checks it: nothing 15% on screen waits, a sliver lands after a moment, each part slams once and shows in time, nothing replays, reduced motion hides nothing, no part's box moves and the visitor's place holds as content arrives above, a phone never widens, nothing is drawn before it is marked, focus and print see every part, and the empty panels that hold the titles' place never land.
+
+### The home page's shatter
+
+As the visitor scrolls from the intro down to Trending now, each of the intro's three cards cracks into three shards with a burst. On a screen wider than a phone, one shard of each card flies to a panel in the first row, and the other six drop off the foot of the screen and rise back up inside their own panels as those scroll in, turning from the card's picture into the panel's cover; on a phone the shards fly out sideways above the headline, then rise into their panels the same way. It follows the scrollbar, not a timer, so scrolling back up takes the shards out of the panels and puts the cards back together.
+
+`web/src/features/shatter/shatter.ts` is a file of its own, which a small loader every visit holds (`load.ts`) loads once the page has loaded and the browser is idle, only where the intro shows. It never loads for a visitor who asks for reduced motion, on the device or with the site's switch, who uses a contrast theme, or who has pressed Tab; without it, or should it fail to load, the page is as it was, the panels slamming in as they show. The shards are decoration, drawn on a layer of their own over the page, hidden from screen readers and out of the pointer's way; the panels stay real links in their places, which the shatter only fades and turns (`data-land="morph"`, which the slam leaves alone, see `web/src/lib/landing.ts`). Printed, with motion reduced or in a contrast theme, every card and panel shows. Every browser check but `web/e2e/home-shatter.e2e.ts` runs with the shatter's file failing to load (`Browser.open` in `web/e2e/browser.ts`), so they check the page without it; that file checks the shatter itself.
 
 ### Fonts
 

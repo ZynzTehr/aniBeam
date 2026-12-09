@@ -327,7 +327,10 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // with them gives the old SHA-256.
 // Then the crash screen's buttons starting under its words, as drawn, on a phone too, where the
 // phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
-const SITE_CSS = '91d0190c52db18b3aaa3d832b83467bd50c920e6bd75935934a0e9382196d757'
+// Then the home page's shatter (the user's pick of 2026-12-08): its layer hidden but for a screen
+// with motion allowed and no contrast theme, the fan's cards giving way to their shards, and the
+// panels it takes shown by its custom properties (the Shatter section of components.css).
+const SITE_CSS = '8f480c298c5c1404f95a10699cb4bce2e8e3fc5371a88786e4c60e3da49c7ca7'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -916,21 +919,38 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then round 3: the line over the room's foot drawn over the room's focus ring, and the rest's
 // waiting frame forgotten only in its own callback: the chat 23,347 B and its CSS 3,457 B, within
 // their lines.
+// Then the home page's shatter, the user's pick of 2026-12-08 (the home-morph mockup's idea B), for
+// which the user OK'd raising each line it passes to its measure rounded up to the next 50 B, and a
+// line of its own for its file at its measure rounded up the same way. First the slam leaving out
+// the panels the shatter takes (lib/landing.ts's "morph"), with a part handed back watched afresh:
+// the JS every visit loads 95,448 B, 189 B more, within its 95,450 B. Then the shatter itself, in a
+// file of its own (features/shatter/shatter.ts) that a loader every visit holds (load.ts) loads
+// once the page has loaded and the browser is idle, where the intro shows, never for reduced motion,
+// a contrast theme or a Tab, with each fan card and trending panel marked with its title's id: the
+// JS every visit loads 95,716 B, 268 B more, so 95,750 B (the loader's call alone weighed 109 B;
+// with chat off 95,542 B). Its file 4,821 B, so a line of 4,850 B. Its rules in the site's
+// stylesheet, in the motion gate, on a screen, with no contrast theme: the CSS 13,362 B, 106 B more,
+// so 13,400 B. The shards' own look is written in its code, so it has no stylesheet of its own.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_450,
-  'the CSS': 13_300,
+  'the JS every visit loads': 95_750,
+  'the CSS': 13_400,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
+  'the shatter': 4_850,
   'every other file': 500,
 }
 
 // My List's page, a file of its own (see features/list/page.ts), weighed apart from the samples.
 const LIST_PAGE = 'src/features/list/ListPage.tsx'
+
+// The intro's shatter, a file of its own (see features/shatter/load.ts), loaded once the page has
+// loaded, where the intro shows.
+const SHATTER = 'src/features/shatter/shatter.ts'
 
 // The mood scoring, a file of its own (see features/mood/loadScoring.ts): scoring.ts and the
 // scoring it hands Discover's machine by import(), score.ts and the mood map, weighed apart too.
@@ -986,6 +1006,7 @@ test('the production bundle stays within its byte budget', () => {
     'the chat': 0,
     'the chat’s CSS': 0,
     'the sign-in': 0,
+    'the shatter': 0,
     'every other file': 0,
   }
   // My List's page is loaded only when needed, or once the browser is idle after the list holds a
@@ -1054,6 +1075,29 @@ test('the production bundle stays within its byte budget', () => {
     ],
     `the sign-in must be one file of its own, Firebase in it, loaded by chat's when asked for, with no stylesheet: ${SIGN_IN}`,
   )
+  // The shatter loads once the page has loaded, never with every visit, in a file of its own, which
+  // holds none of the samples, with no stylesheet: its shards' look is written in its code, and
+  // what the site's own stylesheet holds of it is a few rules in its motion gate.
+  const shatter = chunks.filter((chunk) => chunk.moduleIds.map(fromWeb).includes(SHATTER))
+  assert.deepEqual(
+    shatter.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+      'loaded by the code every visit loads': everyVisit(output).some((file) =>
+        file.dynamicImports.includes(chunk.fileName),
+      ),
+    })),
+    [
+      {
+        everyVisit: false,
+        samples: false,
+        css: 0,
+        'loaded by the code every visit loads': true,
+      },
+    ],
+    `the shatter must be one file of its own, loaded only when needed, with no stylesheet: ${SHATTER}`,
+  )
   const chatCss = cssOf(chat[0])
   for (const file of output) {
     if (file.type === 'chunk')
@@ -1068,9 +1112,11 @@ test('the production bundle stays within its byte budget', () => {
                 ? 'the chat'
                 : signIn.includes(file)
                   ? 'the sign-in'
-                  : 'the JS loaded only when needed'
+                  : shatter.includes(file)
+                    ? 'the shatter'
+                    : 'the JS loaded only when needed'
       ] += brotli(
-        loaded.has(file.fileName) || chat.includes(file)
+        loaded.has(file.fileName) || chat.includes(file) || shatter.includes(file)
           ? namesAlike(file.code, output)
           : file.code,
       )
@@ -1091,7 +1137,8 @@ test('the production bundle stays within its byte budget', () => {
       sizes['every other file'] > 200 &&
       sizes['the chat'] > 200 &&
       sizes['the chat’s CSS'] > 200 &&
-      sizes['the sign-in'] > 20_000,
+      sizes['the sign-in'] > 20_000 &&
+      sizes['the shatter'] > 1_000,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
   // And the names it writes alike must be found: the code every visit loads names the chat's file
