@@ -1125,3 +1125,25 @@ test('a returning visit that starts at a title’s address loads the shatter pau
     { covered: { listeners: [], observers: 0, layer: false }, closed: true },
   )
 })
+
+test('with AniList’s covers out of reach, no shard holds a broken or empty picture: each shows its title’s color, as the cards and panels do', async () => {
+  await browser.send('Network.enable')
+  await browser.send('Network.setBlockedURLs', { urls: ['*s4.anilist.co*'] })
+  let pictures: { broken: number; empty: number; shown: number }
+  try {
+    await loadShattered()
+    await scrollTo(Math.round((await gridEnd()) / 3))
+    pictures = await browser.evaluate(`(() => {
+      const imgs = [...document.querySelectorAll('.ab-shatter img')]
+      return {
+        broken: imgs.filter((img) => img.complete && img.getAttribute('src') && img.naturalWidth === 0 && img.checkVisibility({ visibilityProperty: true })).length,
+        empty: imgs.filter((img) => !img.getAttribute('src') && !img.dataset.src).length,
+        shown: document.querySelectorAll('.ab-shatter [data-card][style*="visibility: visible"]').length,
+      }
+    })()`)
+  } finally {
+    await browser.send('Network.setBlockedURLs', { urls: [] })
+  }
+  assert.ok(pictures.shown > 0, 'no shard showed')
+  assert.deepEqual({ broken: pictures.broken, empty: pictures.empty }, { broken: 0, empty: 0 })
+})

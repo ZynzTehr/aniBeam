@@ -154,18 +154,22 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, css: string) {
 }
 
 /**
- * A card's face, or a panel's, as a shard shows it: its picture in an ink frame, on its color. A
- * panel's picture waits (`later`) until the page scrolls (see begin).
+ * A card's face, or a panel's, as a shard shows it: its picture in an ink frame, on its color, or
+ * its color alone with no picture, as a cover that can't load shows (see cover.ts). A panel's
+ * picture waits (`later`) until the page scrolls (see begin).
  */
 function face(src: string, accent: string, later = false) {
   const el = make(
     'span',
     `position:absolute;inset:0;border:var(--border) solid var(--ink);background:${accent};background-clip:padding-box`,
   )
+  if (!src) return el
   const img = make('img', 'display:block;width:100%;height:100%;object-fit:cover')
   img.alt = ''
-  if (src && later) img.dataset.src = src
-  else if (src) img.src = src
+  // Failed, it hides, as every cover does (img[data-broken] in components.css).
+  img.onerror = () => (img.dataset.broken = '')
+  if (later) img.dataset.src = src
+  else img.src = src
   el.append(img)
   return el
 }
