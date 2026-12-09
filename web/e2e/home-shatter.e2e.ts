@@ -156,7 +156,7 @@ const NOT_FOUND = {
 
 let browser: Browser
 before(async () => {
-  browser = await Browser.open({ shatter: true, recordings: [...recordings().values(), NOT_FOUND] })
+  browser = await Browser.open({ recordings: [...recordings().values(), NOT_FOUND] })
   await browser.watchLayoutShifts()
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: WORK })
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: GEOMETRY })
@@ -2051,4 +2051,126 @@ test('the notice for a title that isn’t there pauses the shatter as a card doe
     },
     { covered: { listeners: [], observers: 0, layer: false }, runs: true },
   )
+})
+
+test('with the shatter’s file failing to load, the page is as it was without it: no layer, the cards still, the panels slamming in as they show', async () => {
+  await browser.allowShatter(false)
+  let page: Record<string, unknown>
+  try {
+    const requests = await browser.watchRequests()
+    const from = requests.length
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    assert.ok(
+      await browser.waitFor(
+        `performance.getEntriesByType('resource').some((entry) => ${FILE}.test(new URL(entry.name).pathname))`,
+        15_000,
+      ),
+      'the shatter’s file was never asked for',
+    )
+    await frames()
+    const atTop = await browser.evaluate<string[]>(
+      `[...${GRID}.children].map((li) => li.dataset.land)`,
+    )
+    const failed = requests
+      .slice(from)
+      .filter(({ url }) => FILE.test(new URL(url).pathname))
+      .map(({ error }) => error)
+    // Down through the panels as a visitor scrolls, each slamming in as it shows.
+    const last = await gridEnd()
+    for (let y = 0; y <= last + 150; y += 150) {
+      await scrollTo(Math.min(y, last))
+      assert.ok(await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 5_000))
+    }
+    page = {
+      failed,
+      atTop: [...new Set(atTop)],
+      layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+      landed: await browser.evaluate(
+        `[...${GRID}.children].every((li) => li.dataset.land === 'done' && getComputedStyle(li).opacity === '1')`,
+      ),
+      cards: await browser.evaluate(
+        `[...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity)`,
+      ),
+    }
+  } finally {
+    await browser.allowShatter(true)
+  }
+  assert.deepEqual(page, {
+    failed: ['net::ERR_CONNECTION_REFUSED'],
+    atTop: ['wait'],
+    layer: false,
+    landed: true,
+    cards: ['1', '1', '1'],
+  })
+})
+
+// Every panel wholly in view below the header (with the 24px a landing leaves at the screen's foot)
+// shows whole, still: none stays see-through.
+const allInViewWhole = `(() => {
+  const top = document.querySelector('.ab-top').getBoundingClientRect().bottom
+  return [...${GRID}.children].every((li) => {
+    const r = li.getBoundingClientRect()
+    if (r.top < top || r.bottom > innerHeight - 30) return true
+    return getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none'
+  })
+})()`
+
+test('with the shatter running, wherever a jump, a restored place, a new decade, a turned phone or the menu leaves the page, no panel in view stays see-through', async () => {
+  const seen: Record<string, boolean> = {}
+  // The intro's button to trending, an instant jump past the shards' flights.
+  await loadShattered(DESKTOP, false)
+  await browser.evaluate(
+    `[...document.querySelectorAll('.ab-intro-actions a')].find((a) => a.getAttribute('href') === '#ab-trending').click(); true`,
+  )
+  seen['the intro’s button'] = await browser.waitFor(allInViewWhole, 5_000)
+  // A visit that starts at trending's address.
+  await browser.load({ ...DESKTOP, url: new URL('/#ab-trending', BASE_URL).href })
+  assert.ok(await browser.titlesShown())
+  seen['a visit to /#ab-trending'] = await browser.waitFor(allInViewWhole, 5_000)
+  // Mid-shatter to My List and Back, the browser putting the page back where it was.
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 2))
+  await browser.evaluate(`document.querySelector('.ab-top a[href="/list"]').click(); true`)
+  assert.ok(await browser.waitFor(`document.getElementById('ab-list')`))
+  await browser.evaluate('history.back(); true')
+  assert.ok(await browser.waitFor(`document.querySelector('#ab-trending')`))
+  seen['Back from My List'] = await browser.waitFor(allInViewWhole, 5_000)
+  // Another decade picked mid-shatter.
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 2))
+  await browser.evaluate(`document.querySelector('.ab-eras input[value="1980s"]').click(); true`)
+  seen['another decade'] = await browser.waitFor(allInViewWhole, 5_000)
+  // A phone turned sideways mid-shatter, and its menu opened and closed.
+  await loadShattered(PHONE)
+  await scrollTo(Math.round((await gridEnd()) / 2))
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 844,
+    height: 390,
+    deviceScaleFactor: 2,
+    mobile: true,
+  })
+  seen['a phone turned sideways'] = await browser.waitFor(allInViewWhole, 5_000)
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  })
+  await browser.evaluate(`document.querySelector('.ab-burger').click(); true`)
+  assert.ok(
+    await browser.waitFor(`document.querySelector('dialog.ab-drawer[open]')`, 5_000),
+    'the menu never opened',
+  )
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-drawer[open]')`, 5_000))
+  seen['the menu, opened and closed'] = await browser.waitFor(allInViewWhole, 5_000)
+  assert.deepEqual(seen, {
+    'the intro’s button': true,
+    'a visit to /#ab-trending': true,
+    'Back from My List': true,
+    'another decade': true,
+    'a phone turned sideways': true,
+    'the menu, opened and closed': true,
+  })
 })

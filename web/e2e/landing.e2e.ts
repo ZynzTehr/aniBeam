@@ -15,12 +15,24 @@ after(() => browser?.close())
 // Each check fails on an uncaught exception, or a console error or warning, from the page while it
 // ran (see Browser.problems).
 let problemsBefore = 0
-beforeEach(() => {
+beforeEach(async (t) => {
   problemsBefore = browser.problems.length
+  // These look at the slam on trending's panels, which the home page's shatter takes while it runs
+  // (see src/features/shatter): they look at the page without it, its file failing to load.
+  await browser.allowShatter(!WITHOUT_SHATTER.has(t.name))
 })
 afterEach(() => {
   assert.deepEqual(browser.problems.slice(problemsBefore), [], 'the page reported problems')
 })
+
+const WITHOUT_SHATTER = new Set([
+  'a part below the first screen waits, see-through, and lands as 15% of it shows, with its slam played once',
+  'a panel the hero’s shatter takes is left out of the slam, and handed back waiting, lands as it shows',
+  'the splash panel is done once its slam has played, while its cover still drifts on screen',
+  'a landed panel shows its cover, with no ink block left over it',
+  'scrolling down, up and down again replays nothing, and neither does a moved panel',
+  'no part’s box moves while it lands, and scrolling the whole page shifts it less than 0.1',
+])
 
 const PARTS = `[...document.querySelectorAll(${JSON.stringify(LANDING_PARTS)})]`
 // The keyframes of a slam, and of the page's load-time entrances, which a part must not play at

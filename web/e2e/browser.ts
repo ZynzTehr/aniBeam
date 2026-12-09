@@ -415,14 +415,14 @@ export class Browser {
    * waitFor() throws, naming it and saying how to record it, or, for a search that went out
    * mid-word, that it needs no recording. Nothing is sent to AniList: Chrome doesn't even resolve
    * its address, so a request that got past the recordings would fail rather than reach it.
-   * The intro's shatter (src/features/shatter) fails to load, as a dropped connection would leave
-   * it, unless `shatter` is true: the page is then the page as it was without it, which every
-   * check but home-shatter.e2e.ts's looks at.
+   * The home page's shatter (src/features/shatter) loads as it does for a visitor, unless
+   * `shatter` is false, or allowShatter(false) says so: its file then fails to load, as a dropped
+   * connection would leave it, and the page is the page as it was without it.
    */
   static async open({
     aniList,
     recordings,
-    shatter = false,
+    shatter = true,
   }: {
     aniList?: AniListMode
     recordings?: Recording[]
@@ -747,6 +747,16 @@ export class Browser {
     await this.send('Network.enable')
     await this.send('Network.setCacheDisabled', { cacheDisabled: held })
     if (!held && before) await Promise.all([...before.values()].map((release) => release()))
+    return this.#intercept()
+  }
+
+  /**
+   * Lets the home page's shatter load from now on (`true`), or makes its file fail, as a dropped
+   * connection does (`false`): for a check that looks at the page as it was without it, such as
+   * the slam's own on trending's panels, which the shatter takes while it runs.
+   */
+  async allowShatter(on: boolean) {
+    this.#shatter = on
     return this.#intercept()
   }
 
