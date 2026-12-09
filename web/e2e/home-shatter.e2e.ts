@@ -121,18 +121,22 @@ const GEOMETRY = `(() => {
     const { m, x, y } = drawn(el)
     return [x + m.e, y + m.f]
   }
-  // Points in a fraction of the element's box, moved by d px in its own frame (as a shard's
+  // Points in a fraction of the element's box, moved by dx, dy px in its own frame (as a shard's
   // shadow is, 7px down and right of its piece).
-  window.__outline = (el, points, d = 0) => {
+  window.__outline = (el, points, dx = 0, dy = dx) => {
     const { m, ox, oy, x, y } = drawn(el)
     return points.map(([px, py]) => {
-      const p = m.transformPoint(new DOMPoint(px * el.offsetWidth - ox + d, py * el.offsetHeight - oy + d))
+      const p = m.transformPoint(new DOMPoint(px * el.offsetWidth - ox + dx, py * el.offsetHeight - oy + dy))
       return [x + p.x, y + p.y]
     })
   }
   const clip = (el) => getComputedStyle(el.lastElementChild).clipPath.match(/[-\\d.]+% [-\\d.]+%/g).map((p) => p.split(' ').map((n) => parseFloat(n) / 100))
   window.__piece = (el) => window.__outline(el, clip(el))
-  window.__shadow = (el) => window.__outline(el, clip(el), 7)
+  // The shadow by where it is drawn, its own translate read from Chrome.
+  window.__shadow = (el) => {
+    const [dx, dy = dx] = getComputedStyle(el.firstElementChild).translate.split(' ').map(parseFloat)
+    return window.__outline(el, clip(el), dx || 0, dy || 0)
+  }
   const inside = ([x, y], poly) => {
     let c = false
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
