@@ -55,8 +55,33 @@ const WORK = `(() => {
     if (ours()) work.queries++
     return media.call(window, query)
   }
+  // Layout read by the shatter's file while a check watches (work.watching): offsets and boxes.
+  const read = (proto, name) => {
+    const was = Object.getOwnPropertyDescriptor(proto, name)
+    if (typeof was.value === 'function')
+      proto[name] = function (...args) {
+        if (work.watching && ours()) work.reads++
+        return was.value.apply(this, args)
+      }
+    else
+      Object.defineProperty(proto, name, { ...was, get() {
+        if (work.watching && ours()) work.reads++
+        return was.get.call(this)
+      } })
+  }
+  for (const name of ['offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight', 'offsetParent']) read(HTMLElement.prototype, name)
+  for (const name of ['clientWidth', 'clientHeight', 'scrollHeight', 'getBoundingClientRect']) read(Element.prototype, name)
+  read(Range.prototype, 'getBoundingClientRect')
   for (const name of ['IntersectionObserver', 'ResizeObserver', 'MutationObserver']) {
-    const proto = window[name].prototype
+    // Each time an observer the shatter made calls it back.
+    const Base = window[name]
+    window[name] = class extends Base {
+      constructor(callback, options) {
+        const mine = ours()
+        super(mine ? (...args) => { work.calls++; return callback(...args) } : callback, options)
+      }
+    }
+    const proto = Base.prototype
     const observe = proto.observe
     const disconnect = proto.disconnect
     proto.observe = function (...args) {
@@ -1839,4 +1864,40 @@ test('past the panels, the footer’s Reduce motion switch, the device’s setti
   }
   const gone = { layer: false, taken: 0 }
   assert.deepEqual(seen, { 'the switch': gone, 'the device': gone, 'a contrast theme': gone })
+})
+
+test('past its last landing the shatter does nothing: no scroll heard, no frame, no observer called back, no layout read, while the page below it changes', async () => {
+  await loadShattered()
+  const last = Math.max(...(await landings()).map(({ at }) => at.s))
+  // The first scroll past the last landing.
+  await scrollTo(last + 1)
+  const quiet = `![...window.__shatterWork.listeners.values()].some((list) => [...list.keys()].some((key) => key.startsWith('scroll')))`
+  assert.ok(await browser.waitFor(quiet, 3_000), 'the scroll still heard past the last landing')
+  await frames()
+  await browser.evaluate(
+    'Object.assign(window.__shatterWork, { frames: 0, calls: 0, reads: 0, watching: true }); true',
+  )
+  // Below, the page changes: the decades land as they show, and another decade is picked.
+  const bottom = await browser.evaluate<number>(
+    'document.documentElement.scrollHeight - innerHeight',
+  )
+  for (let y = last + 1; y <= bottom; y += 200) {
+    await scrollTo(y)
+    await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 3_000)
+  }
+  const strip = `[...document.querySelectorAll('[aria-labelledby="decades"] .ab-strip-row:not([aria-hidden]) .ab-strip-panel[href]')].map((a) => a.getAttribute('href')).join()`
+  const before = await browser.evaluate<string>(strip)
+  await browser.evaluate(`document.querySelector('.ab-eras input[value="1980s"]').click(); true`)
+  assert.ok(
+    await browser.waitFor(`${strip} !== ${JSON.stringify(before)} && ${strip} !== ''`, 10_000),
+    'the 1980s never showed',
+  )
+  await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 3_000)
+  await frames()
+  const past = await browser.evaluate<Record<string, unknown>>(`(() => {
+    const work = window.__shatterWork
+    work.watching = false
+    return { frames: work.frames, calls: work.calls, reads: work.reads, scroll: !(${quiet}) }
+  })()`)
+  assert.deepEqual(past, { frames: 0, calls: 0, reads: 0, scroll: false })
 })

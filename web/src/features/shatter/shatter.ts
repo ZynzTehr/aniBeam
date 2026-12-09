@@ -280,7 +280,7 @@ export function startShatter(covered: boolean): Shatter {
     }
   }
   const sizeNow = () =>
-    `${main?.offsetWidth} ${main?.offsetHeight} ${header?.offsetHeight} ${innerHeight}`
+    `${main?.offsetWidth} ${document.querySelector('.ab-intro')?.clientHeight} ${gridOf()?.offsetTop} ${gridOf()?.offsetHeight} ${header?.offsetHeight} ${innerHeight}`
   // Whatever goes wrong in here, the page is left as it is without the shatter, every panel whole,
   // and the error reported as any uncaught one is.
   const safely =
@@ -869,13 +869,21 @@ export function startShatter(covered: boolean): Shatter {
     if (!layer.isConnected) document.body.append(layer)
     plan()
     if (ended) return
-    if (main)
-      changes.observe(main, {
+    // Only what it is made of, and what sets where that sits: the intro, trending's section and
+    // the header. The page below them (the pull, the decades) can change all it likes, past the
+    // panels too, and the shatter hears none of it.
+    const parts = [
+      document.querySelector('.ab-intro'),
+      document.getElementById('ab-trending')?.parentElement,
+    ].filter((part): part is HTMLElement => Boolean(part))
+    for (const part of parts) {
+      changes.observe(part, {
         childList: true,
         subtree: true,
         attributeFilter: ['data-land', 'src'],
       })
-    if (main) sizes.observe(main)
+      sizes.observe(part)
+    }
     if (header) sizes.observe(header)
     past.observe(sentinel)
     // The intro's words rise into place as it first shows: measured mid-rise, what a shard keeps
