@@ -337,6 +337,12 @@ export function startShatter(covered: boolean): Shatter {
       return
     }
     taken = true
+    // A panel's picture changes after the plan that saw it as the window crosses 900px (its
+    // <source> swaps the banner in): planned again once it has come.
+    for (const panel of panels) {
+      const img = panel.querySelector('img')
+      if (img) img.addEventListener('load', recheck)
+    }
     const vh = innerHeight
     const vw = document.documentElement.clientWidth
     const topH = header?.offsetHeight ?? 0
@@ -813,6 +819,9 @@ export function startShatter(covered: boolean): Shatter {
       delete img.dataset.src
     }
   }
+  const recheck = safely(() => {
+    if (observing && page().seen !== seen) plan()
+  })
   // A picture a shard waits for draws a frame as it comes in, past the panels too.
   const kick = () => {
     if (observing && !frame) frame = requestAnimationFrame(drawn)
@@ -914,6 +923,8 @@ export function startShatter(covered: boolean): Shatter {
       img.removeEventListener('error', kick)
     }
     pictures.clear()
+    for (const img of document.querySelectorAll('.ab-panel img'))
+      img.removeEventListener('load', recheck)
   }
   const start = safely(run)
   if (!covered) start()

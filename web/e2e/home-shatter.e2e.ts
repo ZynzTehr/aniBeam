@@ -1722,3 +1722,36 @@ test('a frame the shatter asked for before it ends draws nothing after it, past 
   }
   assert.deepEqual(await ran, { ended: true, after: 0 })
 })
+
+test('crossing 900px, the shard landing in panel 1 turns into the picture the panel then shows, and lands', async () => {
+  // Lower covers, lazy, may not be asked for yet in this taller grid.
+  await loadShattered({ width: 860, height: 900 }, false)
+  const first = (await snapshot()).panels[0].id
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  assert.ok(
+    await browser.waitFor(
+      `(() => { const img = ${GRID}.firstElementChild.querySelector('img'); return /\\/banner\\//.test(img.currentSrc) && img.complete })()`,
+      15_000,
+    ),
+    'panel 1 never showed its banner',
+  )
+  assert.ok(
+    await browser.waitFor(
+      `[...${GRID}.querySelectorAll('img')].every((img) => img.complete)`,
+      30_000,
+    ),
+    'the panels’ covers never came',
+  )
+  await frames()
+  const turns = await browser.evaluate(`(() => {
+    const img = document.querySelector('.ab-shatter [data-panel="${first}"] [data-dst] img')
+    return img ? (img.getAttribute('src') || img.dataset.src) === ${GRID}.firstElementChild.querySelector('img').currentSrc : 'nothing'
+  })()`)
+  const landed = (await landings()).some(({ id }) => id === first)
+  assert.deepEqual({ turns, landed }, { turns: true, landed: true })
+})
