@@ -8,6 +8,7 @@ import type { Account } from '../signin/account.ts'
 import { loadAccount, meOf, remember, remembered } from './account.ts'
 import { chatServer } from './address.ts'
 import { Composer } from './Composer.tsx'
+import { keepInView } from './fit.ts'
 import type { Me } from './me.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
@@ -147,6 +148,13 @@ export function ChatScene({
       closing.disconnect()
       release()
     }
+  }, [])
+  // The card at rest while the scene shows (fit.ts): the window's height, or the part of the page
+  // in view while an iPhone leaves it scrolled once its keyboard has closed, whatever took focus
+  // from the text box. Gone with the scene, as by Details, it leaves the card as chat.css sizes it.
+  useLayoutEffect(() => {
+    const card = scene.current?.closest('dialog')
+    return card ? keepInView(card) : undefined
   }, [])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
   // Android's keyboard fit, which shrinks the page as the keyboard opens (interactive-widget, D11

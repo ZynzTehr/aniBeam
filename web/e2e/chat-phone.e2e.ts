@@ -98,7 +98,8 @@ const STUB = `(() => {
     get width() { return innerWidth },
     get height() { return up ? up.height : innerHeight },
     get offsetTop() { return up ? up.offsetTop : 0 },
-    offsetLeft: 0, pageLeft: 0, scale: 1,
+    get scale() { return up?.scale ?? 1 },
+    offsetLeft: 0, pageLeft: 0,
     get pageTop() { return view.offsetTop + scrollY },
     addEventListener: (type, listener) => heard[type]?.add(listener),
     removeEventListener: (type, listener) => heard[type]?.delete(listener),
@@ -108,6 +109,16 @@ const STUB = `(() => {
     },
     move(height, offsetTop) {
       up = { height, offsetTop }
+      view.tell()
+    },
+    // The part in view scrolls, as tall as it was: a scroll event alone.
+    scroll(offsetTop) {
+      up = { height: view.height, offsetTop, scale: view.scale }
+      for (const listener of [...heard.scroll]) listener(new Event('scroll'))
+    },
+    // A pinch-zoom: the part in view smaller by the scale.
+    zoom(scale, offsetTop) {
+      up = { height: innerHeight / scale, offsetTop, scale }
       view.tell()
     },
     down() {
@@ -976,41 +987,127 @@ test('a press on Post, a tap or a mouse’s, posts the message and leaves focus 
   assert.deepEqual(seen, { tap: { focus: true, fits: true }, mouse: { focus: true, fits: true } })
 })
 
-test('as the keyboard closes with the part of the page in view still scrolled, as iOS 26 can leave it, the card takes that offset once; a text box gone while that wait is on leaves nothing listening to the visual viewport', async () => {
+test('at rest, with no text box followed, the card takes the part of the page in view while an iPhone leaves it scrolled down (iOS 26), whatever took focus from the text box: a room tapped while typing, JUMP’s Go, Details and back to chat; it lets go as the part in view scrolls back; a pinch-zoom is left alone; and nothing listens once the card closes, however often the text box took focus again', async () => {
   await room(390, 844)
   await signIn('niko')
-  const listening = () => browser.evaluate<number>('abView.listening()')
-  const seen: Record<string, unknown> = {}
-  await browser.evaluate(`${BOX}.focus(); true`)
-  await keyboard(508, 180)
-  seen.following = await listening()
-  await browser.evaluate(`document.activeElement.blur(); true`)
-  await browser.evaluate(FRAMES)
-  seen.waiting = await listening()
-  // The keyboard closes, the part in view left 120 px down the page.
-  await browser.evaluate(`abView.move(844, 120); true`)
-  await browser.evaluate(FRAMES)
-  seen.settled = await browser.evaluate(
-    `({ top: ${CARD}.style.top, height: ${CARD}.style.height, listening: abView.listening() })`,
-  )
-  await keyboardDown()
-  // Again, and the composer goes mid-wait, as another room is picked: nothing listens on.
-  await browser.evaluate(`${BOX}.focus(); true`)
-  await keyboard(508, 180)
-  await browser.evaluate(`document.activeElement.blur(); true`)
-  await browser.evaluate(`document.querySelector('.ab-chat-tile[data-at="1177"]').click(); true`)
+  // The scene again, so that its rest listens to the stand-in, which came after it.
+  await browser.evaluate(`document.querySelector('.ab-chat-bar > .ab-chat-chip').click(); true`)
+  await press('Chat about it')
+  // Details took the room out of the address: the strip picks it again.
   assert.ok(
-    await browser.waitFor(`${SCENE}?.dataset.room === 'anime:1:ep:1177'`, 10_000),
-    'episode 1177 never opened',
+    await browser.waitFor(`document.querySelector('.ab-chat-tile[data-at="1178"]')`, 10_000),
   )
+  await browser.evaluate(`document.querySelector('.ab-chat-tile[data-at="1178"]').click(); true`)
+  assert.ok(
+    await browser.waitFor(`${BOX} && document.querySelector('.ab-chat-room[data-live]')`, 10_000),
+    'no composer back in chat',
+  )
+  const listening = () => browser.evaluate<number>('abView.listening()')
+  const card = () =>
+    browser.evaluate<{ top: string; height: string }>(
+      `({ top: ${CARD}.style.top, height: ${CARD}.style.height })`,
+    )
+  const STUCK = { top: '120px', height: '844px' }
+  const FREE = { top: '', height: '' }
+  /** The keyboard closes, the part in view left 120 px down the page. */
+  const stuck = async () => {
+    await browser.evaluate(`abView.move(844, 120); true`)
+    await browser.evaluate(FRAMES)
+  }
+  /** It scrolls back: a scroll event alone. */
+  const unstuck = async () => {
+    await browser.evaluate(`abView.scroll(0); true`)
+    await browser.evaluate(FRAMES)
+  }
+  /** A real press, a mouse's, at the middle of the part `selector` names. */
+  const pressOn = async (selector: string) => {
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+      const { left, right, top, bottom } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+      return { x: (left + right) / 2, y: (top + bottom) / 2 }
+    })()`)
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await browser.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 })
+  }
+  const seen: Record<string, unknown> = {}
+  const want: Record<string, unknown> = {}
+  // The scene's rest listens to resizes and scrolls; a text box followed, two more; the same
+  // after it loses focus and takes it again with the keyboard still up.
+  seen['listening, at rest'] = await listening()
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await keyboard(508, 180)
+  seen['listening, typing'] = await listening()
+  await browser.evaluate(`document.activeElement.blur(); true`)
   await browser.evaluate(FRAMES)
-  seen.gone = await listening()
-  assert.deepEqual(seen, {
-    following: 2,
-    waiting: 1,
-    settled: { top: '120px', height: '844px', listening: 0 },
-    gone: 0,
+  seen['listening, focus gone'] = await listening()
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await browser.evaluate(FRAMES)
+  seen['listening, focus back'] = await listening()
+  Object.assign(want, {
+    'listening, at rest': 2,
+    'listening, typing': 4,
+    'listening, focus gone': 2,
+    'listening, focus back': 4,
   })
+
+  // A room pressed while typing (General, pinned, never under the row's arrows): the composer
+  // goes with its room.
+  await pressOn('.ab-chat-general')
+  assert.ok(
+    await browser.waitFor(`${SCENE}?.dataset.room === 'anime:1:all'`, 10_000),
+    'General never opened',
+  )
+  await stuck()
+  seen['a room tapped while typing'] = await card()
+  await unstuck()
+  seen['scrolled back'] = await card()
+  Object.assign(want, { 'a room tapped while typing': STUCK, 'scrolled back': FREE })
+
+  // JUMP's Go: the balloon goes with its box.
+  await browser.evaluate(`document.querySelector('.ab-chat-jump').click(); true`)
+  assert.ok(await browser.waitFor(`document.activeElement?.id === 'ab-chat-number'`, 5000))
+  await keyboard(508, 180)
+  await browser.send('Input.insertText', { text: '5' })
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(`${SCENE}?.dataset.room === 'anime:1:ep:5'`, 10_000),
+    'Go never opened episode 5',
+  )
+  await stuck()
+  seen['JUMP’s Go'] = await card()
+  await unstuck()
+  want['JUMP’s Go'] = STUCK
+
+  // Details, typing: the scene goes, and the details keep no fit; back to chat, the scene's rest
+  // takes the part in view again.
+  await browser.evaluate(`${BOX}.focus(); true`)
+  await keyboard(508, 180)
+  await browser.evaluate(`document.querySelector('.ab-chat-bar > .ab-chat-chip').focus(); true`)
+  await browser.press('Enter')
+  assert.ok(await browser.waitFor(`!${SCENE}`, 5000), 'Details left the scene')
+  await stuck()
+  seen.details = await card()
+  await press('Chat about it')
+  assert.ok(await browser.waitFor(SCENE, 10_000), 'Chat about it opened no scene')
+  await browser.evaluate(FRAMES)
+  seen['back to chat'] = await card()
+  await unstuck()
+  Object.assign(want, { details: FREE, 'back to chat': STUCK })
+
+  // A pinch-zoom moves the part in view, and the card stays.
+  await browser.evaluate(`abView.zoom(2, 300); true`)
+  await browser.evaluate(FRAMES)
+  seen.zoomed = await card()
+  await browser.evaluate(`abView.zoom(1, 0); true`)
+  await browser.evaluate(FRAMES)
+  want.zoomed = FREE
+
+  // Closed: nothing listens on.
+  await browser.evaluate(`${CLOSE}.click(); true`)
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5000))
+  await browser.evaluate(FRAMES)
+  seen.closed = await listening()
+  want.closed = 0
+  assert.deepEqual(seen, want)
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names

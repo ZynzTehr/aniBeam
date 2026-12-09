@@ -901,6 +901,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // CSS 3,436 B, 42 B more, so 3,450 B, the first 50 B step over it. Over the change and its first
 // review, the chat 22,905 to 23,245 B (340 B), its CSS 2,766 to 3,436 B (670 B), and the JS every
 // visit loads 95,259 B throughout, with chat off 95,216 B.
+// Then the review's round 2: in place of the text box's one wait for the keyboard to close, the
+// scene's own rest (fit.ts's keepInView), for as long as the scene shows, which keeps the card
+// with the part of the page in view while an iPhone leaves it scrolled at scale 1, whatever took
+// focus from the text box, lets go as it scrolls back, and leaves a pinch-zoom alone: the chat
+// 23,362 B, 117 B more, so 23,400 B, the first 50 B step over it. The JS every visit loads
+// 95,259 B, as before.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -908,7 +914,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_250,
+  'the chat': 23_400,
   'the chat’s CSS': 3_450,
   'the sign-in': 24_750,
   'every other file': 500,
