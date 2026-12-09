@@ -985,6 +985,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then a shard planned again while it waits for its panel's cover waiting out the same second,
 // and taking over the picture it turns into if that is in: its file 5,829 B, 75 B more, so
 // 5,850 B (was 5,800 B).
+// Then each plan letting go of every picture the last listened to (a panel's the page replaced
+// too), and a panel landed before a plan kept landed down to where it landed then: 5,844 B,
+// within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,

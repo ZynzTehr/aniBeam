@@ -1452,7 +1452,8 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
   await browser.forget()
   // And resized: on a short laptop's screen the first row lands later, past where the page is.
   await loadShattered()
-  const first = (await landings()).map(({ at }) => at.s).sort((a, b) => a - b)[0]
+  const landedAt = new Map((await landings()).map(({ id, at }) => [id, at.s]))
+  const first = Math.min(...landedAt.values())
   await scrollTo(first + 20)
   const sized = { before: await wholeNow() }
   await browser.send('Emulation.setDeviceMetricsOverride', {
@@ -1465,6 +1466,17 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
     'new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))), 300))',
   )
   const resized = { ...sized, after: await wholeNow() }
+  // Scrolled back up, above where the page was as it planned again but not above where each
+  // landed, they stay landed.
+  const at = await browser.evaluate<number>('scrollY')
+  const above: Record<string, string[]> = {}
+  for (const y of [at - 1, first + 1]) {
+    await scrollTo(y)
+    const now = await wholeNow()
+    above[`${y - first}px below the first landing`] = sized.before.filter(
+      (id) => landedAt.get(id)! <= y && !now.includes(id),
+    )
+  }
   assert.ok(
     refresh.before.length >= 3 && sized.before.length >= 3,
     'too few panels landed to watch',
@@ -1476,8 +1488,13 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
         slams: refresh.slams,
       },
       resized: { lost: resized.before.filter((id) => !resized.after.includes(id)) },
+      above,
     },
-    { refresh: { lost: [], slams: 0 }, resized: { lost: [] } },
+    {
+      refresh: { lost: [], slams: 0 },
+      resized: { lost: [] },
+      above: Object.fromEntries(Object.keys(above).map((key) => [key, []])),
+    },
   )
 })
 
@@ -1876,6 +1893,50 @@ test('planned again and again, as a window resized frame by frame, the shatter k
   const after = await browser.evaluate<number>('window.__shatterWork.pictures.size')
   assert.ok(once > 0, 'the shatter listened to no picture')
   assert.ok(after <= once + 9, `listening to ${after} pictures after 20 plans, ${once} after one`)
+})
+
+test('planning again, the shatter lets go of every picture it listened to, a panel’s the page has replaced too', async () => {
+  // The fifth panel's cover held, so the shatter listens for it on the panel's own picture.
+  const { trending } = JSON.parse(
+    readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
+  ).body.data
+  const fifth: Media = trending.media[4]
+  const id = String(fifth.id)
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(
+    new RegExp(`^${fifth.coverImage.extraLarge.replace(/[.?/]/g, '\\$&')}$`),
+  )
+  let listened: { before: boolean; after: boolean; gone: number }
+  try {
+    await loadShattered(DESKTOP, false)
+    await scrollTo(Math.round((await gridEnd()) / 3))
+    const before = await browser.evaluate<boolean>(
+      `window.__shatterWork.pictures.has(window.__oldPicture = ${GRID}.querySelector('[data-id="${id}"] img'))`,
+    )
+    // The page puts another picture in its place, as a title's changing cover does: the shatter
+    // plans again.
+    await browser.evaluate(`(() => {
+      document.querySelector('.ab-shatter [data-card]').dataset.old = ''
+      const img = document.createElement('img')
+      img.alt = ''
+      img.src = ${JSON.stringify(trending.media[0].coverImage.extraLarge)}
+      window.__oldPicture.replaceWith(img)
+      return true
+    })()`)
+    assert.ok(
+      await browser.waitFor(`!document.querySelector('.ab-shatter [data-old]')`, 3_000),
+      'the shatter never planned again',
+    )
+    listened = await browser.evaluate(`({
+      before: ${before},
+      after: window.__shatterWork.pictures.has(window.__oldPicture),
+      gone: [...window.__shatterWork.pictures].filter((img) => !img.isConnected).length,
+    })`)
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.deepEqual(listened, { before: true, after: false, gone: 0 })
 })
 
 test('the panels a card without a panel leaves to the slam land without the shatter planning again', async () => {

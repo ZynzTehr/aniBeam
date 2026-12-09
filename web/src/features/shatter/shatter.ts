@@ -2,9 +2,9 @@ import { reducedMotion, watchDeviceMotion } from '../../lib/motion.ts'
 
 // The intro's cover fan breaking into trending's panels (the home-morph mockup's idea B, Shatter,
 // the user's pick): as the visitor scrolls from the intro down to "Trending now", each of the fan's
-// cards cracks into three shards with an impact burst. Wider than a phone, one shard of each card
-// flies to its panel in the first row, and the other six drop off the foot of the screen and rise
-// back up inside their own panel as it scrolls in, turning from the shard's picture into the
+// cards cracks into three shards with an impact burst. Wider than a phone, the shards whose panels
+// are in the first row fly straight to them, and the others drop off the foot of the screen and
+// rise back up inside their own panel as it scrolls in, turning from the shard's picture into the
 // panel's cover; on a phone the shards fly out sideways above the headline, then rise into their
 // panels the same way. Everything follows the scrollbar: where each shard is, and how far each
 // panel has slammed in, is worked out from the page's scroll alone, so scrolling back up takes the
@@ -56,8 +56,17 @@ type Flyer = {
   dst: HTMLElement | null
   dv: number
 }
-/** A panel a shard flies into: how far along its shard is at a scroll, 0 to 1, and as last drawn. */
-type Target = { panel: HTMLElement; role: (s: number) => number; u: number; drawn: string }
+/**
+ * A panel a shard flies into: how far along its shard is at a scroll, 0 to 1, the scroll from which
+ * it shows whole (L), and what was last written to it.
+ */
+type Target = {
+  panel: HTMLElement
+  role: (s: number) => number
+  u: number
+  L: number
+  written: string
+}
 
 // From 821px the fan sits beside the headline; on a phone, above it (components.css, Intro).
 const PHONE = '(max-width: 820px)'
@@ -263,8 +272,10 @@ export function startShatter(covered: boolean): Shatter {
   let stopMotion = () => {}
   // Whether the page has scrolled since the shatter began (see begin).
   let begun = false
-  // The pictures listened to for coming in (see waitFor).
+  // The pictures listened to for coming in (see waitFor), and the panels' pictures listened to for
+  // a new picture (see plan).
   const pictures = new Set<HTMLImageElement>()
+  const panelPictures = new Set<HTMLImageElement>()
   // When each shard began to wait for its panel's cover, by panel and picture (see hold): planned
   // again, it waits out the same second.
   const waits = new Map<string, number>()
@@ -325,13 +336,9 @@ export function startShatter(covered: boolean): Shatter {
 
   // ---------- Planning: measures the page and makes the burst and the shards ----------
   function plan() {
-    // The last plan's shards go: what listened to their pictures goes with them.
-    for (const img of pictures)
-      if (layer.contains(img)) {
-        img.removeEventListener('load', kick)
-        img.removeEventListener('error', kick)
-        pictures.delete(img)
-      }
+    // What the last plan listened to goes: its shards' pictures, and the panels' it listened to,
+    // which the page may have replaced since. This plan listens again to those it needs.
+    release()
     // The pictures the last plan's shards turn into that are in, which this plan's shards take
     // over: planned again, a shard never shows its card's picture while its own comes again.
     const ready = new Map<string, HTMLImageElement>()
@@ -354,7 +361,8 @@ export function startShatter(covered: boolean): Shatter {
     // <source> swaps the banner in): planned again once it has come.
     for (const panel of panels) {
       const img = panel.querySelector('img')
-      if (img) img.addEventListener('load', recheck)
+      img?.addEventListener('load', recheck)
+      if (img) panelPictures.add(img)
     }
     const vh = innerHeight
     const vw = document.documentElement.clientWidth
@@ -578,6 +586,8 @@ export function startShatter(covered: boolean): Shatter {
     let last = B * 1.6
 
     const roles = new Map<number, (s: number) => number>()
+    // Each panel's landing scroll, from which it shows whole.
+    const lands = new Map<number, number>()
     const firstRow = T[0].y + T[0].h
     // The first row lands together, once its last panel shows whole and the six have dropped off
     // the screen: a shard on its way down the right, or dropping, never crosses a landed panel.
@@ -707,6 +717,7 @@ export function startShatter(covered: boolean): Shatter {
             return q
           })
           roles.set(j, (s) => (s < B ? 0 : prog(hold(s, B, L), B, L)))
+          lands.set(j, L)
           last = Math.max(last, L)
           return
         }
@@ -735,14 +746,19 @@ export function startShatter(covered: boolean): Shatter {
           return q
         })
         roles.set(j, (s) => (s <= R0 ? 0 : prog(hold(s, R0, L), R0, L)))
+        lands.set(j, L)
         last = Math.max(last, L)
       })
     })
-    // A panel landed before this plan stays landed from where the page is down, whatever its new
-    // shard would do: only scrolling back up above here takes it back.
+    // A panel landed before this plan stays landed from where it landed then (or from where the
+    // page is, if that is higher), whatever its new shard would do: only scrolling back up above
+    // there takes it back, onto its new path. A panel whose landing has moved later, as a shorter
+    // window moves it, thus never fades a pixel above where the page was as it planned again.
     const now = Math.max(0, scrollY)
-    const kept = (j: number) =>
-      (targets.find((target) => target.panel === panels[j])?.u ?? 0) >= 1 ? now : Infinity
+    const kept = (j: number) => {
+      const was = targets.find((target) => target.panel === panels[j])
+      return was && was.u >= 1 ? Math.min(now, was.L) : Infinity
+    }
     for (const f of made) {
       const j = panels.findIndex((panel) => panel.dataset.id === f.el.dataset.panel)
       const from = j < 0 ? Infinity : kept(j)
@@ -767,7 +783,7 @@ export function startShatter(covered: boolean): Shatter {
           return []
         }
         if (panel.dataset.land !== 'morph') panel.dataset.land = 'morph'
-        return [{ panel, role, u: was?.u ?? 0, drawn: '' }]
+        return [{ panel, role, u: was?.u ?? 0, L: Math.min(kept(j), lands.get(j)!), written: '' }]
       }),
     )
   }
@@ -831,9 +847,9 @@ export function startShatter(covered: boolean): Shatter {
     }
     // Showing under half, it lets the pointer through, so blank space opens no title.
     const pe = Number(op) >= 0.5 ? 'auto' : 'none'
-    const drawn = `${op} ${tr} ${sp} ${pe}`
-    if (drawn === target.drawn) return
-    target.drawn = drawn
+    const written = `${op} ${tr} ${sp} ${pe}`
+    if (written === target.written) return
+    target.written = written
     const { style } = target.panel
     style.setProperty(PROPS[0], op)
     style.setProperty(PROPS[1], tr)
@@ -856,7 +872,7 @@ export function startShatter(covered: boolean): Shatter {
   })
   // A picture a shard waits for draws a frame as it comes in, past the panels too.
   const kick = () => {
-    if (observing && !frame) frame = requestAnimationFrame(drawn)
+    if (observing && !frame) frame = requestAnimationFrame(paint)
   }
   function waitFor(img: HTMLImageElement) {
     if (loaded(img) && img.hasAttribute('src')) return
@@ -866,9 +882,9 @@ export function startShatter(covered: boolean): Shatter {
   }
 
   // ---------- Working, and not ----------
-  const drawn = safely(render)
+  const paint = safely(render)
   const scrolled = () => {
-    if (!frame) frame = requestAnimationFrame(drawn)
+    if (!frame) frame = requestAnimationFrame(paint)
   }
   // Motion reduced, by the device or the site's switch, or a contrast theme turned on: the page is
   // as it was, at once (the motion gate has shown the panels already).
@@ -959,13 +975,16 @@ export function startShatter(covered: boolean): Shatter {
       handBack(panel, all || (targets.find((target) => target.panel === panel)?.u ?? 0) > 0)
     flyers = []
     targets = []
+    release()
+  }
+  function release() {
     for (const img of pictures) {
       img.removeEventListener('load', kick)
       img.removeEventListener('error', kick)
     }
     pictures.clear()
-    for (const img of document.querySelectorAll('.ab-panel img'))
-      img.removeEventListener('load', recheck)
+    for (const img of panelPictures) img.removeEventListener('load', recheck)
+    panelPictures.clear()
   }
   const start = safely(run)
   if (!covered) start()
