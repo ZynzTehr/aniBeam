@@ -764,10 +764,11 @@
 }
 
 /* Over the room's foot: Sending, or why a message didn't post. Its status is there all along,
-   empty, so it takes no room and moves nothing as it comes and goes. */
+   empty, so it takes no room and moves nothing as it comes and goes. Over the room's focus ring
+   too (the room's ::after), which would cross its words. */
 .ab-chat-said {
   position: absolute;
-  z-index: 1;
+  z-index: 4;
   right: 0;
   bottom: 100%;
   left: 0;

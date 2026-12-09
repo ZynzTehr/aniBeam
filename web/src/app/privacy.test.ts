@@ -913,6 +913,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 3,500 B, the first 50 B step over it. Over the change and both its reviews, the chat 22,905 to
 // 23,362 B (457 B), its CSS 2,766 to 3,458 B (692 B), the JS every visit loads 95,259 B
 // throughout.
+// Then round 3: the line over the room's foot drawn over the room's focus ring, and the rest's
+// waiting frame forgotten only in its own callback: the chat 23,347 B and its CSS 3,457 B, within
+// their lines.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,

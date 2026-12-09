@@ -67,14 +67,18 @@ export function keepInView(card: HTMLElement) {
   const view = visualViewport
   let frame = 0
   const settle = (blurred = false) => {
-    frame = 0
     if (typing || !view) return
     const plain = Math.abs(view.scale - 1) < 0.01
     if (plain && view.offsetTop > 0) fitTo(card, view)
     else if (plain || blurred) clear(card)
   }
+  // The frame is forgotten in its own callback alone: the hand-over calls settle directly, and a
+  // frame still waiting then must stay cancellable as the scene goes.
   const soon = () => {
-    frame ||= requestAnimationFrame(() => settle())
+    frame ||= requestAnimationFrame(() => {
+      frame = 0
+      settle()
+    })
   }
   view?.addEventListener('resize', soon)
   view?.addEventListener('scroll', soon)

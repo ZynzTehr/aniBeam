@@ -1239,16 +1239,17 @@ test('at rest, with no text box followed, the card takes the part of the page in
   assert.ok(await browser.waitFor(SCENE, 10_000), 'Chat about it opened no scene')
   await browser.evaluate(FRAMES)
   seen['back to chat'] = await card()
-  await unstuck()
   Object.assign(want, { details: FREE, 'back to chat': STUCK })
 
-  // A pinch-zoom moves the part in view, and the card stays.
+  // A pinch-zoom moves the part in view, and the card, still with the part left scrolled, stays
+  // where it was; the zoom undone, back at the page's top, it lets go.
   await browser.evaluate(`abView.zoom(2, 300); true`)
   await browser.evaluate(FRAMES)
   seen.zoomed = await card()
   await browser.evaluate(`abView.zoom(1, 0); true`)
   await browser.evaluate(FRAMES)
-  want.zoomed = FREE
+  seen['zoom undone'] = await card()
+  Object.assign(want, { zoomed: STUCK, 'zoom undone': FREE })
 
   // Closed: nothing listens on.
   await browser.evaluate(`${CLOSE}.click(); true`)
@@ -1257,6 +1258,48 @@ test('at rest, with no text box followed, the card takes the part of the page in
   seen.closed = await listening()
   want.closed = 0
   assert.deepEqual(seen, want)
+})
+
+test('why a message didn’t post, over the room’s foot, shows whole over the room’s focus ring as Shift+Tab takes focus to the list', async () => {
+  await room(390, 844)
+  await signIn('rina')
+  await browser.evaluate(`${BOX}.focus(); true`)
+  for (const character of 'what the fuck was that ending')
+    await browser.send('Input.insertText', { text: character })
+  await browser.press('Enter')
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-chat-said').textContent.includes('Nothing was posted')`,
+      10_000,
+    ),
+    'the message was never refused',
+  )
+  await browser.press('Tab', true)
+  assert.ok(
+    await browser.waitFor(`document.activeElement?.matches('.ab-chat-list:focus-visible')`, 5000),
+    'Shift+Tab didn’t bring focus to the list',
+  )
+  // The ring in RING_COLOUR for the moment; its points that fall on the line must be the line's.
+  const points = await browser.evaluate<[number, number][]>(`(() => {
+    const ring = document.head.appendChild(document.createElement('style'))
+    ring.id = 'ab-ring-colour'
+    ring.textContent = '.ab-chat-room::after { outline-color: ${RING_COLOUR} !important }'
+    const said = document.querySelector('.ab-chat-said').getBoundingClientRect()
+    const list = document.querySelector('.ab-chat-list')
+    return ${PARTS}.ringAt(list, 4, -4).filter(([x, y]) => x > said.left + 2 && x < said.right - 2 && y > said.top + 2 && y < said.bottom - 2)
+  })()`)
+  await browser.evaluate(FRAMES)
+  const colour = await screen()
+  await browser.evaluate(`document.getElementById('ab-ring-colour').remove(); true`)
+  const green = points.filter(([x, y]) => {
+    const [r, g, b] = colour(x, y) ?? [0, 0, 0]
+    return g - Math.max(r, b) > 60
+  })
+  assert.deepEqual(
+    { under: points.length > 0, crossing: green.length },
+    { under: true, crossing: 0 },
+    `the ring crosses the line at ${JSON.stringify(green)}`,
+  )
 })
 
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
