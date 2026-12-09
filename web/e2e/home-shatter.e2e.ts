@@ -987,7 +987,10 @@ test('the covers the shards turn into load only once the page scrolls, and short
       await scrollTo(y)
       empty.push(
         ...(await browser.evaluate<string[]>(
-          `[...${GRID}.children].filter((li) => Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete).map((li) => '${y}px: panel ' + li.dataset.id)`,
+          // Short of where each lands: past it, a panel lands whatever its cover (see the check of
+          // a cover that never comes), as a first row's cover, slow with Chrome's cache skipped,
+          // may.
+          `[...${GRID}.children].filter((li) => ${y} < (${JSON.stringify(Object.fromEntries(landing))})[li.dataset.id] && Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete).map((li) => '${y}px: panel ' + li.dataset.id)`,
         )),
       )
     }
