@@ -1636,3 +1636,50 @@ test('planned again and again, as a window resized frame by frame, the shatter k
   assert.ok(once > 0, 'the shatter listened to no picture')
   assert.ok(after <= once + 9, `listening to ${after} pictures after 20 plans, ${once} after one`)
 })
+
+test('the panels a card without a panel leaves to the slam land without the shatter planning again', async () => {
+  // As in the check of a card whose title has no panel: the fan is the first, fifth and tenth.
+  const small = new Set([1, 2, 3, 5, 6, 7, 8])
+  await browser.forget()
+  await browser.rewriteAniList(({ request, status, body }) => {
+    if (status !== 200 || !request.query.includes('TRENDING_DESC') || !body.data.trending)
+      return null
+    const media = body.data.trending.media.map((one: Media, i: number) =>
+      small.has(i)
+        ? {
+            ...one,
+            coverImage: {
+              ...one.coverImage,
+              extraLarge: one.coverImage.extraLarge.replace('/cover/large/', '/cover/medium/'),
+            },
+          }
+        : one,
+    )
+    return { status, body: { data: { ...body.data, trending: { media } } } }
+  })
+  let plans: number
+  let landed: string[]
+  try {
+    await loadShattered()
+    // Each plan puts new shards in the layer.
+    await browser.evaluate(`(() => {
+      window.__plans = 0
+      new MutationObserver((records) => { if (records.some((record) => record.addedNodes.length > 1)) window.__plans++ }).observe(document.querySelector('.ab-shatter'), { childList: true })
+      return true
+    })()`)
+    const last = await gridEnd()
+    for (let y = 0; y <= last; y += 60) {
+      await scrollTo(y)
+      await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 3_000)
+    }
+    landed = await browser.evaluate<string[]>(
+      `[...${GRID}.children].filter((li) => li.dataset.land === 'done').map((li) => li.dataset.id)`,
+    )
+    plans = await browser.evaluate<number>('window.__plans')
+  } finally {
+    await browser.rewriteAniList(null)
+  }
+  await browser.forget()
+  assert.ok(landed.length >= 3, `only ${landed.length} panels slammed in`)
+  assert.equal(plans, 0, `planned ${plans} times as the slam landed its panels`)
+})

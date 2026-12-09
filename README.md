@@ -321,7 +321,7 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The chat, a file of its own                  | 23,347 of 23,400 B |
 | The chat's CSS, a file of its own            | 3,457 of 3,500 B   |
 | The sign-in, a file of its own               | 24,720 of 24,750 B |
-| The home page's shatter, a file of its own   | 5,554 of 5,600 B   |
+| The home page's shatter, a file of its own   | 5,525 of 5,600 B   |
 | Every other file                             | 450 of 500 B       |
 
 ## Notes

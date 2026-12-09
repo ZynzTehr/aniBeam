@@ -272,8 +272,10 @@ export function startShatter(covered: boolean): Shatter {
     return {
       cards,
       panels,
+      // Only whether the shatter holds a panel: one it handed back is the slam's, whose landing
+      // changes nothing here.
       seen: [...cards, ...panels]
-        .map((el, i) => `${el.dataset.id} ${el.dataset.land} ${pictures[i]}`)
+        .map((el, i) => `${el.dataset.id} ${el.dataset.land === 'morph'} ${pictures[i]}`)
         .join(),
     }
   }

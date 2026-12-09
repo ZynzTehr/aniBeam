@@ -961,6 +961,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // on every visit, so the shatter's own file guards all it does to the page, and the loader none.)
 // Then each plan letting go of the last plan's shards' pictures: its file 5,554 B, 64 B more, so
 // 5,600 B.
+// Then planning again only for a change to the cards, the panels or whether it holds one, not as
+// the slam lands the panels it handed back: 5,525 B, within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
