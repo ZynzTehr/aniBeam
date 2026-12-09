@@ -161,6 +161,18 @@ test('at rest, a pinch-zoom is left alone, the card where it was; and while a te
   assert.deepEqual(page.shown(), {})
 })
 
+test('while a text box is followed, the scene’s rest leaves the card to the follow, whichever of them listened first', (t) => {
+  const page = browser(t)
+  // The follow first, the rest after it, so the rest's frame comes last: it must still keep out.
+  const stop = followKeyboard(page.card)
+  const rest = keepInView(page.card)
+  page.viewport.move(508, 0)
+  page.frame()
+  assert.deepEqual(page.shown(), { top: '0px', height: '508px' })
+  stop()
+  rest()
+})
+
 test('a text box that loses focus hands the card to the scene’s rest a frame later: left scrolled, the card stays with the part in view; zoomed, it takes the window’s height', (t) => {
   const page = browser(t)
   keepInView(page.card)
