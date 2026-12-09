@@ -6,11 +6,14 @@
  *   go    landing: its slam plays, --k steps of the stagger after the first of those landing with
  *         it;
  *   done  landed, with no animation left, so moving it in the page (React reorders keyed items)
- *         replays nothing.
+ *         replays nothing;
+ *   morph a trending panel the hero's shatter has taken (see features/shatter), which shows it as
+ *         its shard comes in with the scroll: left out of the slam, whatever happens to it, until
+ *         the shatter hands it back, waiting or done.
  * Under reduced motion, from the device or the site, the gates show every part as it is, still,
  * whatever its data-land says. This file only decides when; CSS does all the moving.
  */
-export type Land = 'wait' | 'go' | 'done'
+export type Land = 'wait' | 'go' | 'done' | 'morph'
 
 /** How much of a part must show before it lands at once. */
 export const LANDING_RATIO = 0.15
@@ -37,8 +40,10 @@ type Happening = 'found' | 'seen' | 'focused' | 'played'
  * How a part stands after something happens to it. A part waits once found, lands once seen and is
  * done once its slam has played; keyboard focus lands it at once, waiting or mid-slam, so focus
  * never meets a part that is see-through or still moving. A part lands once: nothing takes it back.
+ * A part the shatter has taken stays the shatter's.
  */
 export function landAfter(land: Land | undefined, happening: Happening): Land | undefined {
+  if (land === 'morph') return land
   if (happening === 'focused') return 'done'
   if (happening === 'found') return land ?? 'wait'
   if (happening === 'seen') return land === 'wait' ? 'go' : land
@@ -196,8 +201,23 @@ export function startLanding(selector: string) {
   }
   // A MutationObserver's report comes before the browser draws, so a part that arrives later never
   // shows unmarked (and those there at the start are marked now, before the first frame, see App).
-  const arrivals = new MutationObserver(find)
-  arrivals.observe(document.body, { childList: true, subtree: true })
+  // A part the shatter hands back waiting is watched afresh: an observer already watching it
+  // reports only as it crosses a threshold, so one handed back in view would never land.
+  const arrivals = new MutationObserver((records) => {
+    let handedBack = false
+    for (const { type, target, oldValue } of records)
+      if (type === 'attributes' && oldValue === 'morph') {
+        observer.unobserve(target as Element)
+        handedBack = true
+      }
+    if (handedBack || records.some(({ type }) => type === 'childList')) find()
+  })
+  arrivals.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['data-land'],
+    attributeOldValue: true,
+  })
   find()
   // In the capture phase, so the part has landed before anything on the way handles the focus,
   // such as the strip scrolling the focused card into view. A part that takes focus itself while

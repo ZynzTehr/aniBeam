@@ -505,6 +505,32 @@ test('printed, every part shows, whether it has landed or not', async () => {
   )
 })
 
+test('a panel the hero’s shatter takes is left out of the slam, and handed back waiting, lands as it shows', async () => {
+  // The shatter (see src/features/shatter) takes trending's panels, data-land="morph", and shows
+  // each as its shard comes in: scrolled into view or focused, the slam leaves it be. Handed back
+  // waiting, as the shatter does with a panel no shard reached, it lands as it shows, even handed
+  // back in view, where the observer already watching it has no threshold left to cross.
+  await browser.load()
+  assert.ok(await browser.titlesShown())
+  const panel = (n: number) =>
+    `document.querySelectorAll('.ab-grid:not([aria-hidden]) > .ab-panel')[${n - 1}]`
+  await browser.evaluate(
+    `scrollTo(0, 0); ${panel(2)}.dataset.land = 'morph'; ${panel(5)}.dataset.land = 'morph'; true`,
+  )
+  await frames()
+  await browser.evaluate(`${panel(5)}.scrollIntoView({ block: 'center' }); true`)
+  await sleep(LINGER_MS * 2)
+  const seen = await browser.evaluate<string>(`${panel(5)}.dataset.land`)
+  await browser.evaluate(`${panel(2)}.querySelector('.ab-link').focus(); true`)
+  const focused = await browser.evaluate<string>(`${panel(2)}.dataset.land`)
+  await browser.evaluate(`${panel(5)}.dataset.land = 'wait'; true`)
+  const handedBack = await browser.waitFor(`${panel(5)}.dataset.land === 'done'`, 3_000)
+  assert.deepEqual(
+    { seen, focused, handedBack },
+    { seen: 'morph', focused: 'morph', handedBack: true },
+  )
+})
+
 test('cards landing together, even far along their row, show in full one after another, 60ms apart', async () => {
   // A card's pop starts its place among those landing with it (--k) steps of 60ms after the first:
   // not by how far along the row it is, which left the last cards blank for nearly two seconds. So
