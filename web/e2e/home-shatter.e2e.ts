@@ -528,7 +528,8 @@ test('the panels hold their place and stay links the pointer reaches and focus t
     })()`)
     wrong.push(...missed.map((m) => `${y}px: ${m}`))
   }
-  // Mid-way, a panel's link takes focus, and keeps it, and the page stays where it is.
+  // Mid-way, a panel's link takes focus, and keeps it, and the page stays where it is; focus that
+  // isn't Tab's ends the shatter as Tab does (see the check of focus on a see-through panel).
   await scrollTo(Math.round(last / 2))
   const focused = await browser.evaluate(`(() => {
     const before = scrollY
@@ -548,7 +549,7 @@ test('the panels hold their place and stay links the pointer reaches and focus t
     {
       atStart: { y: 120, focus: true, moved: 0, shifted: 0 },
       wrong: [],
-      focused: { taken: true, kept: true, moved: 0, running: true },
+      focused: { taken: true, kept: true, moved: 0, running: false },
       shifted: 0,
     },
   )
@@ -959,9 +960,10 @@ test('a title’s card stops its work, and closed it picks up where the page is;
   await loadShattered()
   await scrollTo(Math.round((await gridEnd()) / 3))
   const before = await snapshot()
-  // A panel's card, opened from a panel in view.
+  // A title's card, opened from the decade strip, out of view, so focus returns there as it
+  // closes, not to a panel the shatter holds (which ends it, as another check sees).
   await browser.evaluate(
-    `[...${GRID}.querySelectorAll('.ab-link')].find((a) => { const r = a.getBoundingClientRect(); return r.top > 120 && r.bottom < innerHeight }).click(); true`,
+    `document.querySelector('.ab-strip-row .ab-strip-panel[href]').click(); true`,
   )
   assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
   await frames()
@@ -1413,6 +1415,72 @@ test('a cover that never comes holds its shard about a second at most, and not a
       soon: { opacity: '0', whole: false, cover: false, color: true },
       then: { opacity: '1', whole: true, cover: false, color: true },
       past: late.slice(1).map(() => ({ opacity: '1', whole: true, cover: false, color: true })),
+    },
+  )
+})
+
+/**
+ * Scrolls down to where a panel is mid-reveal, seen at least `least` but not whole, and returns its
+ * id; the page is left there.
+ */
+async function midReveal(least: number) {
+  const last = await gridEnd()
+  for (let y = 0; y <= last; y += 5) {
+    await scrollTo(y)
+    const id = await browser.evaluate<string | null>(
+      `[...${GRID}.children].find((li) => { const r = li.getBoundingClientRect(), o = Number(getComputedStyle(li).opacity); return li.dataset.land === 'morph' && o >= ${least} && o < 1 && r.top > 100 && r.bottom < innerHeight - 10 })?.dataset.id ?? null`,
+    )
+    if (id) return id
+  }
+  throw new Error(`no panel mid-reveal, seen at least ${least}`)
+}
+
+const ended = `({
+  layer: Boolean(document.querySelector('.ab-shatter')),
+  panels: [...${GRID}.children].map((li) => li.dataset.land + ' ' + getComputedStyle(li).opacity + ' ' + getComputedStyle(li).transform),
+})`
+
+test('focus that isn’t Tab’s on a panel the shatter holds ends it as Tab does, every panel whole: focus by a script, and focus handed back as a title’s card closes', async () => {
+  // A script's focus, as a screen reader's swipe or voice control moves it.
+  await loadShattered()
+  const first = await midReveal(0.05)
+  const y = await browser.evaluate<number>('scrollY')
+  await browser.evaluate(`${GRID}.querySelector('[data-id="${first}"] .ab-link').focus(); true`)
+  await frames()
+  const scripted = {
+    ...(await browser.evaluate<Record<string, unknown>>(ended)),
+    focus: await browser.evaluate(`document.activeElement.closest('.ab-panel')?.dataset.id`),
+    moved: (await browser.evaluate<number>('scrollY')) - y,
+  }
+  // A title opened from a panel mid-reveal by a click of the mouse, which focuses its link as it
+  // presses, and closed: focus goes back to that panel.
+  await loadShattered()
+  const second = await midReveal(0.5)
+  const [cx, cy] = await browser.evaluate<number[]>(
+    `(() => { const r = ${GRID}.querySelector('[data-id="${second}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`,
+  )
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await browser.send('Input.dispatchMouseEvent', {
+      type,
+      x: cx,
+      y: cy,
+      button: 'left',
+      clickCount: 1,
+    })
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  await frames()
+  const closed = {
+    ...(await browser.evaluate<Record<string, unknown>>(ended)),
+    focus: await browser.evaluate(`document.activeElement.closest('.ab-panel')?.dataset.id`),
+  }
+  const whole = Array(9).fill('done 1 none')
+  assert.deepEqual(
+    { scripted, closed },
+    {
+      scripted: { layer: false, panels: whole, focus: first, moved: 0 },
+      closed: { layer: false, panels: whole, focus: second },
     },
   )
 })

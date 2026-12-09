@@ -945,6 +945,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // and one no shard takes any more handed back whole: 5,323 B, 100 B more, so 5,350 B.
 // Then a shard's wait for its panel's cover ended after a second, or as the page passes where the
 // panel lands: 5,382 B, 59 B more, so 5,400 B.
+// Then focus that isn't Tab's, on a panel the shatter holds, ending it as Tab does, heard by the
+// loader (load.ts): the JS every visit loads 95,686 B, as Brotli packs it, within its 95,750 B;
+// with chat off 95,428 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,

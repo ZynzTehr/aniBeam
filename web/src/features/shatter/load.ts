@@ -13,17 +13,32 @@ const loadShatter = sharedLoad(() => import('./shatter.ts'))
 
 // Set by the visitor's first Tab: from then on, for the rest of the visit, no shatter.
 let keyboard = false
+// The shatter running, if any.
+let running: Shatter | null = null
+
+// Focus that isn't Tab's, on a panel the shatter holds (a screen reader's swipe, voice control, a
+// script, or focus handed back as a title's card closes), ends it as Tab does, every panel whole at
+// once: no panel may hold focus see-through. Heard before anything on the page hears the focus.
+addEventListener(
+  'focusin',
+  (event) => {
+    if ((event.target as Element).closest?.('[data-land="morph"]')) {
+      keyboard = true
+      running?.end(true)
+    }
+  },
+  true,
+)
 
 /**
  * Runs the shatter while the intro and trending show (`shows`), paused while a title's card
  * covers them (`covered`), and ends it as the intro goes, as a search or My List takes its place.
  */
 export function useShatter(shows: boolean, covered: boolean) {
-  const shatter = useRef<Shatter | null>(null)
   const coveredNow = useRef(covered)
   useEffect(() => {
     coveredNow.current = covered
-    shatter.current?.pause(covered)
+    running?.pause(covered)
   }, [covered])
   useEffect(() => {
     if (!shows) return
@@ -32,14 +47,14 @@ export function useShatter(shows: boolean, covered: boolean) {
     const tab = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return
       keyboard = true
-      shatter.current?.end(true)
+      running?.end(true)
     }
     const start = () => {
       if (gone || keyboard || reducedMotion() || !matchMedia('(forced-colors: none)').matches)
         return
       loadShatter().then(
         ({ startShatter }) => {
-          if (!gone && !keyboard) shatter.current = startShatter(coveredNow.current)
+          if (!gone && !keyboard) running = startShatter(coveredNow.current)
         },
         () => {},
       )
@@ -53,8 +68,8 @@ export function useShatter(shows: boolean, covered: boolean) {
       gone = true
       removeEventListener('keydown', tab, true)
       removeEventListener('load', idle)
-      shatter.current?.end()
-      shatter.current = null
+      running?.end()
+      running = null
     }
   }, [shows])
 }
