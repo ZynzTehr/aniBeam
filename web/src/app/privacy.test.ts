@@ -974,6 +974,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then its observers watching only the intro, trending's section and the header, so the page below
 // changing calls none of them back: 5,590 B, within its line.
 // Then the burst sized to the fan's box by its tips at their largest: 5,585 B, within its line.
+// Then each piece thrown as the cards crack no further than keeps it off the intro's words and
+// buttons all the way out (at 1100px a bottom piece crossed a button): 5,712 B, 127 B more, so
+// 5,750 B (was 5,600 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -984,7 +987,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_600,
+  'the shatter': 5_750,
   'every other file': 500,
 }
 

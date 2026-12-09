@@ -1178,6 +1178,9 @@ test('the burst stays in the fan’s own box, and it and the shards keep off the
   const wrong: string[] = []
   for (const [name, screen] of Object.entries({
     '1440px': DESKTOP,
+    // From 1100px the intro's buttons sit in one row, reaching under the fan's column, where the
+    // shards drop: at 1100px, where that column is narrowest, they pass closest.
+    '1100px': { width: 1100, height: 800 },
     '900px': { width: 900, height: 900 },
     '390px phone': PHONE,
   })) {
