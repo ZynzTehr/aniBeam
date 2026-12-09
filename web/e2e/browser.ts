@@ -17,7 +17,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { after, afterEach } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { QUERIES, searchQuery } from '../src/features/anime/queries.ts'
 
@@ -214,6 +215,19 @@ const ANILIST = 'https://graphql.anilist.co/'
 // The intro's shatter's file, as the dev server serves it and as a build names it (see open).
 const SHATTER = /\/shatter(\.ts|-[\w-]+\.js)$/
 
+// Whether the shatter has started on the page, by its layer or a panel it holds: the page tells
+// the browser each time that changes (see open and SHATTER_SEEN).
+export const SHATTER_STARTED = `document.querySelector('.ab-shatter [data-card]') && document.querySelector('.ab-panel[data-land="morph"]')`
+const SHATTER_SEEN = `(() => {
+  if (window.top !== window || typeof __shatterSeen !== 'function') return
+  let on = false
+  const look = () => {
+    const now = Boolean(document.querySelector('.ab-shatter, .ab-panel[data-land="morph"]'))
+    if (now !== on) __shatterSeen((on = now) ? 'on' : 'off')
+  }
+  new MutationObserver(look).observe(document, { childList: true, subtree: true, attributeFilter: ['data-land'] })
+})()`
+
 // Where the app's own web fonts are (see Browser.holdFonts).
 const FONTS = new URL('/fonts/', BASE_URL).href
 
@@ -340,6 +354,9 @@ export class Browser {
   #heldOwn = new Map<string, () => Promise<unknown>>()
   // Whether the intro's shatter may load (see open).
   #shatter: boolean
+  // Whether it runs on the page now, and whether it has during the check running (see open).
+  #shatterOn = false
+  #shatterSeen = false
   #answering = new Set<Promise<unknown>>()
   // Requests a recorded browser had no recording for, until waitFor() or close() throws them.
   #misses = new Set<string>()
@@ -349,6 +366,32 @@ export class Browser {
   #clockMoved: (() => void) | null = null
   // The DevTools events a check listens for (see onEvent), each with its listener.
   #listeners: [method: string, listener: (params: any) => void][] = []
+  // How many of this file's checks the shatter started in, or ran through, in any browser open:
+  // a check that never meets it checks the page without it, so the share, printed as the file
+  // ends, says how much of the run met it (see SHATTER_SEEN).
+  // Only under the test runner (a script such as the recorder opens browsers too), and only for a
+  // file that opened one.
+  static #open = new Set<Browser>()
+  static #closedSeen = false
+  static #used = false
+  static {
+    let checks = 0
+    let met = 0
+    if (process.env.NODE_TEST_CONTEXT) {
+      afterEach(() => {
+        checks++
+        if (Browser.#closedSeen || [...Browser.#open].some((browser) => browser.#shatterSeen)) met++
+        Browser.#closedSeen = false
+        for (const browser of Browser.#open) browser.#shatterSeen = browser.#shatterOn
+      })
+      after(() => {
+        if (Browser.#used)
+          console.log(
+            `${basename(process.argv[1])}: the shatter started in ${met} of ${checks} checks`,
+          )
+      })
+    }
+  }
   /** Uncaught exceptions and console errors or warnings, for the "clean console" check. */
   problems: string[] = []
 
@@ -398,6 +441,12 @@ export class Browser {
             message.params.args.map((arg: any) => arg.value ?? arg.description ?? '').join(' '),
         )
       if (message.method === 'Fetch.requestPaused') this.#paused(message.params)
+      if (message.method === 'Runtime.bindingCalled' && message.params.name === '__shatterSeen') {
+        this.#shatterOn = message.params.payload === 'on'
+        this.#shatterSeen ||= this.#shatterOn
+      }
+      if (message.method === 'Page.frameNavigated' && !message.params.frame.parentId)
+        this.#shatterOn = false
       for (const [method, listener] of this.#listeners)
         if (method === message.method) listener(message.params)
     })
@@ -475,7 +524,11 @@ export class Browser {
       const browser = new Browser(chrome, profile, socket, mode, recordings, shatter)
       await browser.send('Page.enable')
       await browser.send('Runtime.enable')
+      await browser.send('Runtime.addBinding', { name: '__shatterSeen' })
+      await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: SHATTER_SEEN })
       await browser.#intercept()
+      Browser.#open.add(browser)
+      Browser.#used = true
       return browser
     } catch (error) {
       await stop(chrome, profile)
@@ -552,13 +605,26 @@ export class Browser {
     )
   }
 
-  /** Sets the screen size and motion preference, loads the app, and waits for titles and fonts. */
+  /**
+   * Sets the screen size and motion preference, loads the app, and waits for titles and fonts, and
+   * with `shatter: 'started'`, for the home page's shatter to have started (it starts once the page
+   * has loaded and the browser is idle): for a check of trending's panels that means to meet them
+   * as a visitor does, the shatter holding them.
+   */
   async load({
     width = 1440,
     height = 900,
     phone = false,
     reduceMotion = false,
     url = BASE_URL,
+    shatter,
+  }: {
+    width?: number
+    height?: number
+    phone?: boolean
+    reduceMotion?: boolean
+    url?: string
+    shatter?: 'started'
   } = {}) {
     await this.send('Emulation.setDeviceMetricsOverride', {
       width,
@@ -577,6 +643,8 @@ export class Browser {
       30_000,
     )
     await this.evaluate('document.fonts.ready.then(() => true)')
+    if (shatter && !(await this.waitFor(SHATTER_STARTED, 15_000)))
+      throw new Error('The shatter never started.')
   }
 
   /** Leaves the app and deletes what it saved (titles and all), so the next load is a first visit. */
@@ -1027,6 +1095,8 @@ export class Browser {
    * that no waitFor() has thrown for: in after(), that fails the file.
    */
   async close() {
+    Browser.#open.delete(this)
+    Browser.#closedSeen ||= this.#shatterSeen
     this.#socket.close()
     await stop(this.#chrome, this.profile)
     this.#throwMisses()
