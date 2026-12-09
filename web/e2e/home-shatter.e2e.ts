@@ -963,15 +963,18 @@ test('from 900px the shard landing in panel 1 turns from the card’s poster int
   })
 })
 
-test('the covers the shards turn into load only once the page scrolls, and short of where it lands a panel never shows before its cover has loaded', async () => {
-  // Where panels 5 to 9 land, measured with their covers in. Then their covers held unanswered
-  // (panel 4's is the third card's own, which the fan loads), with Chrome's cache skipped, or they
-  // would come from it.
+test('the covers the shards turn into load only once the page scrolls, and a panel whose cover hasn’t come never shows short of where it lands before its shard has waited for it', async () => {
+  // Where panels 5 to 9 land, and first show, measured with their covers in. Then their covers
+  // held unanswered (panel 4's is the third card's own, which the fan loads), with Chrome's cache
+  // skipped, or they would come from it.
   await loadShattered()
-  const landing = new Map((await landings()).map(({ id, at }) => [id, at.s]))
+  const found = await landings()
+  const landing = new Map(found.map(({ id, at }) => [id, at.s]))
+  const shows = new Map(found.map(({ id, shows }) => [id, shows]))
   const { trending } = JSON.parse(
     readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
   ).body.data
+  const late: string[] = trending.media.slice(4, 9).map((one: Media) => String(one.id))
   const held: string[] = trending.media.slice(4, 9).map((one: Media) => one.coverImage.extraLarge)
   await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
   await browser.holdRequests(
@@ -979,23 +982,31 @@ test('the covers the shards turn into load only once the page scrolls, and short
   )
   let top: boolean
   const empty: string[] = []
+  // When the page first reached where each held panel shows, by the page's clock.
+  const reached = new Map<string, number>()
   try {
     await loadShattered(DESKTOP, false)
     // At the top, no shard has asked for the cover it turns into.
     top = await browser.evaluate<boolean>(
       `[...document.querySelectorAll('.ab-shatter [data-dst] img')].every((img) => !img.getAttribute('src'))`,
     )
-    const last = Math.min(...held.map((_, i) => landing.get(String(trending.media[4 + i].id))!)) - 3
+    const last = Math.max(...late.map((id) => landing.get(id)!)) - 3
     for (let y = 0; y <= last; y += 47) {
       await scrollTo(y)
-      empty.push(
-        ...(await browser.evaluate<string[]>(
-          // Short of where each lands: past it, a panel lands whatever its cover (see the check of
-          // a cover that never comes), as a first row's cover, slow with Chrome's cache skipped,
-          // may.
-          `[...${GRID}.children].filter((li) => ${y} < (${JSON.stringify(Object.fromEntries(landing))})[li.dataset.id] && Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete).map((li) => '${y}px: panel ' + li.dataset.id)`,
-        )),
-      )
+      const { now, shown } = await browser.evaluate<{ now: number; shown: string[] }>(`({
+        now: performance.now(),
+        shown: ${JSON.stringify(late)}.filter((id) => { const li = ${GRID}.querySelector('[data-id="' + id + '"]'); return Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete }),
+      })`)
+      for (const id of late) if (y >= shows.get(id)! && !reached.has(id)) reached.set(id, now)
+      // Short of where it lands, a panel whose cover hasn't come shows only once its shard has
+      // waited about a second (see the check of a cover that never comes): here, half a second
+      // after the page first came to where it shows at the least. Past where it lands, it lands
+      // whatever its cover.
+      for (const id of shown)
+        if (y < landing.get(id)! && !(now - (reached.get(id) ?? now) >= 500))
+          empty.push(
+            `${y}px: panel ${id}, ${Math.round(now - (reached.get(id) ?? now))} ms after the page came to where it shows`,
+          )
     }
   } finally {
     await browser.holdRequests(null)
@@ -1007,7 +1018,10 @@ test('the covers the shards turn into load only once the page scrolls, and short
     `[...${GRID}.children].every((li) => li.dataset.land !== 'morph' || (getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none'))`,
     20_000,
   )
-  assert.deepEqual({ top, empty, landed }, { top: true, empty: [], landed: true })
+  assert.deepEqual(
+    { top, empty, landed, reached: late.filter((id) => reached.has(id)) },
+    { top: true, empty: [], landed: true, reached: late },
+  )
 })
 
 test('the shatter hears the scroll passively, past the panels does no work, no listener and no frame, and scrolled back picks up again', async () => {
