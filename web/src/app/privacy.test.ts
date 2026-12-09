@@ -977,6 +977,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then each piece thrown as the cards crack no further than keeps it off the intro's words and
 // buttons all the way out (at 1100px a bottom piece crossed a button): 5,712 B, 127 B more, so
 // 5,750 B (was 5,600 B).
+// Then focus on a panel landed whole keeping that one shown for good, the shatter going on, where
+// any focus on a panel it held ended it: its file 5,754 B, 42 B more, so 5,800 B (was 5,750 B).
+// The loader's part of it brings the JS every visit loads to 95,790 B, within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -987,7 +990,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_750,
+  'the shatter': 5_800,
   'every other file': 500,
 }
 

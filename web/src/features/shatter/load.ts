@@ -11,15 +11,18 @@ import type { Shatter } from './shatter.ts'
 
 const loadShatter = sharedLoad(() => import('./shatter.ts'))
 
-// Set by the visitor's first Tab: from then on, for the rest of the visit, no shatter.
+// Set by the visitor's first Tab, or focus on a panel not yet whole: from then on, for the rest of
+// the visit, no shatter.
 let keyboard = false
 // The shatter running, if any.
 let running: Shatter | null = null
 
 // Tab, wherever the visitor is on the site (My List too), and focus that isn't Tab's on a panel the
-// shatter holds (a screen reader's swipe, voice control, a script, or focus handed back as a
-// title's card closes), end it, every panel whole at once, and keep it away for the visit: no
-// panel may hold focus see-through. Heard before anything on the page hears them.
+// shatter holds not yet whole (a screen reader's swipe, voice control, a script, a mouse's press,
+// or focus handed back as a title's card closes), end it, every panel whole at once, and keep it
+// away for the visit: no panel may hold focus see-through. Focus on one landed whole only keeps
+// that one shown for good (see keep), as a click on it opening its title does: the shatter goes
+// on. Heard before anything on the page hears them.
 const still = () => {
   keyboard = true
   running?.end(true)
@@ -27,7 +30,10 @@ const still = () => {
 addEventListener('keydown', (event) => event.key === 'Tab' && still(), true)
 addEventListener(
   'focusin',
-  (event) => (event.target as Element).closest?.('[data-land="morph"]') && still(),
+  (event) => {
+    const panel = (event.target as Element).closest?.<HTMLElement>('[data-land="morph"]')
+    if (panel && !running?.keep(panel)) still()
+  },
   true,
 )
 

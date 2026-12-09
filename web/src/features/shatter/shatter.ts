@@ -31,6 +31,11 @@ export type Shatter = {
    * show.
    */
   end: (all?: boolean) => void
+  /**
+   * Focus on a panel it holds: one landed whole stays shown for good, handed back to the slam
+   * (`true`); one not whole is left to the loader, which ends it all (`false`).
+   */
+  keep: (panel: HTMLElement) => boolean
 }
 
 type Point = { x: number; y: number }
@@ -569,10 +574,7 @@ export function startShatter(covered: boolean): Shatter {
     // The first row lands together, once its last panel shows whole and the six have dropped off
     // the screen: a shard on its way down the right, or dropping, never crosses a landed panel.
     const rowL = Math.max(B + F, ...T.filter((t) => t.y < firstRow).map((t) => t.L))
-    const dest = assign(
-      cards,
-      panels.map((panel) => (free(panel) ? panel : null)),
-    )
+    const dest = assign(cards, panels, free)
     C.forEach((c, k) => {
       const cardImg = cards[k].querySelector('img')
       const src = pictureOf(cardImg)
@@ -958,21 +960,35 @@ export function startShatter(covered: boolean): Shatter {
   return {
     pause: safely((now: boolean) => (now ? stop() : start())),
     end,
+    keep: (panel) => {
+      const target = targets.find((one) => one.panel === panel)
+      if (!target || target.u < 1) return false
+      // Its shard has landed, and goes; planned again, no shard flies to it (see assign).
+      targets = targets.filter((one) => one !== target)
+      flyers = flyers.filter((f) => f.el.dataset.panel !== panel.dataset.id)
+      handBack(panel, true)
+      return true
+    },
   }
 }
 
 /**
- * Which panel each piece of each card flies to, as an index into `panels` (null for a panel no
- * shard may take), or -1 for a piece that fades where it broke. Matched by title id: each card's
- * top piece goes to its own title's panel; its other pieces, card by card, to the panels left, in
+ * Which panel each piece of each card flies to, as an index into `panels`, only to one that is
+ * `free`, or -1 for a piece that fades where it broke. Matched by title id: each card's top piece
+ * goes to its own title's panel; its other pieces, card by card, to the free panels left, in
  * order; a card whose title has no panel fades all three, and panels left over slam in as usual.
+ * A card whose own panel the visitor has kept (see keep) fades its top piece, and sends the others.
  */
-function assign(cards: HTMLElement[], panels: (HTMLElement | null)[]) {
+function assign(
+  cards: HTMLElement[],
+  panels: HTMLElement[],
+  free: (panel: HTMLElement) => boolean,
+) {
   const own = cards.map(({ dataset }) =>
-    panels.findIndex((panel) => panel?.dataset.id === dataset.id),
+    panels.findIndex((panel) => panel.dataset.id === dataset.id),
   )
-  const rest = panels.flatMap((panel, j) => (panel && !own.includes(j) ? [j] : []))
-  const dest = own.map((j) => [j, -1, -1])
+  const rest = panels.flatMap((panel, j) => (free(panel) && !own.includes(j) ? [j] : []))
+  const dest = own.map((j) => [j >= 0 && free(panels[j]) ? j : -1, -1, -1])
   for (const p of [1, 2]) own.forEach((j, k) => j >= 0 && (dest[k][p] = rest.shift() ?? -1))
   return dest
 }

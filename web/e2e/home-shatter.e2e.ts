@@ -615,15 +615,18 @@ test('the panels hold their place and stay links focus takes, the pointer reachi
     wrong.push(...missed.map((m) => `${y}px: ${m}`))
   }
   // Mid-way, a panel's link takes focus, and keeps it, and the page stays where it is; focus that
-  // isn't Tab's ends the shatter as Tab does (see the check of focus on a see-through panel).
+  // isn't Tab's on a panel not yet whole ends the shatter as Tab does, and on one landed whole
+  // keeps that one shown and lets it go on (see the checks of focus on a panel).
   await scrollTo(Math.round(last / 2))
   const focused = await browser.evaluate(`(() => {
     const before = scrollY
     const link = [...${GRID}.querySelectorAll('.ab-link')].find((a) => { const r = a.getBoundingClientRect(); return r.top > 100 && r.bottom < innerHeight })
+    const li = link.closest('li')
+    const landed = getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none'
     link.focus()
     const taken = document.activeElement === link
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
-      resolve({ taken, kept: document.activeElement === link, moved: scrollY - before, running: Boolean(document.querySelector('.ab-shatter')) })
+      resolve({ taken, kept: document.activeElement === link, moved: scrollY - before, goesOnOnlyIfLanded: Boolean(document.querySelector(".ab-shatter")) === landed })
       link.blur()
     })))
   })()`)
@@ -635,7 +638,7 @@ test('the panels hold their place and stay links focus takes, the pointer reachi
     {
       atStart: { y: 120, focus: true, moved: 0, shifted: 0 },
       wrong: [],
-      focused: { taken: true, kept: true, moved: 0, running: false },
+      focused: { taken: true, kept: true, moved: 0, goesOnOnlyIfLanded: true },
       shifted: 0,
     },
   )
@@ -1562,7 +1565,35 @@ const ended = `({
   panels: [...${GRID}.children].map((li) => li.dataset.land + ' ' + getComputedStyle(li).opacity + ' ' + getComputedStyle(li).transform),
 })`
 
-test('focus that isn’t Tab’s on a panel the shatter holds ends it as Tab does, every panel whole: focus by a script, and focus handed back as a title’s card closes', async () => {
+/** Scrolls down to where a panel the shatter holds has landed whole in view, and returns its id. */
+async function landedInView() {
+  const last = await gridEnd()
+  for (let y = 0; y <= last; y += 20) {
+    await scrollTo(y)
+    const id = await browser.evaluate<string | null>(
+      `[...${GRID}.children].find((li) => { const r = li.getBoundingClientRect(); return li.dataset.land === 'morph' && getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none' && r.top > document.querySelector('.ab-top').getBoundingClientRect().bottom + 10 && r.bottom < innerHeight - 10 })?.dataset.id ?? null`,
+    )
+    if (id) return id
+  }
+  throw new Error('no panel landed whole in view')
+}
+
+/** A click of the mouse on a panel's middle, which focuses its link as it presses. */
+async function clickPanel(id: string) {
+  const [cx, cy] = await browser.evaluate<number[]>(
+    `(() => { const r = ${GRID}.querySelector('[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`,
+  )
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await browser.send('Input.dispatchMouseEvent', {
+      type,
+      x: cx,
+      y: cy,
+      button: 'left',
+      clickCount: 1,
+    })
+}
+
+test('focus that isn’t Tab’s on a panel the shatter holds not yet whole ends it as Tab does, every panel whole: focus by a script, and focus handed back as a title’s card closes', async () => {
   // A script's focus, as a screen reader's swipe or voice control moves it.
   await loadShattered()
   const first = await midReveal(0.05)
@@ -1578,17 +1609,7 @@ test('focus that isn’t Tab’s on a panel the shatter holds ends it as Tab doe
   // presses, and closed: focus goes back to that panel.
   await loadShattered()
   const second = await midReveal(0.5)
-  const [cx, cy] = await browser.evaluate<number[]>(
-    `(() => { const r = ${GRID}.querySelector('[data-id="${second}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`,
-  )
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await browser.send('Input.dispatchMouseEvent', {
-      type,
-      x: cx,
-      y: cy,
-      button: 'left',
-      clickCount: 1,
-    })
+  await clickPanel(second)
   assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
   await browser.press('Escape')
   assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
@@ -1603,6 +1624,48 @@ test('focus that isn’t Tab’s on a panel the shatter holds ends it as Tab doe
     {
       scripted: { layer: false, panels: whole, focus: first, moved: 0 },
       closed: { layer: false, panels: whole, focus: second },
+    },
+  )
+})
+
+test('a panel landed whole that takes focus, a title opened from it by a click and closed, stays shown for good, and the shatter goes on: back up, the cards form again and break again', async () => {
+  await loadShattered()
+  const id = await landedInView()
+  await clickPanel(id)
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  await frames()
+  const look = (shot: Snapshot) => {
+    const panel = shot.panels.find((p) => p.id === id)!
+    return {
+      kept: `${panel.land} ${panel.opacity} ${panel.transform}`,
+      others: shot.panels.filter((p) => p.id !== id).every((p) => p.land === 'morph'),
+      cards: shot.cards.every((opacity) => opacity === '1'),
+      shards: shot.shards.filter((shard) => shard.shown).length > 0,
+    }
+  }
+  const closed = {
+    layer: await browser.evaluate<boolean>(`Boolean(document.querySelector('.ab-shatter'))`),
+    focus: await browser.evaluate(`document.activeElement.closest('.ab-panel')?.dataset.id`),
+    kept: look(await snapshot()).kept,
+  }
+  // Back up at the top, the cards are whole, the panel still shown; down again, they break.
+  await scrollTo(0)
+  const top = look(await snapshot())
+  await scrollTo(Math.round((await gridEnd()) / 4))
+  const again = look(await snapshot())
+  // And past where it landed and back, it never fades.
+  await scrollTo(await gridEnd())
+  await scrollTo(0)
+  const back = look(await snapshot())
+  assert.deepEqual(
+    { closed, top, again, back },
+    {
+      closed: { layer: true, focus: id, kept: 'done 1 none' },
+      top: { kept: 'done 1 none', others: true, cards: true, shards: false },
+      again: { kept: 'done 1 none', others: true, cards: false, shards: true },
+      back: { kept: 'done 1 none', others: true, cards: true, shards: false },
     },
   )
 })
@@ -1757,7 +1820,7 @@ test('the panels a card without a panel leaves to the slam land without the shat
 test('a frame the shatter asked for before it ends draws nothing after it, past the panels too', async () => {
   // The fifth panel's cover held as the page loads; the page then past every landing, where the
   // scroll is no longer heard. As the cover comes, the shatter asks for a frame to draw it, and in
-  // the same moment focus lands on a panel it holds, which ends it, before that frame comes.
+  // the same moment Tab is pressed, which ends it, before that frame comes.
   const { trending } = JSON.parse(
     readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
   ).body.data
@@ -1782,7 +1845,7 @@ test('a frame the shatter asked for before it ends draws nothing after it, past 
     ran = browser.evaluate(`new Promise((resolve) => {
       ${GRID}.querySelector('[data-id="${fifth.id}"] img').addEventListener('load', () => {
         const before = window.__shatterWork.ran
-        ${GRID}.querySelector('.ab-link').focus({ preventScroll: true })
+        dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
         requestAnimationFrame(() => requestAnimationFrame(() => resolve({ ended: !document.querySelector('.ab-shatter'), after: window.__shatterWork.ran - before })))
       }, { once: true })
     })`)
