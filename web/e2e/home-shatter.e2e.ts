@@ -55,9 +55,10 @@ const WORK = `(() => {
     if (ours()) work.queries++
     return media.call(window, query)
   }
-  // Layout read by the shatter's file while a check watches (work.watching): offsets and boxes.
+  // Layout read by the shatter's file while a check watches (work.watching): offsets, boxes,
+  // scroll offsets and computed styles.
   const read = (proto, name) => {
-    const was = Object.getOwnPropertyDescriptor(proto, name)
+    const was = Object.getOwnPropertyDescriptor(proto, name) ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(proto), name)
     if (typeof was.value === 'function')
       proto[name] = function (...args) {
         if (work.watching && ours()) work.reads++
@@ -70,8 +71,10 @@ const WORK = `(() => {
       } })
   }
   for (const name of ['offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight', 'offsetParent']) read(HTMLElement.prototype, name)
-  for (const name of ['clientWidth', 'clientHeight', 'scrollHeight', 'getBoundingClientRect']) read(Element.prototype, name)
+  for (const name of ['clientWidth', 'clientHeight', 'scrollHeight', 'scrollTop', 'getBoundingClientRect', 'getClientRects']) read(Element.prototype, name)
   read(Range.prototype, 'getBoundingClientRect')
+  read(Range.prototype, 'getClientRects')
+  read(window, 'getComputedStyle')
   for (const name of ['IntersectionObserver', 'ResizeObserver', 'MutationObserver']) {
     // Each time an observer the shatter made calls it back.
     const Base = window[name]
@@ -118,15 +121,18 @@ const GEOMETRY = `(() => {
     const { m, x, y } = drawn(el)
     return [x + m.e, y + m.f]
   }
-  window.__outline = (el, points) => {
+  // Points in a fraction of the element's box, moved by d px in its own frame (as a shard's
+  // shadow is, 7px down and right of its piece).
+  window.__outline = (el, points, d = 0) => {
     const { m, ox, oy, x, y } = drawn(el)
     return points.map(([px, py]) => {
-      const p = m.transformPoint(new DOMPoint(px * el.offsetWidth - ox, py * el.offsetHeight - oy))
+      const p = m.transformPoint(new DOMPoint(px * el.offsetWidth - ox + d, py * el.offsetHeight - oy + d))
       return [x + p.x, y + p.y]
     })
   }
-  window.__piece = (el) =>
-    window.__outline(el, getComputedStyle(el.lastElementChild).clipPath.match(/[-\\d.]+% [-\\d.]+%/g).map((p) => p.split(' ').map((n) => parseFloat(n) / 100)))
+  const clip = (el) => getComputedStyle(el.lastElementChild).clipPath.match(/[-\\d.]+% [-\\d.]+%/g).map((p) => p.split(' ').map((n) => parseFloat(n) / 100))
+  window.__piece = (el) => window.__outline(el, clip(el))
+  window.__shadow = (el) => window.__outline(el, clip(el), 7)
   const inside = ([x, y], poly) => {
     let c = false
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -200,6 +206,9 @@ async function loadShattered(screen: Parameters<Browser['load']>[0] = DESKTOP, c
   await browser.evaluate('scrollTo(0, 0); true')
   await frames()
 }
+
+/** A screen's width, as the page's media queries read it. */
+const innerWidthOf = (screen: { width?: number }) => screen.width ?? DESKTOP.width
 
 /** Scrolls to `y` and waits for the next frames to be drawn. */
 async function scrollTo(y: number) {
@@ -1213,10 +1222,12 @@ test('the burst stays in the fan’s own box, and it and the shards keep off the
   })) {
     await loadShattered(screen)
     const last = await gridEnd()
-    for (let y = 1; y <= last; y += 23) {
+    // Finely while the cards crack and the shards fly out, the closest they pass.
+    const { crack, out } = TIMING[innerWidthOf(screen) <= 820 ? 'phone' : 'wide']
+    for (let y = 1; y <= last; y += y < crack + out ? 4 : 23) {
       await scrollTo(y)
-      // Each shard's piece, and the burst's star by its fourteen tips, as Chrome draws them, against
-      // each line of words and each button in view, edges and all.
+      // Each shard's piece and its shadow, and the burst's star by its fourteen tips, as Chrome
+      // draws them, against each line of words and each button in view, edges and all.
       wrong.push(
         ...(
           await browser.evaluate<string[]>(`(() => {
@@ -1238,14 +1249,16 @@ test('the burst stays in the fan’s own box, and it and the shards keep off the
           for (const flyer of document.querySelectorAll('.ab-shatter > [data-card], .ab-shatter > [data-burst]')) {
             if (flyer.style.visibility !== 'visible' || Number(getComputedStyle(flyer).opacity) < 0.05) continue
             const burst = flyer.matches('[data-burst]')
-            const shape = burst ? window.__outline(flyer, tips) : window.__piece(flyer)
+            const shapes = burst ? [window.__outline(flyer, tips)] : [window.__piece(flyer), window.__shadow(flyer)]
             const what = burst ? 'the burst' : 'shard of ' + flyer.dataset.card
             if (burst)
-              for (const [x, y] of shape)
+              for (const [x, y] of shapes[0])
                 if (!(x > art.left - pad * art.width && x < art.right + pad * art.width && y > art.top - pad * art.height && y < art.bottom + pad * art.height))
                   hits.push('the burst outside the fan at (' + Math.round(x) + ', ' + Math.round(y) + ')')
             if (phone && !burst) continue
-            for (const w of words) if (window.__crosses(shape, w)) hits.push(what + ' over words or a button at (' + Math.round(w.left) + ', ' + Math.round(w.top) + ')')
+            shapes.forEach((shape, i) => {
+              for (const w of words) if (window.__crosses(shape, w)) hits.push(what + (i ? '’s shadow' : '') + ' over words or a button at (' + Math.round(w.left) + ', ' + Math.round(w.top) + ')')
+            })
           }
           return hits
         })()`)
@@ -2205,14 +2218,20 @@ test('past the panels, the footer’s Reduce motion switch, the device’s setti
 test('past its last landing the shatter does nothing: no scroll heard, no frame, no observer called back, no layout read, while the page below it changes', async () => {
   await loadShattered()
   const last = Math.max(...(await landings()).map(({ at }) => at.s))
-  // The first scroll past the last landing.
-  await scrollTo(last + 1)
   const quiet = `![...window.__shatterWork.listeners.values()].some((list) => [...list.keys()].some((key) => key.startsWith('scroll')))`
+  const count = `Object.assign(window.__shatterWork, { frames: 0, calls: 0, reads: 0, watching: true }); true`
+  // At the last landing, still heard; then the first scroll past it: the scroll draws one frame
+  // at most, reads no layout, and its listener goes.
+  await scrollTo(last)
+  const heard = !(await browser.evaluate<boolean>(quiet))
+  await browser.evaluate(count)
+  await scrollTo(last + 1)
   assert.ok(await browser.waitFor(quiet, 3_000), 'the scroll still heard past the last landing')
   await frames()
-  await browser.evaluate(
-    'Object.assign(window.__shatterWork, { frames: 0, calls: 0, reads: 0, watching: true }); true',
+  const crossing = await browser.evaluate<{ frames: number; reads: number }>(
+    '({ frames: window.__shatterWork.frames, reads: window.__shatterWork.reads })',
   )
+  await browser.evaluate(count)
   // Below, the page changes: the decades land as they show, and another decade is picked.
   const bottom = await browser.evaluate<number>(
     'document.documentElement.scrollHeight - innerHeight',
@@ -2235,7 +2254,14 @@ test('past its last landing the shatter does nothing: no scroll heard, no frame,
     work.watching = false
     return { frames: work.frames, calls: work.calls, reads: work.reads, scroll: !(${quiet}) }
   })()`)
-  assert.deepEqual(past, { frames: 0, calls: 0, reads: 0, scroll: false })
+  assert.deepEqual(
+    { heard, crossing: { oneFrame: crossing.frames <= 1, reads: crossing.reads }, past },
+    {
+      heard: true,
+      crossing: { oneFrame: true, reads: 0 },
+      past: { frames: 0, calls: 0, reads: 0, scroll: false },
+    },
+  )
 })
 
 test('the shatter never widens the page nor lengthens it, the shards flying out sideways or not', async () => {
