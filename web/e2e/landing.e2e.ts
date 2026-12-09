@@ -519,7 +519,14 @@ test('a panel the hero’s shatter takes is left out of the slam, and handed bac
   )
   await frames()
   await browser.evaluate(`${panel(5)}.scrollIntoView({ block: 'center' }); true`)
-  await sleep(LINGER_MS * 2)
+  // Proof the slam has seen what is in view: another panel there has landed.
+  assert.ok(
+    await browser.waitFor(
+      `[...document.querySelectorAll('.ab-grid:not([aria-hidden]) > .ab-panel')].some((li, i) => i !== 4 && li.dataset.land === 'done' && li.getBoundingClientRect().top < innerHeight && li.getBoundingClientRect().bottom > 0)`,
+      5_000,
+    ),
+    'nothing in view landed',
+  )
   const seen = await browser.evaluate<string>(`${panel(5)}.dataset.land`)
   await browser.evaluate(`${panel(2)}.querySelector('.ab-link').focus(); true`)
   const focused = await browser.evaluate<string>(`${panel(2)}.dataset.land`)

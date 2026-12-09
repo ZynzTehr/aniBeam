@@ -553,9 +553,8 @@ export function startShatter(covered: boolean): Shatter {
       ),
     )
     burst.lastElementChild!.textContent = 'バキッ!'
-    const m = phone
-      ? Math.min(1, artBox.h / 300)
-      : Math.min(1, (artBox.w * 0.95) / 300, artBox.h / 300)
+    // Its tips at their largest (1.08 times, turned any way) stay inside the fan's own box.
+    const m = Math.min(1, Math.min(artBox.w, artBox.h) / (300 * 1.08))
     add(burst, 150, 150, (s) => {
       if (s <= 0.5) return null
       const v = prog(s, 0, B * 1.6)

@@ -973,6 +973,7 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // file 5,565 B, as Brotli packs it, within its line.
 // Then its observers watching only the intro, trending's section and the header, so the page below
 // changing calls none of them back: 5,590 B, within its line.
+// Then the burst sized to the fan's box by its tips at their largest: 5,585 B, within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,

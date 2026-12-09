@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TIMING } from '../src/features/shatter/shatter.ts'
-import type { Media } from '../src/features/anime/queries.ts'
+import { QUERIES, type Media } from '../src/features/anime/queries.ts'
 import { BASE_URL, Browser } from './browser.ts'
-import { TITLES } from './recordings.ts'
+import { recordings, TITLES } from './recordings.ts'
 
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844, phone: true }
@@ -145,9 +145,18 @@ const GEOMETRY = `(() => {
   }
 })()`
 
+// An id AniList has no anime for, and its answer (as addresses.e2e.ts keeps it), for the notice a
+// visit to its address shows.
+const MISSING = 99999999
+const NOT_FOUND = {
+  request: { query: QUERIES.title, variables: { id: MISSING } },
+  status: 404,
+  body: { data: { Media: null }, errors: [{ message: 'Not Found.', status: 404 }] },
+}
+
 let browser: Browser
 before(async () => {
-  browser = await Browser.open({ shatter: true })
+  browser = await Browser.open({ shatter: true, recordings: [...recordings().values(), NOT_FOUND] })
   await browser.watchLayoutShifts()
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: WORK })
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: GEOMETRY })
@@ -1079,7 +1088,25 @@ test('a title’s card stops its work, and closed it picks up where the page is;
     layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
     taken: await browser.evaluate('document.querySelectorAll(\'[data-land="morph"]\').length'),
   }
+  // The search cleared, the intro is back, and the shatter runs again only if no panel has landed
+  // meanwhile (the search's results took the top, where panels may have shown and landed).
   await browser.search('')
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('.ab-intro .ab-intro-cover') && !document.querySelector('.ab-results')`,
+      10_000,
+    ),
+    'the intro never came back',
+  )
+  const cleared = await browser.evaluate<{ layer: boolean; taken: number; landed: number }>(`({
+    layer: Boolean(document.querySelector('.ab-shatter')),
+    taken: document.querySelectorAll('[data-land="morph"]').length,
+    landed: [...${GRID}.children].filter((li) => li.dataset.land === 'go' || li.dataset.land === 'done').length,
+  })`)
+  assert.ok(
+    cleared.landed > 0 ? !cleared.layer && cleared.taken === 0 : true,
+    JSON.stringify(cleared),
+  )
   const none = { listeners: [], observers: 0 }
   assert.deepEqual(
     {
@@ -1128,7 +1155,12 @@ test('a visitor who has seen a panel land before the shatter’s file comes keep
     ),
     'the file never came',
   )
-  await browser.evaluate('new Promise((resolve) => setTimeout(() => resolve(true), 500))')
+  // Proof it has started: it asks about contrast themes as it does.
+  assert.ok(
+    await browser.waitFor('window.__shatterWork.queries > 0', 10_000),
+    'the shatter never started',
+  )
+  await frames()
   await scrollTo(0)
   const now = await browser.evaluate(`({
     shards: document.querySelectorAll('.ab-shatter [data-card]').length,
@@ -1142,7 +1174,7 @@ test('a visitor who has seen a panel land before the shatter’s file comes keep
   assert.deepEqual(now, { shards: 0, taken: 0, cards: ['1', '1', '1'] })
 })
 
-test('the burst stays in the fan’s own box, and it and the shards keep off the intro’s words and the section heading’s while they fly', async () => {
+test('the burst stays in the fan’s own box, and it and the shards keep off the intro’s words and buttons and the section heading’s words while they fly', async () => {
   const wrong: string[] = []
   for (const [name, screen] of Object.entries({
     '1440px': DESKTOP,
@@ -1153,43 +1185,37 @@ test('the burst stays in the fan’s own box, and it and the shards keep off the
     const last = await gridEnd()
     for (let y = 1; y <= last; y += 23) {
       await scrollTo(y)
-      // Each flyer's corners as drawn (a shard's box is its whole card, so its piece is checked by
-      // the points of its outline), against each line of words, in the page.
+      // Each shard's piece, and the burst's star by its fourteen tips, as Chrome draws them, against
+      // each line of words and each button in view, edges and all.
       wrong.push(
         ...(
           await browser.evaluate<string[]>(`(() => {
-          const words = [
-            ...document.querySelectorAll('.ab-intro-kicker, .ab-intro-title > span, .ab-intro-lede'),
-          ].map((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() })
+          const lines = [...document.querySelectorAll('.ab-intro-kicker, .ab-intro-title > span, .ab-intro-lede')].map((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() })
           const heading = document.getElementById('ab-trending')
           const r = document.createRange()
           r.selectNodeContents(heading)
           r.setEndBefore(heading.lastElementChild)
-          words.push(r.getBoundingClientRect())
+          lines.push(r.getBoundingClientRect())
+          const buttons = [...document.querySelectorAll('.ab-intro-actions .ab-btn')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && b.getClientRects().length).map((b) => b.getBoundingClientRect())
+          const words = [...lines, ...buttons].filter((w) => w.width && w.height)
           const art = document.querySelector('.ab-intro-art').getBoundingClientRect()
-          // On a phone nothing is kept off the words but by the burst's box (the shards fly out
-          // above the headline, as another check sees).
+          // On a phone only the burst keeps to its box (the shards fly out above the headline, as
+          // another check sees).
           const phone = innerWidth <= 820
+          const tips = Array.from({ length: 14 }, (_, i) => { const a = (Math.PI * 2 * i) / 14 - Math.PI / 2; return [0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)] })
+          const pad = 0.06
           const hits = []
           for (const flyer of document.querySelectorAll('.ab-shatter > [data-card], .ab-shatter > [data-burst]')) {
-            if (flyer.style.visibility !== 'visible' || Number(flyer.style.opacity || 1) < 0.05) continue
-            const m = new DOMMatrix(getComputedStyle(flyer).transform)
-            const [ox, oy] = flyer.style.transformOrigin.split(' ').map(parseFloat)
-            const outline = flyer.matches('[data-burst]')
-              ? [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]
-              : (flyer.lastElementChild.style.clipPath.match(/[\\d.]+% [\\d.]+%/g) || []).map((p) => p.split(' ').map((n) => parseFloat(n) / 100))
-            const layer = flyer.parentElement.getBoundingClientRect()
-            for (const [px, py] of outline) {
-              const p = m.transformPoint(new DOMPoint(px * flyer.offsetWidth - ox, py * flyer.offsetHeight - oy))
-              const sx = layer.left + ox + p.x
-              const sy = layer.top + oy + p.y
-              const pad = 0.12
-              if (flyer.matches('[data-burst]') && !(sx > art.left - pad * art.width && sx < art.right + pad * art.width && sy > art.top - pad * art.height && sy < art.bottom + pad * art.height))
-                hits.push('the burst outside the fan at (' + Math.round(sx) + ', ' + Math.round(sy) + ')')
-              if (phone && flyer.dataset.card) continue
-              if (words.some((w) => sx > w.left && sx < w.right && sy > w.top && sy < w.bottom))
-                hits.push((flyer.dataset.card ? 'shard of ' + flyer.dataset.card : 'the burst') + ' at (' + Math.round(sx) + ', ' + Math.round(sy) + ')')
-            }
+            if (flyer.style.visibility !== 'visible' || Number(getComputedStyle(flyer).opacity) < 0.05) continue
+            const burst = flyer.matches('[data-burst]')
+            const shape = burst ? window.__outline(flyer, tips) : window.__piece(flyer)
+            const what = burst ? 'the burst' : 'shard of ' + flyer.dataset.card
+            if (burst)
+              for (const [x, y] of shape)
+                if (!(x > art.left - pad * art.width && x < art.right + pad * art.width && y > art.top - pad * art.height && y < art.bottom + pad * art.height))
+                  hits.push('the burst outside the fan at (' + Math.round(x) + ', ' + Math.round(y) + ')')
+            if (phone && !burst) continue
+            for (const w of words) if (window.__crosses(shape, w)) hits.push(what + ' over words or a button at (' + Math.round(w.left) + ', ' + Math.round(w.top) + ')')
           }
           return hits
         })()`)
@@ -1218,7 +1244,12 @@ test('a returning visit that starts at a title’s address loads the shatter pau
     ),
     'the shatter’s file never loaded',
   )
-  await browser.evaluate('new Promise((resolve) => setTimeout(() => resolve(true), 500))')
+  // Proof it has started: it asks about contrast themes as it does.
+  assert.ok(
+    await browser.waitFor('window.__shatterWork.queries > 0', 10_000),
+    'the shatter never started',
+  )
+  await frames()
   const covered = {
     ...(await work()),
     layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
@@ -1900,4 +1931,124 @@ test('past its last landing the shatter does nothing: no scroll heard, no frame,
     return { frames: work.frames, calls: work.calls, reads: work.reads, scroll: !(${quiet}) }
   })()`)
   assert.deepEqual(past, { frames: 0, calls: 0, reads: 0, scroll: false })
+})
+
+test('the shatter never widens the page nor lengthens it, the shards flying out sideways or not', async () => {
+  const wrong: string[] = []
+  for (const [name, screen] of Object.entries({
+    '390px phone': PHONE,
+    'a phone held sideways': { width: 844, height: 390, phone: true },
+    '1440px': DESKTOP,
+  })) {
+    // The page's size before the shatter's file comes, its covers in.
+    await browser.holdRequests(FILE)
+    let size: { width: number; height: number }
+    try {
+      await browser.load(screen)
+      assert.ok(await browser.titlesShown())
+      assert.ok(
+        await browser.waitFor(
+          `[...${GRID}.querySelectorAll('img')].every((img) => img.complete)`,
+          30_000,
+        ),
+      )
+      size = await browser.evaluate(
+        `({ width: document.documentElement.clientWidth, height: document.documentElement.scrollHeight })`,
+      )
+    } finally {
+      await browser.holdRequests(null)
+    }
+    assert.ok(await browser.waitFor(started, 15_000), `${name}: the shatter never started`)
+    const last = await gridEnd()
+    for (let y = 0; y <= last; y += 17) {
+      await scrollTo(y)
+      const now = await browser.evaluate<{ width: number; height: number }>(
+        `({ width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })`,
+      )
+      if (now.width > size.width)
+        wrong.push(`${name}, ${y}px: ${now.width}px wide, ${size.width}px wanted`)
+      if (now.height !== size.height)
+        wrong.push(`${name}, ${y}px: ${now.height}px long, ${size.height}px before`)
+    }
+  }
+  assert.deepEqual([...new Set(wrong)].slice(0, 10), [])
+})
+
+test('a window resized while a title’s card covers the page: closed, the shatter plans for the new size and every panel lands exactly', async () => {
+  await loadShattered()
+  await scrollTo(Math.round((await gridEnd()) / 3))
+  await browser.evaluate(
+    `document.querySelector('.ab-strip-row .ab-strip-panel[href]').click(); true`,
+  )
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 1200,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await frames()
+  const covered = await work()
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  assert.ok(
+    await browser.waitFor(
+      `[...${GRID}.querySelectorAll('img')].every((img) => img.complete)`,
+      30_000,
+    ),
+  )
+  await frames()
+  const taken = (await snapshot()).panels.filter((p) => p.land === 'morph').length
+  const found = await landings()
+  const wrong = found.flatMap(({ id, at }) => {
+    const panel = at.panels.find((p) => p.id === id)!
+    return panel.transform === 'none' &&
+      panel.rect.every((n, i) => Math.abs(n - panel.box[i]) <= 0.5)
+      ? []
+      : [`panel ${id}: drawn at ${panel.rect}, laid out at ${panel.box}`]
+  })
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  assert.deepEqual(
+    { covered: covered.listeners, landed: found.length, wrong },
+    { covered: [], landed: taken, wrong: [] },
+  )
+})
+
+test('the notice for a title that isn’t there pauses the shatter as a card does, and closing it lets it run', async () => {
+  // A saved page under the notice, the shatter's file held until the notice shows.
+  await loadShattered()
+  await browser.holdRequests(FILE)
+  try {
+    await browser.load({ ...DESKTOP, url: new URL(`/anime/${MISSING}`, BASE_URL).href })
+    assert.ok(
+      await browser.waitFor(`document.querySelector('dialog.ab-notice[open]')`, 15_000),
+      'no notice',
+    )
+  } finally {
+    await browser.holdRequests(null)
+  }
+  assert.ok(
+    await browser.waitFor('window.__shatterWork.queries > 0', 15_000),
+    'the shatter never started',
+  )
+  await frames()
+  const covered = {
+    ...(await work()),
+    layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+  }
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-notice')`, 5_000))
+  const runs = await browser.waitFor(started, 15_000)
+  assert.deepEqual(
+    {
+      covered: { listeners: covered.listeners, observers: covered.observers, layer: covered.layer },
+      runs,
+    },
+    { covered: { listeners: [], observers: 0, layer: false }, runs: true },
+  )
 })
