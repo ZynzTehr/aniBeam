@@ -153,15 +153,19 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, css: string) {
   return el
 }
 
-/** A card's face, or a panel's, as a shard shows it: its picture in an ink frame, on its color. */
-function face(src: string, accent: string) {
+/**
+ * A card's face, or a panel's, as a shard shows it: its picture in an ink frame, on its color. A
+ * panel's picture waits (`later`) until the page scrolls (see begin).
+ */
+function face(src: string, accent: string, later = false) {
   const el = make(
     'span',
     `position:absolute;inset:0;border:var(--border) solid var(--ink);background:${accent};background-clip:padding-box`,
   )
   const img = make('img', 'display:block;width:100%;height:100%;object-fit:cover')
   img.alt = ''
-  if (src) img.src = src
+  if (src && later) img.dataset.src = src
+  else if (src) img.src = src
   el.append(img)
   return el
 }
@@ -169,6 +173,8 @@ function face(src: string, accent: string) {
 /** A cover's picture, as it shows: none for one that failed (see cover.ts). */
 const pictureOf = (img: HTMLImageElement | null) =>
   img && !('broken' in img.dataset) ? img.currentSrc || img.getAttribute('src') || '' : ''
+/** Whether a picture is in, or failed, so what shows it never shows it half-loaded or blank. */
+const loaded = (img: HTMLImageElement | null) => !img || (img.complete && img.hasAttribute('src'))
 const accentOf = (el: HTMLElement) => el.style.getPropertyValue('--anime-accent') || 'var(--hot)'
 
 // ---------- Measuring: layout reads happen here only, never as the page scrolls ----------
@@ -239,6 +245,10 @@ export function startShatter(covered: boolean): Shatter {
   let observing = false
   let frame = 0
   let stopMotion = () => {}
+  // Whether the page has scrolled since the shatter began (see begin).
+  let begun = false
+  // The pictures listened to for coming in (see waitFor).
+  const pictures = new Set<HTMLImageElement>()
   const forced = matchMedia(FORCED)
 
   // What the page holds that the shatter is made of: a change to it, as a refresh or a new
@@ -533,7 +543,7 @@ export function startShatter(covered: boolean): Shatter {
         piece.append(face(src, accent))
         const to = j < 0 ? '' : pictureOf(panels[j].querySelector('img'))
         if (j >= 0 && to !== src) {
-          const turned = face(to, accentOf(panels[j]))
+          const turned = face(to, accentOf(panels[j]), true)
           turned.dataset.dst = ''
           turned.style.opacity = '0'
           piece.append(turned)
@@ -570,6 +580,17 @@ export function startShatter(covered: boolean): Shatter {
           return
         }
         const fit = Math.min((t.h * 0.8) / g.bh, (t.w * 0.8) / g.bw)
+        // A shard lands only once its panel's cover is in, and the picture it turns into: till
+        // then it waits over its panel, short of landing, the panel unseen, so no panel shows
+        // empty or half-loaded. A cover that fails lets it land, on the title's color.
+        const covers = [
+          panels[j].querySelector('img'),
+          el.querySelector<HTMLImageElement>('[data-dst] img'),
+        ]
+        for (const img of covers) if (img) waitFor(img)
+        const hold = (s: number, s0: number, s1: number) =>
+          covers.every(loaded) ? s : Math.min(s, s0 + 0.8 * (s1 - s0))
+        const turn = (q: Pose, d: number) => (q.dst = loaded(covers[1]) ? d : 0)
         if (!phone && p === 0 && j < 3) {
           const L = Math.max(t.L, B + 160)
           const E = { x: t.cx, y: t.cy }
@@ -578,14 +599,14 @@ export function startShatter(covered: boolean): Shatter {
           add(el, g.ox, g.oy, (s) => {
             if (s <= 0.5) return null
             if (s < B) return broken(s)
-            const q = swoop(s, A1, E, B, L, rot1, fit, xf, lane)
+            const q = swoop(hold(s, B, L), A1, E, B, L, rot1, fit, xf, lane)
             if (q.u >= 1) return null
             q.x = clearX(q, g.bw, g.bh, 1 - prog(q.u, 0.88, 0.96))
             q.op = 1 - prog(q.u, 0.9, 1)
-            q.dst = smooth(prog(q.u, 0.55, 0.9))
+            turn(q, smooth(prog(q.u, 0.55, 0.9)))
             return q
           })
-          roles.set(j, (s) => (s < B ? 0 : prog(s, B, L)))
+          roles.set(j, (s) => (s < B ? 0 : prog(hold(s, B, L), B, L)))
           last = Math.max(last, L)
           return
         }
@@ -604,19 +625,20 @@ export function startShatter(covered: boolean): Shatter {
             return q
           }
           if (s <= R0) return null
-          const q = rise(s, t, R0, L, 0.9, fit, side * 22, g.bh)
+          const q = rise(hold(s, R0, L), t, R0, L, 0.9, fit, side * 22, g.bh)
           if (q.u >= 1) return null
-          q.dst = smooth(prog(q.u, 0.1, 0.6))
+          turn(q, smooth(prog(q.u, 0.1, 0.6)))
           q.op = 1 - prog(q.u, 0.9, 1)
           return q
         })
-        roles.set(j, (s) => (s <= R0 ? 0 : prog(s, R0, L)))
+        roles.set(j, (s) => (s <= R0 ? 0 : prog(hold(s, R0, L), R0, L)))
         last = Math.max(last, L)
       })
     })
     sentinel.style.height = `${Math.ceil(last)}px`
     layer.style.height = `${Math.ceil(gridBox.y + gridBox.h)}px`
     layer.replaceChildren(sentinel, ...made.map((f) => f.el))
+    if (begun) begin()
     draw(
       made,
       panels.flatMap((panel, j) => {
@@ -647,6 +669,7 @@ export function startShatter(covered: boolean): Shatter {
   function render() {
     frame = 0
     const s = Math.max(0, scrollY)
+    if (s > 0.5 && !begun) begin()
     const broke = s > 0.5 && flyers.length > 0
     if (broke !== shattered) {
       shattered = broke
@@ -695,6 +718,27 @@ export function startShatter(covered: boolean): Shatter {
     style.setProperty(PROPS[0], op)
     style.setProperty(PROPS[1], tr)
     style.setProperty(PROPS[2], sp)
+  }
+
+  // The pictures the shards turn into load once the page has scrolled: a visitor who never
+  // scrolls never asks for panels' covers lower down. Asked for then, they come in while the
+  // shards fly out, before any rises.
+  function begin() {
+    begun = true
+    for (const img of layer.querySelectorAll<HTMLImageElement>('img[data-src]')) {
+      img.src = img.dataset.src!
+      delete img.dataset.src
+    }
+  }
+  // A picture a shard waits for draws a frame as it comes in, past the panels too.
+  const kick = () => {
+    if (observing && !frame) frame = requestAnimationFrame(render)
+  }
+  function waitFor(img: HTMLImageElement) {
+    if (loaded(img) && img.hasAttribute('src')) return
+    img.addEventListener('load', kick)
+    img.addEventListener('error', kick)
+    pictures.add(img)
   }
 
   // ---------- Working, and not ----------
@@ -772,6 +816,11 @@ export function startShatter(covered: boolean): Shatter {
       handBack(panel, all || (targets.find((target) => target.panel === panel)?.u ?? 0) > 0)
     flyers = []
     targets = []
+    for (const img of pictures) {
+      img.removeEventListener('load', kick)
+      img.removeEventListener('error', kick)
+    }
+    pictures.clear()
   }
   if (!covered) run()
   return {

@@ -3,6 +3,7 @@
 // idea B. Every other browser check runs with the shatter's file failing to load (see
 // Browser.open), which proves the page without it is the page as it was; this file lets it load.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TIMING } from '../src/features/shatter/shatter.ts'
@@ -38,11 +39,22 @@ const frames = () =>
 const GRID = `document.querySelector('#ab-trending ~ .ab-grid')`
 const started = `document.querySelector('.ab-shatter [data-card]') && document.querySelector('.ab-panel[data-land="morph"]')`
 
-/** Loads the page at the top, and waits for the shatter to have taken the panels and to settle. */
-async function loadShattered(screen: Parameters<Browser['load']>[0] = DESKTOP) {
+/**
+ * Loads the page at the top, and waits for the shatter to have taken the panels and to settle,
+ * and, unless `covers` is false, for the panels' covers: a shard waits for its panel's cover.
+ */
+async function loadShattered(screen: Parameters<Browser['load']>[0] = DESKTOP, covers = true) {
   await browser.load(screen)
   assert.ok(await browser.titlesShown())
   assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
+  if (covers)
+    assert.ok(
+      await browser.waitFor(
+        `[...${GRID}.querySelectorAll('img')].every((img) => img.complete)`,
+        30_000,
+      ),
+      'the panels’ covers never came',
+    )
   await browser.animationsDone()
   await browser.evaluate('scrollTo(0, 0); true')
   await frames()
@@ -753,4 +765,66 @@ test('from 900px the shard landing in panel 1 turns from the card’s poster int
     },
     '390px phone': { panel: 'poster', card: 'poster', turnsInto: 'nothing', turned: null },
   })
+})
+
+test('the covers the shards turn into load only once the page scrolls, and a shard waits over its panel until the panel’s cover has loaded, so no panel shows empty', async () => {
+  // The covers of panels 5 to 9 held unanswered (panel 4's is the third card's own, which the fan
+  // loads), with Chrome's cache skipped, or they would come from it.
+  const { trending } = JSON.parse(
+    readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
+  ).body.data
+  const held: string[] = trending.media.slice(4, 9).map((one: Media) => one.coverImage.extraLarge)
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(
+    new RegExp(`^(${held.map((url) => url.replace(/[.?/]/g, '\\$&')).join('|')})$`),
+  )
+  let top: boolean
+  const empty: string[] = []
+  let waiting: Record<string, unknown>
+  try {
+    await loadShattered(DESKTOP, false)
+    // At the top, no shard has asked for the cover it turns into.
+    top = await browser.evaluate<boolean>(
+      `[...document.querySelectorAll('.ab-shatter [data-dst] img')].every((img) => !img.getAttribute('src'))`,
+    )
+    const last = await gridEnd()
+    for (let y = 0; y <= last; y += 47) {
+      await scrollTo(y)
+      empty.push(
+        ...(await browser.evaluate<string[]>(
+          `[...${GRID}.children].filter((li) => Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete).map((li) => '${y}px: panel ' + li.dataset.id)`,
+        )),
+      )
+    }
+    await scrollTo(last)
+    // Past where they would have landed, panels 5 to 9 still wait, unseen, each with its shard
+    // over it, showing the card's picture.
+    waiting = await browser.evaluate(`(() => {
+      const panels = [...${GRID}.children].slice(4)
+      return {
+        panels: panels.map((li) => getComputedStyle(li).opacity),
+        shards: panels.map((li) => {
+          const shard = document.querySelector('.ab-shatter [data-panel="' + li.dataset.id + '"]')
+          return shard.style.visibility + ' ' + (shard.querySelector('[data-dst]')?.style.opacity ?? 'no turn')
+        }),
+      }
+    })()`)
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  // Their covers in, each lands, whole, where the page now is.
+  const landed = await browser.waitFor(
+    `[...${GRID}.children].every((li) => li.dataset.land !== 'morph' || (getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none'))`,
+    20_000,
+  )
+  assert.deepEqual(
+    { top, empty, waiting, landed },
+    {
+      top: true,
+      empty: [],
+      waiting: { panels: ['0', '0', '0', '0', '0'], shards: Array(5).fill('visible 0') },
+      landed: true,
+    },
+  )
 })
