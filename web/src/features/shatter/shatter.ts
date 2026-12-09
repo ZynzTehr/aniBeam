@@ -1022,9 +1022,11 @@ export function startShatter(covered: boolean): Shatter {
 /**
  * Which panel each piece of each card flies to, as an index into `panels`, only to one that is
  * `free`, or -1 for a piece that fades where it broke. Matched by title id: each card's top piece
- * goes to its own title's panel; its other pieces, card by card, to the free panels left, in
- * order; a card whose title has no panel fades all three, and panels left over slam in as usual.
- * A card whose own panel the visitor has kept (see keep) fades its top piece, and sends the others.
+ * goes to its own title's panel; its other pieces, card by card, to the panels left, in order; a
+ * card whose title has no panel fades all three, and panels left over slam in as usual. The order
+ * counts every panel whatever its state, so a panel the visitor has kept (see keep) leaves every
+ * other panel the piece it had: the piece meant for the kept one fades (a card whose own panel
+ * it is fades its top piece, and sends the others on).
  */
 function assign(
   cards: HTMLElement[],
@@ -1034,8 +1036,8 @@ function assign(
   const own = cards.map(({ dataset }) =>
     panels.findIndex((panel) => panel.dataset.id === dataset.id),
   )
-  const rest = panels.flatMap((panel, j) => (free(panel) && !own.includes(j) ? [j] : []))
-  const dest = own.map((j) => [j >= 0 && free(panels[j]) ? j : -1, -1, -1])
+  const rest = panels.flatMap((_, j) => (own.includes(j) ? [] : [j]))
+  const dest = own.map((j) => [j, -1, -1])
   for (const p of [1, 2]) own.forEach((j, k) => j >= 0 && (dest[k][p] = rest.shift() ?? -1))
-  return dest
+  return dest.map((row) => row.map((j) => (j >= 0 && free(panels[j]) ? j : -1)))
 }

@@ -1885,6 +1885,54 @@ test('a panel landed whole that takes focus, a title opened from it by a click a
   )
 })
 
+test('a panel no card owns, kept by focus once landed whole, leaves every other panel its own shard, the same piece turning into the same picture', async () => {
+  await loadShattered()
+  // Each panel's shard: its card, its piece, and the picture it turns into.
+  const shards = () =>
+    browser.evaluate<Record<string, string>>(
+      `Object.fromEntries([...document.querySelectorAll('.ab-shatter [data-card]')].filter((el) => el.dataset.panel).map((el) => { const img = el.querySelector('[data-dst] img'); return [el.dataset.panel, el.dataset.card + ' piece ' + el.dataset.piece + ' ' + (img ? img.getAttribute('src') || img.dataset.src : 'its own picture')] }))`,
+    )
+  const before = await shards()
+  // The first row's last panel no card owns (the third at 1440px).
+  const id = await browser.evaluate<string>(`(() => {
+    const cards = [...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id)
+    const panels = [...${GRID}.children]
+    const bottom = panels[0].offsetTop + panels[0].offsetHeight
+    return panels.filter((li) => li.offsetTop < bottom && !cards.includes(li.dataset.id)).at(-1).dataset.id
+  })()`)
+  // Scrolled to where it shows whole, in view, a click opens its title, and the card is closed.
+  const last = await gridEnd()
+  let shown = false
+  for (let y = 0; y <= last && !shown; y += 20) {
+    await scrollTo(y)
+    shown = await browser.evaluate<boolean>(
+      `(() => { const li = ${GRID}.querySelector('[data-id="${id}"]'), r = li.getBoundingClientRect(); return getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none' && r.top > document.querySelector('.ab-top').getBoundingClientRect().bottom + 10 && r.bottom < innerHeight - 10 })()`,
+    )
+  }
+  assert.ok(shown, `panel ${id} never showed whole in view`)
+  await clickPanel(id)
+  assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  await frames()
+  const after = await shards()
+  const lands = await browser.evaluate<Record<string, string>>(
+    `Object.fromEntries([...${GRID}.children].map((li) => [li.dataset.id, li.dataset.land]))`,
+  )
+  const others = (map: Record<string, string>) =>
+    Object.fromEntries(Object.entries(map).filter(([panel]) => panel !== id))
+  assert.ok(before[id], `panel ${id} had no shard to begin with`)
+  assert.deepEqual(
+    { kept: lands[id], lands: others(lands), shards: others(after), its: after[id] },
+    {
+      kept: 'done',
+      lands: Object.fromEntries(Object.keys(others(lands)).map((panel) => [panel, 'morph'])),
+      shards: others(before),
+      its: undefined,
+    },
+  )
+})
+
 test('the heading’s sound effect, ドン!, is drawn over a shard flying past it, the heading focused by a click’s jump too', async () => {
   // Hit-tested where a shard crosses it, with the layer let to take the pointer for the test: the
   // topmost thing drawn there must be the sound effect. Then again with the heading focused as a
