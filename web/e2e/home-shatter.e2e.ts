@@ -477,7 +477,7 @@ test('the shards are decoration: outside the page’s content, hidden from scree
   )
 })
 
-test('the panels hold their place and stay links the pointer reaches and focus takes, all the way down and back, and the shatter moves neither focus nor the page', async () => {
+test('the panels hold their place and stay links focus takes, the pointer reaching each that shows half or more, all the way down and back, and the shatter moves neither focus nor the page', async () => {
   // As it starts, its file held until then: the page where it was, focus where it was, and each
   // panel where it was laid out, with no layout shift.
   await browser.holdRequests(FILE)
@@ -515,7 +515,9 @@ test('the panels hold their place and stay links the pointer reaches and focus t
       if (p.box.join() !== laidOut[i])
         wrong.push(`${y}px: panel ${p.id} moved from ${laidOut[i]} to ${p.box}`)
     })
-    // The point at the middle of each panel in view, below the header, is the panel's link's.
+    // The point at the middle of each panel in view, below the header, is the panel's link's
+    // once the panel shows half or more; while it shows less, the pointer goes through it, to the
+    // page behind, so blank space opens no title. Either way it stays in the Tab order and is read.
     const missed = await browser.evaluate<string[]>(`(() => {
       const below = document.querySelector('.ab-top').getBoundingClientRect().bottom
       return [...${GRID}.children].flatMap((li) => {
@@ -523,7 +525,8 @@ test('the panels hold their place and stay links the pointer reaches and focus t
         if (y < below + 4 || y > innerHeight - 4) return []
         const link = li.querySelector('.ab-link')
         const hit = document.elementFromPoint(x, y)?.closest('.ab-link')
-        return hit === link && link.tabIndex === 0 && !link.closest('[inert], [aria-hidden="true"]') ? [] : [li.dataset.id + ': ' + (hit ? hit.getAttribute('href') : 'nothing')]
+        const shown = Number(getComputedStyle(li).opacity) >= 0.5
+        return (hit === link) === shown && link.tabIndex === 0 && !link.closest('[inert], [aria-hidden="true"]') ? [] : [li.dataset.id + (shown ? '' : ', faint') + ': ' + (hit ? hit.getAttribute('href') : 'nothing')]
       })
     })()`)
     wrong.push(...missed.map((m) => `${y}px: ${m}`))

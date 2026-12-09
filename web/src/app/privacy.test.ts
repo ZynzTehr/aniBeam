@@ -330,7 +330,8 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // Then the home page's shatter (the user's pick of 2026-12-08): its layer hidden but for a screen
 // with motion allowed and no contrast theme, the fan's cards giving way to their shards, and the
 // panels it takes shown by its custom properties (the Shatter section of components.css).
-const SITE_CSS = '8f480c298c5c1404f95a10699cb4bce2e8e3fc5371a88786e4c60e3da49c7ca7'
+// Then the review's round 1: a panel the shatter shows under half lets the pointer through.
+const SITE_CSS = 'c459742d5e981557a49d3c1fe816bfb016516755913cf2835e775384e728444b'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -948,6 +949,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then focus that isn't Tab's, on a panel the shatter holds, ending it as Tab does, heard by the
 // loader (load.ts): the JS every visit loads 95,686 B, as Brotli packs it, within its 95,750 B;
 // with chat off 95,428 B.
+// Then a panel the shatter shows under half letting the pointer through (--shatter-pe): its file
+// 5,404 B, 22 B more, so 5,450 B; the CSS 13,369 B, 7 B more, within its 13,400 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
@@ -958,7 +961,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_400,
+  'the shatter': 5_450,
   'every other file': 500,
 }
 

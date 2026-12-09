@@ -60,7 +60,7 @@ const FORCED = '(forced-colors: active)'
 // How long a shard waits over its panel for the panel's cover, at most (see hold).
 const WAIT = 1000
 // The custom properties a taken panel is shown by (components.css, Shatter).
-const PROPS = ['--shatter-o', '--shatter-t', '--shatter-sp']
+const PROPS = ['--shatter-o', '--shatter-t', '--shatter-sp', '--shatter-pe']
 
 // ---------- Math ----------
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v)
@@ -756,13 +756,16 @@ export function startShatter(covered: boolean): Shatter {
       tr = `scale(${sc.toFixed(4)}) rotate(${rot.toFixed(2)}deg)`
       sp = (0.9 * Math.sin(Math.PI * Math.min(1, lt / 0.85))).toFixed(3)
     }
-    const drawn = `${op} ${tr} ${sp}`
+    // Showing under half, it lets the pointer through, so blank space opens no title.
+    const pe = Number(op) >= 0.5 ? 'auto' : 'none'
+    const drawn = `${op} ${tr} ${sp} ${pe}`
     if (drawn === target.drawn) return
     target.drawn = drawn
     const { style } = target.panel
     style.setProperty(PROPS[0], op)
     style.setProperty(PROPS[1], tr)
     style.setProperty(PROPS[2], sp)
+    style.setProperty(PROPS[3], pe)
   }
 
   // The pictures the shards turn into load once the page has scrolled: a visitor who never
