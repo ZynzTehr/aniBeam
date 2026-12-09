@@ -653,6 +653,21 @@ export function startShatter(covered: boolean): Shatter {
         last = Math.max(last, L)
       })
     })
+    // A panel landed before this plan stays landed from where the page is down, whatever its new
+    // shard would do: only scrolling back up above here takes it back.
+    const now = Math.max(0, scrollY)
+    const kept = (j: number) =>
+      (targets.find((target) => target.panel === panels[j])?.u ?? 0) >= 1 ? now : Infinity
+    for (const f of made) {
+      const j = panels.findIndex((panel) => panel.dataset.id === f.el.dataset.panel)
+      const from = j < 0 ? Infinity : kept(j)
+      const fly = f.fn
+      if (from < Infinity) f.fn = (s) => (s >= from ? null : fly(s))
+    }
+    for (const [j, role] of roles) {
+      const from = kept(j)
+      if (from < Infinity) roles.set(j, (s) => (s >= from ? 1 : role(s)))
+    }
     sentinel.style.height = `${Math.ceil(last)}px`
     layer.style.height = `${Math.ceil(gridBox.y + gridBox.h)}px`
     layer.replaceChildren(sentinel, ...made.map((f) => f.el))
@@ -661,12 +676,12 @@ export function startShatter(covered: boolean): Shatter {
       made,
       panels.flatMap((panel, j) => {
         const role = roles.get(j)
+        const was = targets.find((target) => target.panel === panel)
         if (!role) {
-          if (free(panel)) handBack(panel, false)
+          if (free(panel)) handBack(panel, (was?.u ?? 0) > 0)
           return []
         }
         if (panel.dataset.land !== 'morph') panel.dataset.land = 'morph'
-        const was = targets.find((target) => target.panel === panel)
         return [{ panel, role, u: was?.u ?? 0, drawn: '' }]
       }),
     )

@@ -1273,3 +1273,101 @@ test('a shard never crosses a panel that has landed, and wider than a phone each
   )
   assert.equal(row?.first.length, 3)
 })
+
+/** The panels that show whole now, by id. */
+const wholeNow = async () => (await snapshot()).panels.filter(whole).map((p) => p.id)
+
+test('a panel that has landed stays landed as the shatter plans again: a refresh that leaves every card without a panel, or the window resized, takes none of them back', async () => {
+  // An hour later trending is out of date; the refresh, held until let go, starts at the tenth title, so the
+  // fan, scrolled away, takes three cards whose titles have no panel, while the panels in view hold
+  // their order (useSteadyList). Every shard then fades, and every panel is the slam's again.
+  await loadShattered()
+  await sleep(1_500) // the saved copy updates within a second of the page's last change
+  await browser.evaluate(`(() => {
+    const cache = JSON.parse(localStorage.getItem('anibeam:cache'))
+    for (const query of cache.clientState.queries) query.state.dataUpdatedAt -= 60 * 60 * 1000
+    localStorage.setItem('anibeam:cache', JSON.stringify(cache))
+    return true
+  })()`)
+  await browser.rewriteAniList(({ request, status, body }) => {
+    if (status !== 200 || !request.query.includes('TRENDING_DESC')) return null
+    const list = body.data.trending ? 'trending' : 'Page'
+    const media = body.data[list].media
+    return {
+      status,
+      body: {
+        data: { ...body.data, [list]: { media: [...media.slice(9), ...media.slice(0, 9)] } },
+      },
+    }
+  })
+  await browser.holdAniList(120_000)
+  let refresh: { before: string[]; after: string[]; slams: number }
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
+    const cards = await browser.evaluate<string>(
+      `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id).join()`,
+    )
+    // The first row landed, the fan out of view.
+    const first = (await landings()).map(({ at }) => at.s).sort((a, b) => a - b)[0]
+    const fan = await browser.evaluate<number>(
+      `document.querySelector('.ab-intro-art').getBoundingClientRect().bottom + scrollY`,
+    )
+    await scrollTo(Math.max(first + 40, Math.ceil(fan) + 10))
+    const before = await wholeNow()
+    await browser.evaluate(
+      `window.__slammed = []; addEventListener('animationstart', (event) => { if (event.animationName === 'ab-panel-slam') window.__slammed.push(event.target.dataset.id) }, true); true`,
+    )
+    await browser.holdAniList(0)
+    assert.ok(
+      await browser.waitFor(
+        `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id).join() !== ${JSON.stringify(cards)}`,
+        15_000,
+      ),
+      'the fan never changed',
+    )
+    await frames()
+    await sleep(600) // a slam, had one started, plays 500 ms
+    refresh = {
+      before,
+      after: await wholeNow(),
+      slams: (await browser.evaluate<string[]>('window.__slammed')).filter((id) =>
+        before.includes(id),
+      ).length,
+    }
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+  await browser.forget()
+  // And resized: on a short laptop's screen the first row lands later, past where the page is.
+  await loadShattered()
+  const first = (await landings()).map(({ at }) => at.s).sort((a, b) => a - b)[0]
+  await scrollTo(first + 20)
+  const sized = { before: await wholeNow() }
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 1366,
+    height: 600,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await browser.evaluate(
+    'new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))), 300))',
+  )
+  const resized = { ...sized, after: await wholeNow() }
+  assert.ok(
+    refresh.before.length >= 3 && sized.before.length >= 3,
+    'too few panels landed to watch',
+  )
+  assert.deepEqual(
+    {
+      refresh: {
+        lost: refresh.before.filter((id) => !refresh.after.includes(id)),
+        slams: refresh.slams,
+      },
+      resized: { lost: resized.before.filter((id) => !resized.after.includes(id)) },
+    },
+    { refresh: { lost: [], slams: 0 }, resized: { lost: [] } },
+  )
+})
