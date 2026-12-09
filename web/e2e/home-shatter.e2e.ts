@@ -1768,16 +1768,18 @@ test('a panel landed whole that takes focus, a title opened from it by a click a
   )
 })
 
-test('the heading’s sound effect, ドン!, is drawn over a shard flying past it', async () => {
+test('the heading’s sound effect, ドン!, is drawn over a shard flying past it, the heading focused by a click’s jump too', async () => {
   // Hit-tested where a shard crosses it, with the layer let to take the pointer for the test: the
-  // topmost thing drawn there must be the sound effect.
+  // topmost thing drawn there must be the sound effect. Then again with the heading focused as a
+  // click on the header's Trending link leaves it, which Safari shows as :focus-visible (the
+  // heading then a stacking context of its own, see components.css).
   const found: string[] = []
   for (const screen of [DESKTOP, { width: 900, height: 900 }, { width: 860, height: 900 }, PHONE]) {
     await loadShattered(screen)
     const last = await gridEnd()
     for (let y = 0; y <= last && !found.length; y += 9) {
       await scrollTo(y)
-      const hit = await browser.evaluate<string | null>(`(() => {
+      const hit = await browser.evaluate<string[] | null>(`(() => {
         const sfx = document.getElementById('ab-trending').lastElementChild
         const r = sfx.getBoundingClientRect()
         const x = r.left + r.width / 2, cy = r.top + r.height / 2
@@ -1785,16 +1787,24 @@ test('the heading’s sound effect, ドン!, is drawn over a shard flying past i
         const over = [...document.querySelectorAll('.ab-shatter [data-card]')].find((shard) => shard.style.visibility === 'visible' && window.__crosses(window.__piece(shard), { left: x - 1, right: x + 1, top: cy - 1, bottom: cy + 1 }))
         if (!over) return null
         const layer = document.querySelector('.ab-shatter')
+        const heading = document.getElementById('ab-trending')
         layer.style.pointerEvents = 'auto'
         const top = document.elementFromPoint(x, cy)
+        heading.dataset.jump = 'pointer'
+        heading.focus({ preventScroll: true, focusVisible: true })
+        const shown = heading.matches(':focus-visible')
+        const focused = document.elementFromPoint(x, cy)
+        heading.blur()
+        delete heading.dataset.jump
         layer.style.pointerEvents = 'none'
-        return sfx.contains(top) ? 'the sound effect' : 'a shard'
+        const what = (el) => (sfx.contains(el) ? 'the sound effect' : 'a shard')
+        return [what(top), shown ? what(focused) + ', the heading focused' : 'the heading not :focus-visible']
       })()`)
-      if (hit) found.push(hit)
+      if (hit) found.push(...hit)
     }
     if (found.length) break
   }
-  assert.deepEqual(found, ['the sound effect'])
+  assert.deepEqual(found, ['the sound effect', 'the sound effect, the heading focused'])
 })
 
 test('an error inside the shatter leaves the page as it is without it: every panel whole, the error reported', async () => {

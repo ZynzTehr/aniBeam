@@ -332,7 +332,9 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // panels it takes shown by its custom properties (the Shatter section of components.css).
 // Then the review's round 1: a panel the shatter shows under half lets the pointer through; then
 // trending's sound effect, ドン!, drawn over the shards.
-const SITE_CSS = '8185d5c25e7cf8b8c9e9f1b38db3ddd3434587c0881074791d0d827a748af82e'
+// Then round 2: that sound effect over the shards with its heading focused too, the heading then
+// a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
+const SITE_CSS = '76efc72039d3df2da094bc92ef9abca825442efe6cc856a335f15f67829d14e3'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>

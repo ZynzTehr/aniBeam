@@ -783,8 +783,10 @@ img[data-broken] {
       }
 
       /* Trending's sound effect, ドン!, is drawn over the shards (their layer is at z-index 10),
-         as the mockup has it. */
-      #ab-trending > span {
+         as the mockup has it. Focused, with its ring, the heading holds it in a stacking context
+         of its own (Focus, below), which goes over the shards in its place. */
+      #ab-trending > span,
+      #ab-trending:focus-visible {
         position: relative;
         z-index: 11;
       }
