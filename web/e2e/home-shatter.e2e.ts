@@ -407,16 +407,11 @@ const whole = (panel?: PanelState) => panel?.opacity === '1' && panel.transform 
 async function landings() {
   const last = await gridEnd()
   const coarse = new Map<string, number>()
-  // As each panel first shows, faintly, 20px at a time.
-  const appears = new Map<string, Snapshot>()
   for (let y = 0; y <= last + 20; y += 20) {
     await scrollTo(y)
     const shot = await snapshot()
-    for (const p of shot.panels) {
+    for (const p of shot.panels)
       if (!coarse.has(p.id) && p.land === 'morph' && whole(p)) coarse.set(p.id, y)
-      if (!appears.has(p.id) && p.land === 'morph' && Number(p.opacity) > 0 && !whole(p))
-        appears.set(p.id, shot)
-    }
   }
   const found: {
     id: string
@@ -437,14 +432,17 @@ async function landings() {
         before = await snapshot()
         if (before.shards.find((one) => one.panel === id)?.shown) break
       }
-      // Where the panel first shows, 4px at a time back up.
+      // Where the panel first shows, 4px at a time back up, and as it is drawn there.
       let shows = before.s
+      let appears: Snapshot | undefined
       for (let back = before.s; back >= 0 && back > before.s - 400; back -= 4) {
         await scrollTo(back)
-        if ((await snapshot()).panels.find((p) => p.id === id)?.opacity === '0') break
+        const shot = await snapshot()
+        if (shot.panels.find((p) => p.id === id)?.opacity === '0') break
         shows = back
+        appears = shot
       }
-      found.push({ id, before, at, appears: appears.get(id), shows })
+      found.push({ id, before, at, appears, shows })
       break
     }
   }
@@ -476,7 +474,11 @@ test('every shard lands on its own panel: over the panel as the panel first show
       const panel = at.panels.find((p) => p.id === id)!
       const [x, y, w, h] = panel.box
       const early = appears?.shards.find((one) => one.panel === id)
-      if (early?.shown && !(early.x > x && early.x < x + w && early.y > y && early.y < y + h))
+      if (!early?.shown)
+        wrong.push(
+          `${name}, panel ${id} at ${appears?.s}px, as it first shows: its shard not shown`,
+        )
+      else if (!(early.x > x && early.x < x + w && early.y > y && early.y < y + h))
         wrong.push(
           `${name}, panel ${id} at ${appears!.s}px, as it first shows: its shard at ${early.x}, ${early.y}, off the panel`,
         )
@@ -488,6 +490,11 @@ test('every shard lands on its own panel: over the panel as the panel first show
       if (!shard?.shown || !(off <= 3))
         wrong.push(
           `${name}, panel ${id} at ${before.s}px: its shard ${shard?.shown ? `${off.toFixed(1)}px off its middle` : 'not shown'}`,
+        )
+      // In its last frame it has all but faded.
+      else if (!(shard.op < 0.15))
+        wrong.push(
+          `${name}, panel ${id} at ${before.s}px: its shard in its last frame at ${shard.op}`,
         )
       if (after?.shown) wrong.push(`${name}, panel ${id} at ${at.s}px: its shard still shown`)
       if (panel.transform !== 'none' || panel.rect.some((n, i) => Math.abs(n - panel.box[i]) > 0.5))
@@ -1348,7 +1355,9 @@ test('a picture that fails after the shatter has planned hides, and its shard sh
 
 test('a shard never crosses a panel that has landed, and wider than a phone each panel in the first row takes a swooping shard', async () => {
   const wrong: string[] = []
-  let row: { first: string[]; swooping: string[] } | undefined
+  // Wider than a phone, each width's first row, the panels its swooping shards fly to, and the
+  // scrolls at which the first row's panels land, which are one.
+  const rows: Record<string, { first: string[]; swooping: string[]; lands: number[] }> = {}
   for (const [name, screen] of Object.entries({
     '1440px': DESKTOP,
     '900px': { width: 900, height: 900 },
@@ -1357,18 +1366,27 @@ test('a shard never crosses a panel that has landed, and wider than a phone each
     '390px phone': PHONE,
   })) {
     await loadShattered(screen)
-    if (name === '1440px')
-      row = await browser.evaluate(`(() => {
-        const panels = [...${GRID}.children]
-        const bottom = panels[0].offsetTop + panels[0].offsetHeight
-        return {
-          first: panels.filter((li) => li.offsetTop < bottom).map((li) => li.dataset.id),
-          swooping: [...document.querySelectorAll('.ab-shatter [data-path="swoop"]')].map((shard) => shard.dataset.panel),
-        }
-      })()`)
+    const row = await browser.evaluate<{
+      phone: boolean
+      first: string[]
+      swooping: string[]
+    }>(`(() => {
+      const panels = [...${GRID}.children]
+      const bottom = panels[0].offsetTop + panels[0].offsetHeight
+      return {
+        phone: matchMedia('(max-width: 820px)').matches,
+        first: panels.filter((li) => li.offsetTop < bottom).map((li) => li.dataset.id).sort(),
+        swooping: [...document.querySelectorAll('.ab-shatter [data-path="swoop"]')].map((shard) => shard.dataset.panel).sort(),
+      }
+    })()`)
+    // Where each panel of the first row first shows whole, 13px at a time, then pixel by pixel.
+    const coarse = new Map<string, number>()
     const last = await gridEnd()
     for (let y = 0; y <= last; y += 13) {
       await scrollTo(y)
+      if (!row.phone)
+        for (const p of (await snapshot()).panels)
+          if (row.first.includes(p.id) && whole(p) && !coarse.has(p.id)) coarse.set(p.id, y)
       wrong.push(
         ...(
           await browser.evaluate<string[]>(`(() => {
@@ -1389,12 +1407,39 @@ test('a shard never crosses a panel that has landed, and wider than a phone each
         ).map((hit) => `${name}, ${y}px: ${hit}`),
       )
     }
+    if (row.phone) continue
+    const lands: number[] = []
+    for (const [id, y] of coarse)
+      for (let at = Math.max(0, y - 12); at <= y; at++) {
+        await scrollTo(at)
+        if (whole((await snapshot()).panels.find((p) => p.id === id))) {
+          lands.push(at)
+          break
+        }
+      }
+    rows[name] = { first: row.first, swooping: row.swooping, lands: [...new Set(lands)] }
   }
   assert.deepEqual(
-    { over: [...new Set(wrong)].slice(0, 12), swooping: row?.swooping.toSorted() },
-    { over: [], swooping: row?.first.toSorted() },
+    {
+      over: [...new Set(wrong)].slice(0, 12),
+      rows: Object.fromEntries(
+        Object.entries(rows).map(([name, row]) => [
+          name,
+          { swooping: row.swooping, landing: row.lands.length },
+        ]),
+      ),
+    },
+    {
+      over: [],
+      rows: Object.fromEntries(
+        Object.entries(rows).map(([name, row]) => [name, { swooping: row.first, landing: 1 }]),
+      ),
+    },
   )
-  assert.equal(row?.first.length, 3)
+  assert.deepEqual(
+    { widths: Object.keys(rows), first: rows['1440px']?.first.length },
+    { widths: ['1440px', '900px', '860px', 'a phone held sideways'], first: 3 },
+  )
 })
 
 /** The panels that show whole now, by id. */
@@ -1537,7 +1582,7 @@ test('a cover that never comes holds its shard about a second at most, and not a
       shade.remove()
       return { opacity: getComputedStyle(li).opacity, whole: getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none', cover: li.querySelector('img').complete, color }
     })()`)
-  let held: { soon: unknown; waited: number; then: unknown; past: unknown[] }
+  let held: { soon: unknown; waiting: unknown; waited: number; then: unknown; past: unknown[] }
   try {
     await loadShattered(DESKTOP, false)
     // Just short of where the fifth panel lands: its shard waits, the panel unseen.
@@ -1545,6 +1590,13 @@ test('a cover that never comes holds its shard about a second at most, and not a
     const since = Date.now()
     await sleep(300)
     const soon = await state(fifth)
+    // Its shard waits over it, whole: seen over the panel's middle.
+    const waiting = await browser.evaluate(`(() => {
+      const shard = document.querySelector('.ab-shatter [data-panel="${fifth}"]')
+      const r = ${GRID}.querySelector('[data-id="${fifth}"]').getBoundingClientRect()
+      const x = r.left + r.width / 2, y = r.top + r.height / 2
+      return { shown: shard.style.visibility === 'visible', opaque: Number(getComputedStyle(shard).opacity) > 0.95, over: window.__crosses(window.__piece(shard), { left: x - 1, right: x + 1, top: y - 1, bottom: y + 1 }) }
+    })()`)
     assert.ok(
       await browser.waitFor(
         `getComputedStyle(${GRID}.querySelector('[data-id="${fifth}"]')).opacity === '1'`,
@@ -1559,16 +1611,17 @@ test('a cover that never comes holds its shard about a second at most, and not a
     // Past every landing point: each lands at once, its cover still not in.
     await scrollTo(await gridEnd())
     const past = await Promise.all(late.slice(1).map(({ id }) => state(String(id))))
-    held = { soon, waited, then, past }
+    held = { soon, waiting, waited, then, past }
   } finally {
     await browser.holdRequests(null)
     await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
   assert.ok(held.waited > 800 && held.waited < 2_500, `the shard waited ${held.waited} ms`)
   assert.deepEqual(
-    { soon: held.soon, then: held.then, past: held.past },
+    { soon: held.soon, waiting: held.waiting, then: held.then, past: held.past },
     {
       soon: { opacity: '0', whole: false, cover: false, color: true },
+      waiting: { shown: true, opaque: true, over: true },
       then: { opacity: '1', whole: true, cover: false, color: true },
       past: late.slice(1).map(() => ({ opacity: '1', whole: true, cover: false, color: true })),
     },

@@ -988,6 +988,9 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then each plan letting go of every picture the last listened to (a panel's the page replaced
 // too), and a panel landed before a plan kept landed down to where it landed then: 5,844 B,
 // within its line.
+// Then a first-row panel's slam starting only where its shard, coming in across, is over it,
+// so it never shows with its shard off it (the wide splash panel at 1440px did): 5,940 B, 96 B
+// more, so 5,950 B (was 5,850 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -998,7 +1001,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_850,
+  'the shatter': 5_950,
   'every other file': 500,
 }
 

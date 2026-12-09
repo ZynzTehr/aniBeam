@@ -704,19 +704,35 @@ export function startShatter(covered: boolean): Shatter {
           const E = { x: t.cx, y: t.cy }
           const xf = slideFrom(A1, E, g.bh, fit)
           const lane = laneFor(A1, (g.bw / 2) * lerp(1, fit, scE(xf)) * 1.1 + 4)
+          const end = B + ARRIVE * (L - B)
+          // Coming in across, its middle may reach the panel only after the slam's 84%, where the
+          // panel starts to show: the slam (and the shard's fade with it) then starts there, so the
+          // panel never shows with its shard off it.
+          const fly = (h: number) => {
+            const q = swoop(h, A1, E, B, end, rot1, fit, xf, lane)
+            q.x = clearX(q, g.bw, g.bh, 1 - prog(q.u, 0.88, 0.96))
+            return q
+          }
+          let over = 1
+          for (let v = 1; v >= 0; v -= 0.01) {
+            const q = fly(lerp(B, end, v))
+            if (q.x < t.x + 4 || q.x > t.x + t.w - 4 || q.y < t.y + 4 || q.y > t.y + t.h - 4) break
+            over = v
+          }
+          const k = Math.max(0.84, over * ARRIVE)
+          const slam = (u: number) => (u < k ? (0.84 * u) / k : 0.84 + (0.16 * (u - k)) / (1 - k))
           add(el, g.ox, g.oy, (s) => {
             if (s <= 0.5) return null
             if (s < B) return broken(s)
             const h = hold(s, B, L)
             const u = prog(h, B, L)
             if (u >= 1) return null
-            const q = swoop(h, A1, E, B, B + ARRIVE * (L - B), rot1, fit, xf, lane)
-            q.x = clearX(q, g.bw, g.bh, 1 - prog(q.u, 0.88, 0.96))
-            q.op = 1 - prog(u, 0.86, ARRIVE)
+            const q = fly(h)
+            q.op = 1 - prog(slam(u), 0.86, ARRIVE)
             turn(q, smooth(prog(u, 0.55, 0.9)))
             return q
           })
-          roles.set(j, (s) => (s < B ? 0 : prog(hold(s, B, L), B, L)))
+          roles.set(j, (s) => (s < B ? 0 : slam(prog(hold(s, B, L), B, L))))
           lands.set(j, L)
           last = Math.max(last, L)
           return
