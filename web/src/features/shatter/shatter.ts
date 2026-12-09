@@ -136,6 +136,8 @@ function pieceOf(poly: number[][], w: number, h: number) {
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
   return {
+    // Its points from its middle, for how high it reaches as it turns (see rise).
+    pts: pts.map(([x, y]) => [x - cx, y - cy]),
     ox: cx,
     oy: cy,
     gx: cx - w / 2,
@@ -428,8 +430,8 @@ export function startShatter(covered: boolean): Shatter {
         u: 0,
       }
     }
-    // Up from the foot of the screen inside the panel's own place, never above its top edge, so it
-    // covers nothing else on the way.
+    // Up from the foot of the screen inside the panel's own place, never above its top edge (the
+    // piece's highest point as it is turned and sized), so it covers nothing else on the way.
     const rise = (
       s: number,
       t: Slot,
@@ -438,13 +440,17 @@ export function startShatter(covered: boolean): Shatter {
       sc0: number,
       sc1: number,
       rot0: number,
+      pts: number[][],
       h: number,
     ): Pose => {
       const u = prog(s, r0, r1)
       const e = eOut2(u)
       const sc = lerp(sc0, sc1, e)
-      const sy = Math.max(lerp(vh + (h * sc0) / 2 + 12, t.cy - r1, e), t.y - s + 4 + (h * sc) / 2)
-      return { x: t.cx, y: sy + s, rot: lerp(rot0, 0, e), sc, u }
+      const rot = lerp(rot0, 0, e)
+      const r = (rot * Math.PI) / 180
+      const reach = -Math.min(...pts.map(([x, y]) => (x * Math.sin(r) + y * Math.cos(r)) * sc))
+      const sy = Math.max(lerp(vh + (h * sc0) / 2 + 12, t.cy - r1, e), t.y - s + 4 + reach)
+      return { x: t.cx, y: sy + s, rot, sc, u }
     }
     // The safety net wider than a phone: a shard nudged right, smoothly, so it never covers the
     // protected words, from RAMP px before it would touch them.
@@ -522,6 +528,10 @@ export function startShatter(covered: boolean): Shatter {
     let last = B * 1.6
 
     const roles = new Map<number, (s: number) => number>()
+    const firstRow = T[0].y + T[0].h
+    // The first row lands together, once its last panel shows whole and the six have dropped off
+    // the screen: a shard on its way down the right, or dropping, never crosses a landed panel.
+    const rowL = Math.max(B + F, ...T.filter((t) => t.y < firstRow).map((t) => t.L))
     const dest = assign(
       cards,
       panels.map((panel) => (free(panel) ? panel : null)),
@@ -576,6 +586,7 @@ export function startShatter(covered: boolean): Shatter {
         }
         if (!t) {
           // No panel for it: it fades where it broke.
+          el.dataset.path = 'fade'
           add(el, g.ox, g.oy, (s) => {
             if (s <= 0.5) return null
             return { ...broken(s), op: 1 - prog(s, B, B + F / 2) }
@@ -595,8 +606,11 @@ export function startShatter(covered: boolean): Shatter {
         const hold = (s: number, s0: number, s1: number) =>
           covers.every(loaded) ? s : Math.min(s, s0 + 0.8 * (s1 - s0))
         const turn = (q: Pose, d: number) => (q.dst = loaded(covers[1]) ? d : 0)
-        if (!phone && p === 0 && j < 3) {
-          const L = Math.max(t.L, B + 160)
+        // Wider than a phone, a shard flies straight to a panel in the first row (its top above
+        // panel 1's foot), whichever piece it is; one for a panel lower down drops and rises.
+        el.dataset.path = !phone && t.y < firstRow ? 'swoop' : 'rise'
+        if (el.dataset.path === 'swoop') {
+          const L = rowL
           const E = { x: t.cx, y: t.cy }
           const xf = slideFrom(A1, E, g.bh, fit)
           const lane = laneFor(A1, (g.bw / 2) * lerp(1, fit, scE(xf)) * 1.1 + 4)
@@ -629,7 +643,7 @@ export function startShatter(covered: boolean): Shatter {
             return q
           }
           if (s <= R0) return null
-          const q = rise(hold(s, R0, L), t, R0, L, 0.9, fit, side * 22, g.bh)
+          const q = rise(hold(s, R0, L), t, R0, L, 0.9, fit, side * 22, g.pts, g.bh)
           if (q.u >= 1) return null
           turn(q, smooth(prog(q.u, 0.1, 0.6)))
           q.op = 1 - prog(q.u, 0.9, 1)

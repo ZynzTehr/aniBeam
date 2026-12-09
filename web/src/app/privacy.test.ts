@@ -937,6 +937,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // over its panel until the panel's cover has come: its file 5,121 B, 234 B more, so 5,150 B.
 // Then a shard's face with no picture holding no <img>, and a picture that fails hidden, as every
 // cover is: its file 5,128 B, within its line.
+// Then the review's round 1 (the coordinator's go-ahead for raises to each measure, rounded up to
+// the next 50 B): first, shards that fly straight to every panel in the first row, which lands
+// together, and a rising shard kept below its panel's top as it turns: 5,223 B, 95 B more, so
+// 5,250 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
@@ -947,7 +951,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_150,
+  'the shatter': 5_250,
   'every other file': 500,
 }
 

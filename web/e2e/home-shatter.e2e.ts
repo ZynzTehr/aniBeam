@@ -66,11 +66,55 @@ const work = () =>
     frames: window.__shatterWork.frames,
   })`)
 
+// Shapes as Chrome draws them, in the screen's coordinates: a shard's piece (its clip-path's points,
+// through its computed transform, from its layer's place), its middle (the point its transform turns
+// about), and whether a polygon and a box cross (a point of either inside the other, or two edges
+// crossing).
+const GEOMETRY = `(() => {
+  const drawn = (el) => {
+    const layer = el.parentElement.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    const m = new DOMMatrix(style.transform === 'none' ? undefined : style.transform)
+    const [ox, oy] = style.transformOrigin.split(' ').map(parseFloat)
+    return { m, ox, oy, x: layer.left + ox, y: layer.top + oy }
+  }
+  window.__middle = (el) => {
+    const { m, x, y } = drawn(el)
+    return [x + m.e, y + m.f]
+  }
+  window.__outline = (el, points) => {
+    const { m, ox, oy, x, y } = drawn(el)
+    return points.map(([px, py]) => {
+      const p = m.transformPoint(new DOMPoint(px * el.offsetWidth - ox, py * el.offsetHeight - oy))
+      return [x + p.x, y + p.y]
+    })
+  }
+  window.__piece = (el) =>
+    window.__outline(el, getComputedStyle(el.lastElementChild).clipPath.match(/[-\\d.]+% [-\\d.]+%/g).map((p) => p.split(' ').map((n) => parseFloat(n) / 100)))
+  const inside = ([x, y], poly) => {
+    let c = false
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j]
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c
+    }
+    return c
+  }
+  const turn = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+  const cross = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0
+  window.__crosses = (poly, r) => {
+    const box = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]]
+    if (poly.some(([x, y]) => x > r.left && x < r.right && y > r.top && y < r.bottom)) return true
+    if (box.some((corner) => inside(corner, poly))) return true
+    return poly.some((a, i) => box.some((c, k) => cross(a, poly[(i + 1) % poly.length], c, box[(k + 1) % 4])))
+  }
+})()`
+
 let browser: Browser
 before(async () => {
   browser = await Browser.open({ shatter: true })
   await browser.watchLayoutShifts()
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: WORK })
+  await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: GEOMETRY })
 })
 after(() => browser?.close())
 
@@ -122,6 +166,7 @@ type Shard = {
   card: string
   panel: string
   piece: string
+  path: string
   shown: boolean
   x: number
   y: number
@@ -149,7 +194,7 @@ const SNAPSHOT = `(() => {
     const m = /translate\\(([-\\d.]+)px, ([-\\d.]+)px\\) rotate\\(([-\\d.]+)deg\\) scale\\(([-\\d.]+)\\)/.exec(el.style.transform)
     const [ox, oy] = el.style.transformOrigin.split(' ').map(parseFloat)
     const shown = el.style.visibility === 'visible'
-    return { card: el.dataset.card, panel: el.dataset.panel, piece: el.dataset.piece, shown, x: shown ? round(+m[1] + ox) : null, y: shown ? round(+m[2] + oy) : null, rot: shown ? +m[3] : null, sc: shown ? +m[4] : null, op: shown ? Number(el.style.opacity || 1) : 0 }
+    return { card: el.dataset.card, panel: el.dataset.panel, piece: el.dataset.piece, path: el.dataset.path, shown, x: shown ? round(+m[1] + ox) : null, y: shown ? round(+m[2] + oy) : null, rot: shown ? +m[3] : null, sc: shown ? +m[4] : null, op: shown ? Number(el.style.opacity || 1) : 0 }
   })
   const panels = [...${GRID}.children].map((li) => {
     const r = li.getBoundingClientRect()
@@ -397,17 +442,12 @@ test('the cards crack, then on a phone the shards fly out sideways above the hea
           )
     }
     await scrollTo(crack + out - 1)
-    const first = (await snapshot()).panels.slice(0, 3).map((p) => p.id)
     for (const shard of (await snapshot()).shards.filter((one) => one.shown)) {
-      // On a phone each is off the screen's side by now; wider, all but the three flying to the
-      // first row have dropped below its foot.
+      // On a phone each is off the screen's side by now; wider, all but those flying straight to
+      // the first row have dropped below its foot.
       if (phone && Math.abs(shard.x - vw / 2) <= vw / 2)
         wrong.push(`${name}: shard of ${shard.card} still on screen at ${shard.x}px`)
-      if (
-        !phone &&
-        !(shard.piece === '0' && first.includes(shard.panel)) &&
-        shard.y - (crack + out - 1) <= vh
-      )
+      if (!phone && shard.path !== 'swoop' && shard.y - (crack + out - 1) <= vh)
         wrong.push(`${name}: shard for ${shard.panel} still on screen at ${shard.y}px`)
     }
   }
@@ -1181,4 +1221,55 @@ test('a picture that fails after the shatter has planned hides, and its shard sh
   }
   assert.ok(pictures.failed > 0, 'no picture failed')
   assert.equal(pictures.shown, 0, 'failed pictures showing Chrome’s broken-image icon')
+})
+
+test('a shard never crosses a panel that has landed, and wider than a phone each panel in the first row takes a swooping shard', async () => {
+  const wrong: string[] = []
+  let row: { first: string[]; swooping: string[] } | undefined
+  for (const [name, screen] of Object.entries({
+    '1440px': DESKTOP,
+    '900px': { width: 900, height: 900 },
+    '860px': { width: 860, height: 900 },
+    'a phone held sideways': { width: 844, height: 390, phone: true },
+    '390px phone': PHONE,
+  })) {
+    await loadShattered(screen)
+    if (name === '1440px')
+      row = await browser.evaluate(`(() => {
+        const panels = [...${GRID}.children]
+        const bottom = panels[0].offsetTop + panels[0].offsetHeight
+        return {
+          first: panels.filter((li) => li.offsetTop < bottom).map((li) => li.dataset.id),
+          swooping: [...document.querySelectorAll('.ab-shatter [data-path="swoop"]')].map((shard) => shard.dataset.panel),
+        }
+      })()`)
+    const last = await gridEnd()
+    for (let y = 0; y <= last; y += 13) {
+      await scrollTo(y)
+      wrong.push(
+        ...(
+          await browser.evaluate<string[]>(`(() => {
+          const landed = [...${GRID}.children].filter((li) => getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none')
+          const hits = []
+          for (const shard of document.querySelectorAll('.ab-shatter [data-card]')) {
+            if (shard.style.visibility !== 'visible' || Number(getComputedStyle(shard).opacity) < 0.02) continue
+            const piece = window.__piece(shard)
+            for (const li of landed) {
+              if (li.dataset.id === shard.dataset.panel) continue
+              const r = li.getBoundingClientRect()
+              if (window.__crosses(piece, { left: r.left + 2, top: r.top + 2, right: r.right - 2, bottom: r.bottom - 2 }))
+                hits.push('the shard for ' + shard.dataset.panel + ' over landed panel ' + li.dataset.id)
+            }
+          }
+          return hits
+        })()`)
+        ).map((hit) => `${name}, ${y}px: ${hit}`),
+      )
+    }
+  }
+  assert.deepEqual(
+    { over: [...new Set(wrong)].slice(0, 12), swooping: row?.swooping.toSorted() },
+    { over: [], swooping: row?.first.toSorted() },
+  )
+  assert.equal(row?.first.length, 3)
 })
