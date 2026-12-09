@@ -315,6 +315,13 @@ export function startShatter(covered: boolean): Shatter {
 
   // ---------- Planning: measures the page and makes the burst and the shards ----------
   function plan() {
+    // The last plan's shards go: what listened to their pictures goes with them.
+    for (const img of pictures)
+      if (layer.contains(img)) {
+        img.removeEventListener('load', kick)
+        img.removeEventListener('error', kick)
+        pictures.delete(img)
+      }
     const { cards, panels } = page()
     size = sizeNow()
     const free = (panel: HTMLElement) =>

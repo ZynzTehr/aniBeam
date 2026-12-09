@@ -21,11 +21,12 @@ const FILE = /\/shatter(\.ts|-[\w-]+\.js)(\?|$)/
 // asks for. Told apart from the rest of the page by the stack, which names the file.
 const WORK = `(() => {
   const ours = () => /\\/shatter(\\.ts|-[\\w-]+\\.js)/.test(new Error().stack)
-  const work = (window.__shatterWork = { listeners: new Map(), observers: new Set(), frames: 0 })
+  const work = (window.__shatterWork = { listeners: new Map(), observers: new Set(), frames: 0, ran: 0, pictures: new Set(), queries: 0, calls: 0, reads: 0 })
   const key = (target, type, listener) => [target === window ? 'window' : target === document ? 'document' : target.constructor.name, type, listener]
   const add = EventTarget.prototype.addEventListener
   const remove = EventTarget.prototype.removeEventListener
   EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (ours() && this instanceof HTMLImageElement) work.pictures.add(this)
     if (ours() && !(this instanceof HTMLImageElement)) {
       const list = work.listeners.get(this) ?? new Map()
       // A scroll listener names whether it is passive, as the shatter's must be.
@@ -35,14 +36,24 @@ const WORK = `(() => {
     return add.call(this, type, listener, options)
   }
   EventTarget.prototype.removeEventListener = function (type, listener, options) {
+    if (this instanceof HTMLImageElement && ours()) work.pictures.delete(this)
     const list = work.listeners.get(this)
     for (const [name, one] of list ?? []) if (one === listener && name.startsWith(type + ' ')) list.delete(name)
     return remove.call(this, type, listener, options)
   }
   const frame = window.requestAnimationFrame
   window.requestAnimationFrame = function (callback) {
-    if (ours()) work.frames++
-    return frame.call(window, callback)
+    if (!ours()) return frame.call(window, callback)
+    work.frames++
+    return frame.call(window, (time) => {
+      work.ran++
+      callback(time)
+    })
+  }
+  const media = window.matchMedia
+  window.matchMedia = function (query) {
+    if (ours()) work.queries++
+    return media.call(window, query)
   }
   for (const name of ['IntersectionObserver', 'ResizeObserver', 'MutationObserver']) {
     const proto = window[name].prototype
@@ -1600,4 +1611,28 @@ test('an error inside the shatter leaves the page as it is without it: every pan
     { whole, state, reported: planted.length > 0 },
     { whole: true, state: { layer: false, cards: ['1', '1', '1'] }, reported: true },
   )
+})
+
+test('planned again and again, as a window resized frame by frame, the shatter keeps listening to no more pictures than one plan’s', async () => {
+  await loadShattered()
+  const once = await browser.evaluate<number>('window.__shatterWork.pictures.size')
+  for (let i = 0; i < 20; i++) {
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: i % 2 ? 1440 : 1400,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await frames()
+  }
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await frames()
+  const after = await browser.evaluate<number>('window.__shatterWork.pictures.size')
+  assert.ok(once > 0, 'the shatter listened to no picture')
+  assert.ok(after <= once + 9, `listening to ${after} pictures after 20 plans, ${once} after one`)
 })
