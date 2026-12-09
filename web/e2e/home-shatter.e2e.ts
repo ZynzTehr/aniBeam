@@ -1683,3 +1683,42 @@ test('the panels a card without a panel leaves to the slam land without the shat
   assert.ok(landed.length >= 3, `only ${landed.length} panels slammed in`)
   assert.equal(plans, 0, `planned ${plans} times as the slam landed its panels`)
 })
+
+test('a frame the shatter asked for before it ends draws nothing after it, past the panels too', async () => {
+  // The fifth panel's cover held as the page loads; the page then past every landing, where the
+  // scroll is no longer heard. As the cover comes, the shatter asks for a frame to draw it, and in
+  // the same moment focus lands on a panel it holds, which ends it, before that frame comes.
+  const { trending } = JSON.parse(
+    readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
+  ).body.data
+  const fifth: Media = trending.media[4]
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(
+    new RegExp(`^${fifth.coverImage.extraLarge.replace(/[.?/]/g, '\\$&')}$`),
+  )
+  let ran: unknown
+  try {
+    await loadShattered(DESKTOP, false)
+    await scrollTo(
+      await browser.evaluate<number>('document.documentElement.scrollHeight - innerHeight'),
+    )
+    assert.ok(
+      await browser.waitFor(
+        `![...window.__shatterWork.listeners.values()].some((list) => [...list.keys()].some((key) => key.startsWith('scroll')))`,
+        3_000,
+      ),
+      'the scroll still heard past the panels',
+    )
+    ran = browser.evaluate(`new Promise((resolve) => {
+      ${GRID}.querySelector('[data-id="${fifth.id}"] img').addEventListener('load', () => {
+        const before = window.__shatterWork.ran
+        ${GRID}.querySelector('.ab-link').focus({ preventScroll: true })
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ ended: !document.querySelector('.ab-shatter'), after: window.__shatterWork.ran - before })))
+      }, { once: true })
+    })`)
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.deepEqual(await ran, { ended: true, after: 0 })
+})

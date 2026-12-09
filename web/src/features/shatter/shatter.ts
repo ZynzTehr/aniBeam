@@ -900,6 +900,9 @@ export function startShatter(covered: boolean): Shatter {
     // Stopping asks about motion (see goLive), which can have ended it already.
     if (ended) return
     ended = true
+    // A frame asked for before the end draws nothing after it.
+    cancelAnimationFrame(frame)
+    frame = 0
     layer.remove()
     art?.removeAttribute('data-shattered')
     for (const panel of document.querySelectorAll<HTMLElement>('.ab-panel[data-land="morph"]'))
