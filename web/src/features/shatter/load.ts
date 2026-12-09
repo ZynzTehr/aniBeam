@@ -16,17 +16,18 @@ let keyboard = false
 // The shatter running, if any.
 let running: Shatter | null = null
 
-// Focus that isn't Tab's, on a panel the shatter holds (a screen reader's swipe, voice control, a
-// script, or focus handed back as a title's card closes), ends it as Tab does, every panel whole at
-// once: no panel may hold focus see-through. Heard before anything on the page hears the focus.
+// Tab, wherever the visitor is on the site (My List too), and focus that isn't Tab's on a panel the
+// shatter holds (a screen reader's swipe, voice control, a script, or focus handed back as a
+// title's card closes), end it, every panel whole at once, and keep it away for the visit: no
+// panel may hold focus see-through. Heard before anything on the page hears them.
+const still = () => {
+  keyboard = true
+  running?.end(true)
+}
+addEventListener('keydown', (event) => event.key === 'Tab' && still(), true)
 addEventListener(
   'focusin',
-  (event) => {
-    if ((event.target as Element).closest?.('[data-land="morph"]')) {
-      keyboard = true
-      running?.end(true)
-    }
-  },
+  (event) => (event.target as Element).closest?.('[data-land="morph"]') && still(),
   true,
 )
 
@@ -43,12 +44,6 @@ export function useShatter(shows: boolean, covered: boolean) {
   useEffect(() => {
     if (!shows) return
     let gone = false
-    // Tab shows every panel whole, in its place, at once (see Shatter's end).
-    const tab = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return
-      keyboard = true
-      running?.end(true)
-    }
     const start = () => {
       if (gone || keyboard || reducedMotion() || !matchMedia('(forced-colors: none)').matches)
         return
@@ -63,12 +58,10 @@ export function useShatter(shows: boolean, covered: boolean) {
     }
     // Safari has no requestIdleCallback.
     const idle = () => void (window.requestIdleCallback ?? setTimeout)(start)
-    addEventListener('keydown', tab, true)
     if (document.readyState === 'complete') idle()
     else addEventListener('load', idle, { once: true })
     return () => {
       gone = true
-      removeEventListener('keydown', tab, true)
       removeEventListener('load', idle)
       running?.end()
       running = null

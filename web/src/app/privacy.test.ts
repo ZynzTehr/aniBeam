@@ -966,9 +966,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then a frame it asked for before it ends drawing nothing after: 5,532 B, within its line.
 // Then planned again once a panel's picture comes in changed (its banner swapped in from 900px):
 // 5,600 B, its line exactly.
+// Then Tab heard wherever the visitor is (My List too), as the README says, not only while the
+// intro shows: the loader's listener at its file's top. The JS every visit loads 95,762 B, 76 B
+// more, so 95,800 B (was 95,750 B); with chat off 95,608 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_750,
+  'the JS every visit loads': 95_800,
   'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,

@@ -1755,3 +1755,25 @@ test('crossing 900px, the shard landing in panel 1 turns into the picture the pa
   const landed = (await landings()).some(({ id }) => id === first)
   assert.deepEqual({ turns, landed }, { turns: true, landed: true })
 })
+
+test('a Tab pressed on My List keeps the shatter away on coming back home, as one pressed there does', async () => {
+  const requests = await browser.watchRequests()
+  await browser.load({ ...DESKTOP, url: new URL('/list', BASE_URL).href })
+  await browser.waitFor(`document.readyState === 'complete'`)
+  await browser.press('Tab')
+  const from = requests.length
+  await browser.evaluate(`document.querySelector('.ab-logo').click(); true`)
+  assert.ok(await browser.titlesShown())
+  await browser.waitFor(`document.readyState === 'complete'`)
+  // Proof the loader had its chance: the browser idle, after the page and its titles.
+  await browser.evaluate(
+    'new Promise((resolve) => requestIdleCallback(() => requestIdleCallback(() => setTimeout(() => resolve(true), 300))))',
+  )
+  assert.deepEqual(
+    {
+      asked: requests.slice(from).filter(({ url }) => FILE.test(new URL(url).pathname)).length,
+      layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+    },
+    { asked: 0, layer: false },
+  )
+})
