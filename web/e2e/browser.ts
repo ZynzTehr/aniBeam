@@ -819,6 +819,12 @@ export class Browser {
       else void go()
       return
     }
+    // Any other request of the page's own goes its way: one paused as holdRequests or failRequests
+    // is undone, between the change and Chrome hearing the narrower patterns, isn't AniList's.
+    if (!request.url.startsWith(ANILIST)) {
+      void go()
+      return
+    }
     // Paused again once the answer (or a failure) is in (see rewriteAniList).
     if (responseStatusCode !== undefined || responseErrorReason !== undefined) {
       const answering = this.#answer(params).finally(() => this.#answering.delete(answering))

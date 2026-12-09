@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { TIMING } from '../src/features/shatter/shatter.ts'
 import type { Media } from '../src/features/anime/queries.ts'
 import { BASE_URL, Browser } from './browser.ts'
+import { TITLES } from './recordings.ts'
 
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844, phone: true }
@@ -27,7 +28,8 @@ const WORK = `(() => {
   EventTarget.prototype.addEventListener = function (type, listener, options) {
     if (ours() && !(this instanceof HTMLImageElement)) {
       const list = work.listeners.get(this) ?? new Map()
-      list.set(type + ' ' + listener.name, listener)
+      // A scroll listener names whether it is passive, as the shatter's must be.
+      list.set(type + ' ' + listener.name + (type === 'scroll' && options?.passive ? ' passive' : ''), listener)
       work.listeners.set(this, list)
     }
     return add.call(this, type, listener, options)
@@ -436,15 +438,29 @@ test('the shards are decoration: outside the page’s content, hidden from scree
 })
 
 test('the panels hold their place and stay links the pointer reaches and focus takes, all the way down and back, and the shatter moves neither focus nor the page', async () => {
-  // As it starts: the page where it was, focus where it was.
-  await browser.load()
-  assert.ok(await browser.titlesShown())
-  await browser.evaluate('scrollTo(0, 120); true')
+  // As it starts, its file held until then: the page where it was, focus where it was, and each
+  // panel where it was laid out, with no layout shift.
+  await browser.holdRequests(FILE)
+  let unmoved: unknown[]
+  let shiftsBefore: number
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    await browser.evaluate('scrollTo(0, 120); true')
+    await frames()
+    unmoved = (await snapshot()).panels.map((p) => p.box.join())
+    shiftsBefore = await browser.evaluate<number>('window.__layoutShifts.length')
+  } finally {
+    await browser.holdRequests(null)
+  }
   assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
   await frames()
-  const atStart = await browser.evaluate(
-    '({ y: scrollY, focus: document.activeElement === document.body })',
-  )
+  const atStart = await browser.evaluate(`({
+    y: scrollY,
+    focus: document.activeElement === document.body,
+    moved: [...${GRID}.children].filter((li, i) => { let x = 0, y = 0; for (let n = li; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop } return [x, y, li.offsetWidth, li.offsetHeight].join() !== ${JSON.stringify(unmoved)}[i] }).length,
+    shifted: (window.__takeLayoutShifts(), window.__layoutShifts.slice(${shiftsBefore}).reduce((sum, shift) => sum + shift.value, 0)),
+  })`)
   await scrollTo(0)
   const shifts = await browser.evaluate<number>('window.__layoutShifts.length')
   const laidOut = (await snapshot()).panels.map((p) => p.box.join())
@@ -490,7 +506,7 @@ test('the panels hold their place and stay links the pointer reaches and focus t
   assert.deepEqual(
     { atStart, wrong, focused, shifted },
     {
-      atStart: { y: 120, focus: true },
+      atStart: { y: 120, focus: true, moved: 0, shifted: 0 },
       wrong: [],
       focused: { taken: true, kept: true, moved: 0, running: true },
       shifted: 0,
@@ -879,7 +895,7 @@ test('the covers the shards turn into load only once the page scrolls, and a sha
   )
 })
 
-test('past the panels the shatter does no work, no listener and no frame, and scrolled back it picks up again', async () => {
+test('the shatter hears the scroll passively, past the panels does no work, no listener and no frame, and scrolled back picks up again', async () => {
   await loadShattered()
   await scrollTo(Math.round((await gridEnd()) / 3))
   const live = await work()
@@ -906,7 +922,7 @@ test('past the panels the shatter does no work, no listener and no frame, and sc
   const back = await work()
   assert.deepEqual(
     {
-      live: live.listeners.includes('window: scroll scrolled'),
+      live: live.listeners.includes('window: scroll scrolled passive'),
       past: past.listeners,
       watching: past.observers > 0,
       frames: still.frames - past.frames,
@@ -1073,4 +1089,39 @@ test('the burst stays in the fan’s own box, and it and the shards keep off the
     }
   }
   assert.deepEqual([...new Set(wrong)].slice(0, 12), [])
+})
+
+test('a returning visit that starts at a title’s address loads the shatter paused under the card, and starts it as the card closes', async () => {
+  // A first visit saves trending, so the page under the card has its titles at once.
+  await loadShattered()
+  // Its file held until the card shows, so it starts under it.
+  await browser.holdRequests(FILE)
+  try {
+    await browser.load({ ...DESKTOP, url: new URL(`/anime/${TITLES[0]}`, BASE_URL).href })
+    assert.ok(await browser.waitFor(`document.querySelector('dialog.ab-card[open]')`))
+  } finally {
+    await browser.holdRequests(null)
+  }
+  assert.ok(
+    await browser.waitFor(
+      `performance.getEntriesByType('resource').some((entry) => ${FILE}.test(new URL(entry.name).pathname))`,
+      15_000,
+    ),
+    'the shatter’s file never loaded',
+  )
+  await browser.evaluate('new Promise((resolve) => setTimeout(() => resolve(true), 500))')
+  const covered = {
+    ...(await work()),
+    layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+  }
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!document.querySelector('dialog.ab-card')`, 5_000))
+  const closed = await browser.waitFor(started, 15_000)
+  assert.deepEqual(
+    {
+      covered: { listeners: covered.listeners, observers: covered.observers, layer: covered.layer },
+      closed,
+    },
+    { covered: { listeners: [], observers: 0, layer: false }, closed: true },
+  )
 })
