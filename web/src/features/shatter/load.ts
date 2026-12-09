@@ -54,6 +54,8 @@ export function useShatter(shows: boolean, covered: boolean) {
         return
       loadShatter().then(
         ({ startShatter }) => {
+          // All it does to the page is guarded in its own file (see its safely): should it fail,
+          // the page is as it is without it.
           if (!gone && !keyboard) running = startShatter(coveredNow.current)
         },
         () => {},

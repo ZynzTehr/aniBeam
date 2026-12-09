@@ -1554,3 +1554,50 @@ test('the heading’s sound effect, ドン!, is drawn over a shard flying past i
   }
   assert.deepEqual(found, ['the sound effect'])
 })
+
+test('an error inside the shatter leaves the page as it is without it: every panel whole, the error reported', async () => {
+  // The shatter's file held while the page loads, then a fault planted in what it shows panels by
+  // (setting its custom properties), and the file let go.
+  await browser.holdRequests(FILE)
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    await browser.evaluate(`(() => {
+      const set = CSSStyleDeclaration.prototype.setProperty
+      CSSStyleDeclaration.prototype.setProperty = function (name, ...rest) {
+        if (String(name).startsWith('--shatter-')) throw new Error('planted: drawing fails')
+        return set.call(this, name, ...rest)
+      }
+      return true
+    })()`)
+  } finally {
+    await browser.holdRequests(null)
+  }
+  const reported = await browser.waitFor(
+    `performance.getEntriesByType('resource').some((entry) => ${FILE}.test(new URL(entry.name).pathname))`,
+    15_000,
+  )
+  assert.ok(reported, 'the shatter’s file never loaded')
+  const whole = await browser.waitFor(
+    `[...${GRID}.children].every((li) => li.dataset.land === 'done' && getComputedStyle(li).opacity === '1')`,
+    5_000,
+  )
+  await browser.animationsDone() // the cards' entrance
+  const state = await browser.evaluate(`({
+    layer: Boolean(document.querySelector('.ab-shatter')),
+    cards: [...document.querySelectorAll('.ab-intro-cover')].map((card) => getComputedStyle(card).opacity),
+  })`)
+  // The planted error is this check's own, reported as any is: the page's other problems still fail it.
+  const planted = browser.problems
+    .slice(problemsBefore)
+    .filter((problem) => problem.includes('planted'))
+  browser.problems.splice(
+    problemsBefore,
+    Infinity,
+    ...browser.problems.slice(problemsBefore).filter((problem) => !problem.includes('planted')),
+  )
+  assert.deepEqual(
+    { whole, state, reported: planted.length > 0 },
+    { whole: true, state: { layer: false, cards: ['1', '1', '1'] }, reported: true },
+  )
+})

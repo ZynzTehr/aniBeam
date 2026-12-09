@@ -279,14 +279,32 @@ export function startShatter(covered: boolean): Shatter {
   }
   const sizeNow = () =>
     `${main?.offsetWidth} ${main?.offsetHeight} ${header?.offsetHeight} ${innerHeight}`
-  const changes = new MutationObserver(() => {
-    if (page().seen !== seen) plan()
-  })
-  const sizes = new ResizeObserver(() => {
-    if (sizeNow() !== size) plan()
-  })
-  const past = new IntersectionObserver((entries) =>
-    goLive(entries[entries.length - 1].isIntersecting),
+  // Whatever goes wrong in here, the page is left as it is without the shatter, every panel whole,
+  // and the error reported as any uncaught one is.
+  const safely =
+    <A extends unknown[]>(work: (...args: A) => void) =>
+    (...args: A) => {
+      try {
+        work(...args)
+      } catch (error) {
+        end(true)
+        reportError(error)
+      }
+    }
+  const changes = new MutationObserver(
+    safely(() => {
+      if (page().seen !== seen) plan()
+    }),
+  )
+  const sizes = new ResizeObserver(
+    safely(() => {
+      if (sizeNow() !== size) plan()
+    }),
+  )
+  const past = new IntersectionObserver(
+    safely((entries: IntersectionObserverEntry[]) =>
+      goLive(entries[entries.length - 1].isIntersecting),
+    ),
   )
 
   /** Hands a panel back to the slam, whole or waiting. */
@@ -788,7 +806,7 @@ export function startShatter(covered: boolean): Shatter {
   }
   // A picture a shard waits for draws a frame as it comes in, past the panels too.
   const kick = () => {
-    if (observing && !frame) frame = requestAnimationFrame(render)
+    if (observing && !frame) frame = requestAnimationFrame(drawn)
   }
   function waitFor(img: HTMLImageElement) {
     if (loaded(img) && img.hasAttribute('src')) return
@@ -798,14 +816,15 @@ export function startShatter(covered: boolean): Shatter {
   }
 
   // ---------- Working, and not ----------
+  const drawn = safely(render)
   const scrolled = () => {
-    if (!frame) frame = requestAnimationFrame(render)
+    if (!frame) frame = requestAnimationFrame(drawn)
   }
   // Motion reduced, by the device or the site's switch, or a contrast theme turned on: the page is
   // as it was, at once (the motion gate has shown the panels already).
-  const check = () => {
+  const check = safely(() => {
     if (reducedMotion() || forced.matches) end()
-  }
+  })
   const motion = new MutationObserver(check)
   /** Listens to the scroll while any of the shatter is in sight, and to nothing once it is past. */
   function goLive(on: boolean) {
@@ -849,9 +868,11 @@ export function startShatter(covered: boolean): Shatter {
       .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
       .map((animation) => animation.finished)
     if (rising.length)
-      void Promise.allSettled(rising).then(() => {
-        if (observing) plan()
-      })
+      void Promise.allSettled(rising).then(
+        safely(() => {
+          if (observing) plan()
+        }),
+      )
   }
   function stop() {
     observing = false
@@ -862,7 +883,11 @@ export function startShatter(covered: boolean): Shatter {
   }
   function end(all = false) {
     if (ended) return
-    stop()
+    try {
+      stop()
+    } catch {
+      // Ending goes on: the panels are handed back whatever stopping met.
+    }
     // Stopping asks about motion (see goLive), which can have ended it already.
     if (ended) return
     ended = true
@@ -878,9 +903,10 @@ export function startShatter(covered: boolean): Shatter {
     }
     pictures.clear()
   }
-  if (!covered) run()
+  const start = safely(run)
+  if (!covered) start()
   return {
-    pause: (now) => (now ? stop() : run()),
+    pause: safely((now: boolean) => (now ? stop() : start())),
     end,
   }
 }
