@@ -406,7 +406,8 @@ test('on a phone, while the composer has focus, the card follows the part of the
       list: true,
       foot: '12px',
     }
-    // Focus leaves the text box, as the keyboard closes: the card is the window's size again.
+    // Focus leaves the text box, as the keyboard closes: the card is the window's size again, a
+    // frame later (fit.ts), so that a press which took focus lands where it was aimed.
     await poster.press('Tab', true)
     await poster.send('Emulation.setDeviceMetricsOverride', {
       width: 390,
@@ -414,6 +415,9 @@ test('on a phone, while the composer has focus, the card follows the part of the
       deviceScaleFactor: 2,
       mobile: true,
     })
+    await poster.evaluate(
+      'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
+    )
     fits[`${path}, the text box left`] = await poster.evaluate(`(() => {
       const card = document.querySelector('dialog.ab-card[open]')
       return [card.style.top, card.style.height, ${FOOT}]
@@ -488,7 +492,10 @@ test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about 
   const note = async (step: string) => {
     const { name, ring } = await poster.evaluate<{ name: string; ring: string }>(`(() => {
       const part = document.activeElement
-      const style = getComputedStyle(part)
+      // The room's list draws its ring on the room, over its messages (chat.css's ::after).
+      const style = part.matches?.('.ab-chat-list')
+        ? getComputedStyle(part.parentElement, '::after')
+        : getComputedStyle(part)
       // The card's ring: a solid line 3 or 4 px wide in the site's hot pink.
       const probe = document.body.appendChild(document.createElement('i'))
       probe.style.color = 'var(--hot)'

@@ -8,6 +8,7 @@ import {
   type Room,
   type Run,
 } from './rooms.ts'
+import { useFit } from './fit.ts'
 import { roomName, STICKERS, WORDS } from './words.ts'
 
 // A tile brought into view keeps this clear of the row's edge, where it fades (22px) under its
@@ -351,6 +352,9 @@ function Jump({
 }) {
   const box = useRef<HTMLInputElement>(null)
   const [why, setWhy] = useState('')
+  // The iPhone fit, as the composer's (fit.ts): the card above the number pad while the box has
+  // focus.
+  const fit = useFit()
   // The box takes focus, and the hundred shown is in view among the hundreds, which scroll past
   // three rows (chat.css): as near as will do, so the card, which shows them already, never moves.
   useEffect(() => {
@@ -391,6 +395,7 @@ function Jump({
             aria-invalid={Boolean(why) || undefined}
             aria-describedby="ab-chat-why"
             onChange={() => setWhy('')}
+            {...fit}
           />
           <button type="submit" className="ab-chat-chip ab-chat-go">
             {WORDS.go}

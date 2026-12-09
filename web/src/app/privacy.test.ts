@@ -856,7 +856,66 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // is (see namesAlike), the user's pick on 2026-12-08: its stylesheet's name, which any change to
 // its CSS changes, moved it by as much as 50 B with no change to its code. The chat 22,905 B,
 // weighed so (22,940 B as it ships today), within its 22,950 B line, kept as it was. Its CSS
-// 2,758 B.
+// 2,758 B. Then the strip's last commit (6446ffe: the JUMP form's min-width, and the hundreds'
+// scrollbar hidden) brought its CSS to 2,766 B, which the README's table said, with no step here.
+// Then the chat on a phone, the user's pick of 2026-12-08 (the phone-chat mockup's idea A, Fold,
+// with idea C's row for the keyboard held sideways), which the user OK'd raising the chat's lines
+// for, to their measure rounded up to the next 50 B, the JS every visit loads unchanged: first the
+// page behind held still while chat shows, as an iPhone scrolls the page as a text box takes
+// focus, in the chat's own file. The chat 22,982 B, 77 B more, so 23,000 B. The JS every visit
+// loads 95,259 B, as before.
+// Then the card's backdrop painted in the title's color while chat shows, so the page never shows
+// between the card and the keyboard: the chat's CSS 2,832 B, 66 B more, within its 3,000 B.
+// Then the card a size container, so the chat's CSS sees the height fit.ts gives it, and under
+// 520 px the bar slimmed, the tiles shorter, and who is reading folded away while the composer has
+// focus: the chat's CSS 2,969 B, 137 B more, within its 3,000 B.
+// Then, held sideways, the bar and the strip in one row with ✕ at its end, so the room shows two
+// messages or more at 330 px in view: the chat's CSS 3,068 B, 99 B more, so 3,100 B, the first
+// 50 B step over it.
+// Then, with the keyboard up sideways (idea C's row), the bar and the strip giving way to the room
+// and the open room's tile, no button, starting the composer's row: the chat 23,099 B, 117 B more,
+// so 23,100 B, and its CSS 3,203 B, 135 B more, so 3,250 B, each the first 50 B step over it.
+// The JS every visit loads 95,259 B, as before.
+// Then JUMP's balloon inside a short card (upright with the number pad up, capped to the room, its
+// hundreds scrolling; sideways, its hundreds beside its box under the row; with the pad up
+// sideways, over the bar and the strip, clear of ✕), and its number box fitting the card above the
+// pad as the composer does (fit.ts's useFit, which both now share): the chat 23,143 B, 44 B more,
+// so 23,150 B, and its CSS 3,374 B, 171 B more, so 3,400 B, each the first 50 B step over it. The
+// JS every visit loads 95,259 B, as before, and with chat off 95,216 B. Over the change, the chat
+// 22,905 to 23,143 B (238 B), its CSS 2,766 to 3,374 B (608 B), the JS every visit loads unmoved.
+// Then the review's fixes to it, round 1: the page put back as the card closes, before the browser
+// draws again, and said to be resized, so a phone's header stays as it was, and the closed card no
+// longer drawn until it goes (chat.css): the chat 23,179 B, 36 B more, so 23,200 B, the first 50 B
+// step over it; its CSS 3,379 B, within its 3,400 B. The JS every visit loads 95,259 B, as before.
+// Then a press on Post leaving focus in the text box (Safari's tap took it, WebKit bug 229895), the
+// card's return to the window's height a frame after the text box loses focus (so a tap on ✕ while
+// typing lands on ✕), and, as the keyboard closes with the part in view still scrolled (iOS 26,
+// WebKit bug 297779), the card taking that offset once, in fit.ts: the chat 23,232 B, 53 B more,
+// so 23,250 B, the first 50 B step over it. The JS every visit loads 95,259 B, as before.
+// Then Details' word in a span of its own, out of sight under 520 px, its name still (font-size: 0
+// left its name to Chrome's say), the room's tile 44 px tall, outlined in a contrast theme, and
+// the foot's 6 px holding while the text box has focus: the chat 23,245 B and its CSS 3,394 B,
+// within their lines.
+// Then JUMP's balloon covering the bar and the strip on a card too short for it under the strip,
+// upright to 390 px and sideways to 256 px, First, Latest and every hundred in reach: the chat's
+// CSS 3,436 B, 42 B more, so 3,450 B, the first 50 B step over it. Over the change and its first
+// review, the chat 22,905 to 23,245 B (340 B), its CSS 2,766 to 3,436 B (670 B), and the JS every
+// visit loads 95,259 B throughout, with chat off 95,216 B.
+// Then the review's round 2: in place of the text box's one wait for the keyboard to close, the
+// scene's own rest (fit.ts's keepInView), for as long as the scene shows, which keeps the card
+// with the part of the page in view while an iPhone leaves it scrolled at scale 1, whatever took
+// focus from the text box, lets go as it scrolls back, and leaves a pinch-zoom alone: the chat
+// 23,362 B, 117 B more, so 23,400 B, the first 50 B step over it. The JS every visit loads
+// 95,259 B, as before.
+// Then the room's focus ring drawn over its messages, on the room's ::after (on the list, a
+// scroller, its messages' name tags covered it), and very short cards' thin margins whatever their
+// width, so JUMP's balloon keeps off the sheet's border: the chat's CSS 3,458 B, 22 B more, so
+// 3,500 B, the first 50 B step over it. Over the change and both its reviews, the chat 22,905 to
+// 23,362 B (457 B), its CSS 2,766 to 3,458 B (692 B), the JS every visit loads 95,259 B
+// throughout.
+// Then round 3: the line over the room's foot drawn over the room's focus ring, and the rest's
+// waiting frame forgotten only in its own callback: the chat 23,347 B and its CSS 3,457 B, within
+// their lines.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -864,8 +923,8 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 22_950,
-  'the chat’s CSS': 3_000,
+  'the chat': 23_400,
+  'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
   'every other file': 500,
 }

@@ -8,6 +8,7 @@ import type { Account } from '../signin/account.ts'
 import { loadAccount, meOf, remember, remembered } from './account.ts'
 import { chatServer } from './address.ts'
 import { Composer } from './Composer.tsx'
+import { keepInView } from './fit.ts'
 import type { Me } from './me.ts'
 import { Picker } from './Picker.tsx'
 import { RoomHistory } from './RoomHistory.tsx'
@@ -120,6 +121,41 @@ export function ChatScene({
       if (shown?.contains(document.activeElement)) chat?.focus({ preventScroll: true })
     }
   }, [button])
+  // The page behind holds still while the scene shows (the user's pick of 2026-12-08): an iPhone
+  // scrolls the page as a text box takes focus, its overflow hidden and all, and left it scrolled
+  // elsewhere. So the page is fixed where it shows, and put back there once: as the card closes
+  // (its open attribute goes, by ✕ or Esc, before the browser draws again, rather than as the card
+  // goes later), or as the scene goes (Details, Back). Put back, the page says it was resized,
+  // which it was, in effect: a phone's header, which watches the page's scroll (lib/sectionNav),
+  // takes the jump back for that, not for a scroll down, and stays as it was. In the chat's own
+  // file, as the code every visit loads has no room.
+  useLayoutEffect(() => {
+    const { style } = document.body
+    const y = scrollY
+    const card = scene.current?.closest('dialog')
+    Object.assign(style, { position: 'fixed', top: `${-y}px`, insetInline: 0 })
+    let held = true
+    const release = () => {
+      if (!held) return
+      held = false
+      style.position = style.top = style.insetInline = ''
+      scrollTo(0, y)
+      dispatchEvent(new Event('resize'))
+    }
+    const closing = new MutationObserver(() => card?.open || release())
+    if (card) closing.observe(card, { attributes: true, attributeFilter: ['open'] })
+    return () => {
+      closing.disconnect()
+      release()
+    }
+  }, [])
+  // The card at rest while the scene shows (fit.ts): the window's height, or the part of the page
+  // in view while an iPhone leaves it scrolled once its keyboard has closed, whatever took focus
+  // from the text box. Gone with the scene, as by Details, it leaves the card as chat.css sizes it.
+  useLayoutEffect(() => {
+    const card = scene.current?.closest('dialog')
+    return card ? keepInView(card) : undefined
+  }, [])
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
   // Android's keyboard fit, which shrinks the page as the keyboard opens (interactive-widget, D11
   // A), only while chat is open, so search's keyboard on the rest of the site is as before. An
@@ -155,6 +191,9 @@ export function ChatScene({
     return () => removeEventListener('popstate', moved, true)
   }, [])
   const room = picker === 'none' ? 'all' : roomIn({ aired }, episode)
+  // The open room's tile in the composer's row (see the foot) looks as the strip's own: General's,
+  // or with a number of four digits, smaller.
+  const tileLook = room === 'all' ? ' ab-chat-general' : (room ?? 0) > 999 ? ' ab-chat-long' : ''
   // What the address says, before the browser draws: the room open, or nothing at the picker; an
   // episode named while the title's status is still to come stays, as it may be the title's.
   const named = picker === 'waiting' && typeof episode === 'number' ? episode : (room ?? undefined)
@@ -300,7 +339,8 @@ export function ChatScene({
           }}
         >
           <span aria-hidden="true">←</span>
-          {WORDS.details}
+          {/* Its word, out of sight on a short card (chat.css), its name still. */}
+          <span>{WORDS.details}</span>
         </button>
         <h2 ref={heading} id="ab-chat-title" className="ab-chat-title" tabIndex={-1}>
           <small>{WORDS.sceneLabel}</small> {titleOf(media)}
@@ -377,6 +417,15 @@ export function ChatScene({
                 : me
                   ? REFUSALS['handle-required']
                   : WORDS.signedIn}
+          </p>
+          {/* The open room's tile, which shows only at the start of the composer's row, while it
+              has focus on a very short card, as sideways with the keyboard up, in the bar's and
+              the strip's place (chat.css, idea C's row): a sign of the room, heard as its name, no
+              button. To change room, the keyboard goes, and the strip comes back with it. */}
+          <p className={`ab-chat-tile ab-chat-here${tileLook}`}>
+            <span className="sr-only">{roomName(room)}</span>
+            <small aria-hidden="true">{room === 'all' ? WORDS.anyEpisode : WORDS.ep}</small>
+            <b aria-hidden="true">{room === 'all' ? WORDS.general : room}</b>
           </p>
           {me?.banned ? (
             // A banned account reads, and posts nothing: one line in the composer's place.

@@ -8,11 +8,30 @@
    AniList line under it while that shows (see .ab-card-status), and only the room's messages
    scroll, so the bar, the picker and the composer's place at the foot are always in view, never
    under the line. The card scrolls no more meanwhile (ChatScene takes it to its top as the scene
-   opens), so a part the keyboard focuses never scrolls the bar away. */
-.ab-card:has(.ab-chat-scene) {
+   opens), so a part the keyboard focuses never scrolls the bar away. Only while open: closed, the
+   dialog is out of sight at once, as any closed dialog is, not drawn again, whole, until it goes. */
+.ab-card[open]:has(.ab-chat-scene) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* A size container, so the rules for a short card (at this file's end) see its height: the
+     window's, or, while a text box has focus, the room the keyboard leaves, which fit.ts gives it.
+     A media query never sees an iPhone's keyboard. */
+  container-type: size;
+}
+
+/* While chat shows, the page behind never shows: the dialog's backdrop, the whole screen whatever
+   the card's height, fills the strip between the card's foot and an iPhone's keyboard (see fit.ts),
+   in the title's color with the wipe's speed lines, as around the card; in ink where a backdrop
+   can't read the title's color. Once the card has landed, and not on its way back, which shows
+   the page. */
+.ab-card.is-landed:not(.is-leaving, .is-closing):has(.ab-chat-scene)::backdrop {
+  background: var(--anime-accent, #141414)
+    repeating-conic-gradient(
+      from 0deg at 50% 45%,
+      transparent 0deg 6deg,
+      rgb(255 255 255 / 0.3) 6deg 8deg
+    );
 }
 
 .ab-sheet:has(> .ab-chat-scene) {
@@ -227,7 +246,8 @@
   font-size: 10px;
 }
 
-.ab-chat-tile[aria-pressed='true'] {
+.ab-chat-tile[aria-pressed='true'],
+.ab-chat-here {
   z-index: 1;
   background:
     linear-gradient(135deg, var(--ink) 42%, transparent 82%),
@@ -238,8 +258,19 @@
   transform: rotate(-4deg);
 }
 
-.ab-chat-tile[aria-pressed='true'] small {
+.ab-chat-tile[aria-pressed='true'] small,
+.ab-chat-here small {
   color: var(--hot);
+}
+
+/* The open room's tile in the composer's row (see ChatScene), inked and tilted as the strip's, which
+   shows only on a very short card while the composer has focus (at this file's end). */
+.ab-chat-here {
+  display: none;
+  height: 44px;
+  align-self: end;
+  margin: 0;
+  cursor: default;
 }
 
 /* A sticker at a tile's corner: NEW!, FIN, and SOON on the greyed tile of an episode not out yet,
@@ -541,8 +572,9 @@
   }
 
   /* A contrast theme paints every tile alike: the open room's is outlined and underlined, and so
-     is the hundred shown among the balloon's. */
+     are its tile in the composer's row and the hundred shown among the balloon's. */
   .ab-chat-tile[aria-pressed='true'],
+  .ab-chat-here,
   .ab-chat-hundreds [aria-pressed='true'] {
     border-color: Highlight;
     text-decoration: underline 3px;
@@ -582,9 +614,21 @@
   margin-top: auto;
 }
 
+/* Its focus ring, drawn over the room on a layer of its own, as large as the list: drawn on the
+   list, a scroller, it lay under its messages, and a name tag scrolled under the room's top
+   covered it. */
 .ab-chat-list:focus-visible {
+  outline: none;
+}
+
+.ab-chat-room:has(> .ab-chat-list:focus-visible)::after {
+  position: absolute;
+  z-index: 3;
   outline: 4px solid var(--hot);
   outline-offset: -4px;
+  content: '';
+  inset: 0;
+  pointer-events: none;
 }
 
 /* "3 new messages", over the room's foot while the reader is scrolled up: it takes them down to
@@ -720,10 +764,11 @@
 }
 
 /* Over the room's foot: Sending, or why a message didn't post. Its status is there all along,
-   empty, so it takes no room and moves nothing as it comes and goes. */
+   empty, so it takes no room and moves nothing as it comes and goes. Over the room's focus ring
+   too (the room's ::after), which would cross its words. */
 .ab-chat-said {
   position: absolute;
-  z-index: 1;
+  z-index: 4;
   right: 0;
   bottom: 100%;
   left: 0;
@@ -1005,4 +1050,264 @@
 
 .ab-chat-earlier p {
   margin: 0;
+}
+
+/* ---------- A short card (the user's pick of 2026-12-08: the phone-chat mockup's idea A, Fold,
+   with idea C's row for the keyboard held sideways) ---------- */
+
+/* Under 520px, as with the keyboard up or held sideways: the sheet's margins thinner, the bar
+   slimmer (Details a round ←, its word out of sight, its name still, the title on one line) and
+   the tiles
+   shorter, with room under them for the open one's tilt and focus ring. While the composer has
+   focus, who is reading and Sign out fold away, and come back as it loses focus: Tab from Post
+   reaches Sign out. JUMP's balloon is as tall as the room under the strip at most, as with the
+   number pad up, its heading given up, its hundreds taking what is left and scrolling. */
+@container (max-height: 520px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 8px;
+    border-width: 4px;
+    box-shadow: 8px 8px 0 var(--ink);
+  }
+
+  .ab-chat-scene {
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .ab-chat-bar {
+    min-height: 44px;
+  }
+
+  .ab-chat-bar > .ab-chat-chip {
+    width: 44px;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    font-size: 20px;
+  }
+
+  .ab-chat-bar > .ab-chat-chip span + span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ab-chat-title {
+    font-size: 18px;
+  }
+
+  .ab-chat-title small {
+    display: inline;
+    margin-right: 6px;
+  }
+
+  .ab-chat-picker {
+    min-height: 60px;
+  }
+
+  .ab-chat-tiles {
+    padding: 9px 6px 8px;
+  }
+
+  .ab-chat-picker .ab-chat-tile {
+    height: 46px;
+  }
+
+  .ab-chat-scene:has(#ab-chat-say:focus) :is(.ab-chat-who, .ab-chat-out) {
+    display: none;
+  }
+
+  .ab-chat-balloon {
+    max-height: calc(100cqh - 163px);
+    grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+  }
+
+  .ab-chat-balloon h3 {
+    display: none;
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    max-height: none;
+  }
+}
+
+/* Held sideways (short and wide): the bar and the strip share one row, ✕ at its end, and the room
+   takes the rest, two messages or more at 330px in view. The strip, a grid item here, stacks
+   nothing over ✕. JUMP's balloon spans the card under the row, as tall as it needs up to the
+   card's foot: its box, Go, First and Latest on the left, its hundreds on the right. */
+@container (max-height: 450px) and (min-width: 600px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 4px;
+  }
+
+  .ab-sheet:has(> .ab-chat-scene) > .ab-close {
+    top: 14px;
+  }
+
+  .ab-chat-scene {
+    position: relative;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
+    gap: 6px 10px;
+    padding-top: 6px;
+  }
+
+  .ab-chat-bar {
+    padding-right: 0;
+  }
+
+  .ab-chat-title {
+    max-width: 7.5em;
+    font-size: 16px;
+  }
+
+  .ab-chat-title small {
+    display: block;
+  }
+
+  .ab-chat-picker {
+    position: static;
+    z-index: auto;
+    padding-right: 52px;
+  }
+
+  :is(.ab-chat-room, .ab-chat-foot) {
+    grid-column: 1 / -1;
+  }
+
+  .ab-chat-balloon {
+    z-index: 6;
+    top: 75px;
+    left: 0;
+    width: auto;
+    max-height: calc(100cqh - 99px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    grid-area: 1 / 2 / 5;
+  }
+
+  .ab-chat-balloon::before {
+    right: 64px;
+  }
+
+  .ab-chat-balloon::after {
+    right: 67px;
+  }
+}
+
+/* Too short for JUMP's balloon under the strip, upright to 390px (its box, First, Latest and a
+   row of its hundreds need about 220px under the strip) and sideways to 256px, as with the
+   number pad up: it covers the bar and the strip from the card's top, clear of ✕, the room and
+   the foot hidden under it, as tall as it needs up to the card's foot, its hundreds scrolling. */
+@container (max-height: 256px) or ((max-height: 390px) and (max-width: 599px)) {
+  .ab-chat-scene:has(.ab-chat-balloon) {
+    position: relative;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) .ab-chat-picker {
+    position: static;
+    z-index: auto;
+  }
+
+  .ab-chat-scene:has(.ab-chat-balloon) :is(.ab-chat-room, .ab-chat-foot) {
+    visibility: hidden;
+  }
+
+  .ab-chat-balloon {
+    z-index: 6;
+    inset: 0 50px auto 0;
+    width: auto;
+    max-height: calc(100cqh - 32px);
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .ab-chat-balloon::before,
+  .ab-chat-balloon::after {
+    display: none;
+  }
+}
+
+/* And as short as that sideways, its hundreds beside its box, sized by it. */
+@container (max-height: 256px) and (min-width: 600px) {
+  .ab-chat-balloon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+
+  .ab-chat-balloon > div:not([role]) {
+    margin-top: 6px;
+  }
+
+  .ab-chat-balloon .ab-chat-hundreds {
+    grid-area: 1 / 2 / 5;
+    contain: size;
+  }
+}
+
+/* Very short, as sideways with the keyboard up: thinner margins still, and ✕ in the corner. While
+   the composer has focus, Post too, the bar and the strip give way to the room, which keeps clear
+   of ✕, and the open room's tile starts the composer's row (idea C's), with who is reading and
+   Sign out folded away. JUMP's balloon (see above) is as tall as the card leaves it. */
+@container (max-height: 240px) {
+  .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 4px;
+    border-width: 3px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .ab-sheet:has(> .ab-chat-scene) > .ab-close {
+    top: 1px;
+    right: 4px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ab-chat-scene {
+    gap: 4px;
+    padding-top: 3px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) {
+    display: flex;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within)
+    :is(.ab-chat-bar, .ab-chat-picker, .ab-chat-who, .ab-chat-out) {
+    display: none;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-room {
+    margin-right: 46px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-foot {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-here {
+    display: grid;
+  }
+
+  .ab-chat-scene .ab-chat-foot:has(#ab-chat-say) {
+    padding-bottom: 6px;
+  }
+
+  .ab-chat-composer :is(textarea, .ab-chat-post) {
+    min-height: 44px;
+  }
+
+  .ab-chat-composer textarea {
+    padding: 8px 12px;
+  }
+
+  .ab-chat-balloon {
+    max-height: calc(100cqh - 20px);
+  }
 }
