@@ -314,7 +314,7 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | Part                                         | Now, of its budget |
 | -------------------------------------------- | ------------------ |
 | The JS every visit loads                     | 95,686 of 95,750 B |
-| The CSS                                      | 13,369 of 13,400 B |
+| The CSS                                      | 13,408 of 13,450 B |
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
 | My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |

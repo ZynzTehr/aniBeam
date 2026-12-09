@@ -1525,3 +1525,32 @@ test('focus that isn’t Tab’s on a panel the shatter holds ends it as Tab doe
     },
   )
 })
+
+test('the heading’s sound effect, ドン!, is drawn over a shard flying past it', async () => {
+  // Hit-tested where a shard crosses it, with the layer let to take the pointer for the test: the
+  // topmost thing drawn there must be the sound effect.
+  const found: string[] = []
+  for (const screen of [DESKTOP, { width: 900, height: 900 }, { width: 860, height: 900 }, PHONE]) {
+    await loadShattered(screen)
+    const last = await gridEnd()
+    for (let y = 0; y <= last && !found.length; y += 9) {
+      await scrollTo(y)
+      const hit = await browser.evaluate<string | null>(`(() => {
+        const sfx = document.getElementById('ab-trending').lastElementChild
+        const r = sfx.getBoundingClientRect()
+        const x = r.left + r.width / 2, cy = r.top + r.height / 2
+        if (cy < document.querySelector('.ab-top').getBoundingClientRect().bottom + 4 || cy > innerHeight) return null
+        const over = [...document.querySelectorAll('.ab-shatter [data-card]')].find((shard) => shard.style.visibility === 'visible' && window.__crosses(window.__piece(shard), { left: x - 1, right: x + 1, top: cy - 1, bottom: cy + 1 }))
+        if (!over) return null
+        const layer = document.querySelector('.ab-shatter')
+        layer.style.pointerEvents = 'auto'
+        const top = document.elementFromPoint(x, cy)
+        layer.style.pointerEvents = 'none'
+        return sfx.contains(top) ? 'the sound effect' : 'a shard'
+      })()`)
+      if (hit) found.push(hit)
+    }
+    if (found.length) break
+  }
+  assert.deepEqual(found, ['the sound effect'])
+})

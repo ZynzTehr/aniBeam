@@ -330,8 +330,9 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // Then the home page's shatter (the user's pick of 2026-12-08): its layer hidden but for a screen
 // with motion allowed and no contrast theme, the fan's cards giving way to their shards, and the
 // panels it takes shown by its custom properties (the Shatter section of components.css).
-// Then the review's round 1: a panel the shatter shows under half lets the pointer through.
-const SITE_CSS = 'c459742d5e981557a49d3c1fe816bfb016516755913cf2835e775384e728444b'
+// Then the review's round 1: a panel the shatter shows under half lets the pointer through; then
+// trending's sound effect, ドン!, drawn over the shards.
+const SITE_CSS = '8185d5c25e7cf8b8c9e9f1b38db3ddd3434587c0881074791d0d827a748af82e'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -953,10 +954,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 5,404 B, 22 B more, so 5,450 B; the CSS 13,369 B, 7 B more, within its 13,400 B.
 // Then each shard arriving over its panel's middle by 95% of its flight, and faded by then: its
 // file 5,444 B, within its line.
+// Then trending's sound effect, ドン!, drawn over the shards (#ab-trending > span at z-index 11 in
+// the shatter's motion gate): the CSS 13,408 B, 39 B more, so 13,450 B (was 13,400 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
-  'the CSS': 13_400,
+  'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,

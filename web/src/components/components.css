@@ -782,6 +782,13 @@ img[data-broken] {
         transform: var(--shatter-t, none);
       }
 
+      /* Trending's sound effect, ドン!, is drawn over the shards (their layer is at z-index 10),
+         as the mockup has it. */
+      #ab-trending > span {
+        position: relative;
+        z-index: 11;
+      }
+
       .ab-panel[data-land='morph'] .ab-link:not(:hover, :focus-visible) .ab-speed {
         opacity: var(--shatter-sp, 0);
       }
