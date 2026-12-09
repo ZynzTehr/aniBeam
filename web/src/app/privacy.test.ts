@@ -969,6 +969,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then Tab heard wherever the visitor is (My List too), as the README says, not only while the
 // intro shows: the loader's listener at its file's top. The JS every visit loads 95,762 B, 76 B
 // more, so 95,800 B (was 95,750 B); with chat off 95,608 B.
+// Then motion and contrast themes heard all the while the shatter runs, past the panels too: its
+// file 5,565 B, as Brotli packs it, within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,

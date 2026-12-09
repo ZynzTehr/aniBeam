@@ -998,13 +998,21 @@ test('the shatter hears the scroll passively, past the panels does no work, no l
   assert.deepEqual(
     {
       live: live.listeners.includes('window: scroll scrolled passive'),
-      past: past.listeners,
+      // Past the panels it still hears motion and contrast themes change, and nothing else.
+      past: past.listeners.map((listener) => listener.replace(/ \w*$/, '')),
       watching: past.observers > 0,
       frames: still.frames - past.frames,
       back: listening.listeners,
       drawing: back.frames > listening.frames && shown.shards.some((shard) => shard.shown),
     },
-    { live: true, past: [], watching: true, frames: 0, back: live.listeners, drawing: true },
+    {
+      live: true,
+      past: ['MediaQueryList: change', 'MediaQueryList: change'],
+      watching: true,
+      frames: 0,
+      back: live.listeners,
+      drawing: true,
+    },
   )
 })
 
@@ -1776,4 +1784,59 @@ test('a Tab pressed on My List keeps the shatter away on coming back home, as on
     },
     { asked: 0, layer: false },
   )
+})
+
+test('past the panels, the footer’s Reduce motion switch, the device’s setting or a contrast theme still end the shatter, the page as it is without it', async () => {
+  const motion = { name: 'prefers-reduced-motion', value: 'no-preference' }
+  const seen: Record<string, unknown> = {}
+  for (const [name, on, off] of [
+    [
+      'the switch',
+      () => browser.evaluate(`document.getElementById('reduce-motion').click(); true`),
+      () =>
+        browser.evaluate(
+          `localStorage.removeItem('anibeam:motion'); delete document.documentElement.dataset.motion; true`,
+        ),
+    ],
+    [
+      'the device',
+      () =>
+        browser.send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+        }),
+      () => browser.send('Emulation.setEmulatedMedia', { features: [motion] }),
+    ],
+    [
+      'a contrast theme',
+      () =>
+        browser.send('Emulation.setEmulatedMedia', {
+          features: [motion, { name: 'forced-colors', value: 'active' }],
+        }),
+      () => browser.send('Emulation.setEmulatedMedia', { features: [motion] }),
+    ],
+  ] as const) {
+    await loadShattered()
+    // Past every landing: the scroll is no longer heard.
+    await scrollTo(
+      await browser.evaluate<number>('document.documentElement.scrollHeight - innerHeight'),
+    )
+    assert.ok(
+      await browser.waitFor(
+        `![...window.__shatterWork.listeners.values()].some((list) => [...list.keys()].some((key) => key.startsWith('scroll')))`,
+        3_000,
+      ),
+      `${name}: the scroll still heard past the panels`,
+    )
+    try {
+      await on()
+      await frames()
+      seen[name] = await browser.evaluate(
+        `({ layer: Boolean(document.querySelector('.ab-shatter')), taken: document.querySelectorAll('[data-land="morph"]').length })`,
+      )
+    } finally {
+      await off()
+    }
+  }
+  const gone = { layer: false, taken: 0 }
+  assert.deepEqual(seen, { 'the switch': gone, 'the device': gone, 'a contrast theme': gone })
 })

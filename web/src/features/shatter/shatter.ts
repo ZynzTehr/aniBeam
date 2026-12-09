@@ -844,20 +844,13 @@ export function startShatter(covered: boolean): Shatter {
     if (reducedMotion() || forced.matches) end()
   })
   const motion = new MutationObserver(check)
-  /** Listens to the scroll while any of the shatter is in sight, and to nothing once it is past. */
+  /** Listens to the scroll while any of the shatter is in sight, and not once it is past. */
   function goLive(on: boolean) {
     if (on === live || ended) return
     live = on
-    if (on) {
-      addEventListener('scroll', scrolled, { passive: true })
-      stopMotion = watchDeviceMotion(check)
-      forced.addEventListener('change', check)
-      motion.observe(document.documentElement, { attributeFilter: ['data-motion'] })
-    } else {
+    if (on) addEventListener('scroll', scrolled, { passive: true })
+    else {
       removeEventListener('scroll', scrolled)
-      stopMotion()
-      forced.removeEventListener('change', check)
-      motion.disconnect()
       cancelAnimationFrame(frame)
     }
     render()
@@ -868,6 +861,11 @@ export function startShatter(covered: boolean): Shatter {
   function run() {
     if (ended || observing) return
     observing = true
+    // Motion and contrast themes are heard all the while it runs, past the panels too, where the
+    // footer's Reduce motion switch is: it ends as either turns on.
+    stopMotion = watchDeviceMotion(check)
+    forced.addEventListener('change', check)
+    motion.observe(document.documentElement, { attributeFilter: ['data-motion'] })
     if (!layer.isConnected) document.body.append(layer)
     plan()
     if (ended) return
@@ -894,6 +892,9 @@ export function startShatter(covered: boolean): Shatter {
   }
   function stop() {
     observing = false
+    stopMotion()
+    forced.removeEventListener('change', check)
+    motion.disconnect()
     changes.disconnect()
     sizes.disconnect()
     past.disconnect()
