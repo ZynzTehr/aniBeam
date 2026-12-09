@@ -943,6 +943,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 5,250 B.
 // Then a panel landed before the shatter plans again staying landed from where the page is down,
 // and one no shard takes any more handed back whole: 5,323 B, 100 B more, so 5,350 B.
+// Then a shard's wait for its panel's cover ended after a second, or as the page passes where the
+// panel lands: 5,382 B, 59 B more, so 5,400 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
@@ -953,7 +955,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 5_350,
+  'the shatter': 5_400,
   'every other file': 500,
 }
 

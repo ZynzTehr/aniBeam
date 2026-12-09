@@ -873,9 +873,12 @@ test('from 900px the shard landing in panel 1 turns from the card’s poster int
   })
 })
 
-test('the covers the shards turn into load only once the page scrolls, and a shard waits over its panel until the panel’s cover has loaded, so no panel shows empty', async () => {
-  // The covers of panels 5 to 9 held unanswered (panel 4's is the third card's own, which the fan
-  // loads), with Chrome's cache skipped, or they would come from it.
+test('the covers the shards turn into load only once the page scrolls, and short of where it lands a panel never shows before its cover has loaded', async () => {
+  // Where panels 5 to 9 land, measured with their covers in. Then their covers held unanswered
+  // (panel 4's is the third card's own, which the fan loads), with Chrome's cache skipped, or they
+  // would come from it.
+  await loadShattered()
+  const landing = new Map((await landings()).map(({ id, at }) => [id, at.s]))
   const { trending } = JSON.parse(
     readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
   ).body.data
@@ -886,14 +889,13 @@ test('the covers the shards turn into load only once the page scrolls, and a sha
   )
   let top: boolean
   const empty: string[] = []
-  let waiting: Record<string, unknown>
   try {
     await loadShattered(DESKTOP, false)
     // At the top, no shard has asked for the cover it turns into.
     top = await browser.evaluate<boolean>(
       `[...document.querySelectorAll('.ab-shatter [data-dst] img')].every((img) => !img.getAttribute('src'))`,
     )
-    const last = await gridEnd()
+    const last = Math.min(...held.map((_, i) => landing.get(String(trending.media[4 + i].id))!)) - 3
     for (let y = 0; y <= last; y += 47) {
       await scrollTo(y)
       empty.push(
@@ -902,37 +904,17 @@ test('the covers the shards turn into load only once the page scrolls, and a sha
         )),
       )
     }
-    await scrollTo(last)
-    // Past where they would have landed, panels 5 to 9 still wait, unseen, each with its shard
-    // over it, showing the card's picture.
-    waiting = await browser.evaluate(`(() => {
-      const panels = [...${GRID}.children].slice(4)
-      return {
-        panels: panels.map((li) => getComputedStyle(li).opacity),
-        shards: panels.map((li) => {
-          const shard = document.querySelector('.ab-shatter [data-panel="' + li.dataset.id + '"]')
-          return shard.style.visibility + ' ' + (shard.querySelector('[data-dst]')?.style.opacity ?? 'no turn')
-        }),
-      }
-    })()`)
   } finally {
     await browser.holdRequests(null)
     await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
-  // Their covers in, each lands, whole, where the page now is.
+  // Their covers in, each lands, whole, as the page scrolls to it.
+  await scrollTo(await gridEnd())
   const landed = await browser.waitFor(
     `[...${GRID}.children].every((li) => li.dataset.land !== 'morph' || (getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none'))`,
     20_000,
   )
-  assert.deepEqual(
-    { top, empty, waiting, landed },
-    {
-      top: true,
-      empty: [],
-      waiting: { panels: ['0', '0', '0', '0', '0'], shards: Array(5).fill('visible 0') },
-      landed: true,
-    },
-  )
+  assert.deepEqual({ top, empty, landed }, { top: true, empty: [], landed: true })
 })
 
 test('the shatter hears the scroll passively, past the panels does no work, no listener and no frame, and scrolled back picks up again', async () => {
@@ -1369,5 +1351,68 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
       resized: { lost: resized.before.filter((id) => !resized.after.includes(id)) },
     },
     { refresh: { lost: [], slams: 0 }, resized: { lost: [] } },
+  )
+})
+
+test('a cover that never comes holds its shard about a second at most, and not at all past its panel’s landing point: the panel lands on its title’s color, as a cover still loading shows', async () => {
+  // Where panels 5 to 9 land, measured with their covers in.
+  await loadShattered()
+  const landing = new Map((await landings()).map(({ id, at }) => [id, at.s]))
+  const { trending } = JSON.parse(
+    readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
+  ).body.data
+  const late: Media[] = trending.media.slice(4, 9)
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(
+    new RegExp(
+      `^(${late.map(({ coverImage }) => coverImage.extraLarge.replace(/[.?/]/g, '\\$&')).join('|')})$`,
+    ),
+  )
+  const fifth = String(late[0].id)
+  const state = (id: string) =>
+    browser.evaluate<{ opacity: string; whole: boolean; cover: boolean; color: boolean }>(`(() => {
+      const li = ${GRID}.querySelector('[data-id="${id}"]')
+      const link = li.querySelector('.ab-link')
+      const shade = document.body.appendChild(document.createElement('i'))
+      shade.style.color = 'color-mix(in oklab, ' + getComputedStyle(link).getPropertyValue('--anime-accent') + ' 33%, var(--ink))'
+      const color = getComputedStyle(link).backgroundColor === getComputedStyle(shade).color
+      shade.remove()
+      return { opacity: getComputedStyle(li).opacity, whole: getComputedStyle(li).opacity === '1' && getComputedStyle(li).transform === 'none', cover: li.querySelector('img').complete, color }
+    })()`)
+  let held: { soon: unknown; waited: number; then: unknown; past: unknown[] }
+  try {
+    await loadShattered(DESKTOP, false)
+    // Just short of where the fifth panel lands: its shard waits, the panel unseen.
+    await scrollTo(landing.get(fifth)! - 3)
+    const since = Date.now()
+    await sleep(300)
+    const soon = await state(fifth)
+    assert.ok(
+      await browser.waitFor(
+        `getComputedStyle(${GRID}.querySelector('[data-id="${fifth}"]')).opacity === '1'`,
+        5_000,
+      ),
+      'the fifth panel never landed',
+    )
+    const waited = Date.now() - since
+    // Scrolled on to where it lands, it is whole, on its title's color.
+    await scrollTo(landing.get(fifth)!)
+    const then = await state(fifth)
+    // Past every landing point: each lands at once, its cover still not in.
+    await scrollTo(await gridEnd())
+    const past = await Promise.all(late.slice(1).map(({ id }) => state(String(id))))
+    held = { soon, waited, then, past }
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.ok(held.waited > 800 && held.waited < 2_500, `the shard waited ${held.waited} ms`)
+  assert.deepEqual(
+    { soon: held.soon, then: held.then, past: held.past },
+    {
+      soon: { opacity: '0', whole: false, cover: false, color: true },
+      then: { opacity: '1', whole: true, cover: false, color: true },
+      past: late.slice(1).map(() => ({ opacity: '1', whole: true, cover: false, color: true })),
+    },
   )
 })

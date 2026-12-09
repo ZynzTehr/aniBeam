@@ -57,6 +57,8 @@ type Target = { panel: HTMLElement; role: (s: number) => number; u: number; draw
 // From 821px the fan sits beside the headline; on a phone, above it (components.css, Intro).
 const PHONE = '(max-width: 820px)'
 const FORCED = '(forced-colors: active)'
+// How long a shard waits over its panel for the panel's cover, at most (see hold).
+const WAIT = 1000
 // The custom properties a taken panel is shown by (components.css, Shatter).
 const PROPS = ['--shatter-o', '--shatter-t', '--shatter-sp']
 
@@ -597,14 +599,24 @@ export function startShatter(covered: boolean): Shatter {
         const fit = Math.min((t.h * 0.8) / g.bh, (t.w * 0.8) / g.bw)
         // A shard lands only once its panel's cover is in, and the picture it turns into: till
         // then it waits over its panel, short of landing, the panel unseen, so no panel shows
-        // empty or half-loaded. A cover that fails lets it land, on the title's color.
+        // half-loaded. A cover that fails lets it land, on the title's color, and so does one that
+        // hasn't come after a second's wait, or once the page passes where the panel lands: the
+        // panel then shows its title's color, as a cover still loading does.
         const covers = [
           panels[j].querySelector('img'),
           el.querySelector<HTMLImageElement>('[data-dst] img'),
         ]
         for (const img of covers) if (img) waitFor(img)
-        const hold = (s: number, s0: number, s1: number) =>
-          covers.every(loaded) ? s : Math.min(s, s0 + 0.8 * (s1 - s0))
+        let since = 0
+        const hold = (s: number, s0: number, s1: number) => {
+          const short = s0 + 0.8 * (s1 - s0)
+          if (s <= short || s >= s1 || covers.every(loaded)) return s
+          if (!since) {
+            since = performance.now()
+            setTimeout(kick, WAIT + 20)
+          }
+          return performance.now() - since >= WAIT ? s : short
+        }
         const turn = (q: Pose, d: number) => (q.dst = loaded(covers[1]) ? d : 0)
         // Wider than a phone, a shard flies straight to a panel in the first row (its top above
         // panel 1's foot), whichever piece it is; one for a panel lower down drops and rises.
