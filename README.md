@@ -321,7 +321,7 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The chat, a file of its own                  | 23,347 of 23,400 B |
 | The chat's CSS, a file of its own            | 3,457 of 3,500 B   |
 | The sign-in, a file of its own               | 24,720 of 24,750 B |
-| The home page's shatter, a file of its own   | 4,821 of 4,850 B   |
+| The home page's shatter, a file of its own   | 4,887 of 4,900 B   |
 | Every other file                             | 450 of 500 B       |
 
 ## Notes
@@ -488,7 +488,7 @@ Parts of the page land once, as they scroll into view: the trending panels, the 
 
 ### The home page's shatter
 
-As the visitor scrolls from the intro down to Trending now, each of the intro's three cards cracks into three shards with a burst. On a screen wider than a phone, one shard of each card flies to a panel in the first row, and the other six drop off the foot of the screen and rise back up inside their own panels as those scroll in, turning from the card's picture into the panel's cover; on a phone the shards fly out sideways above the headline, then rise into their panels the same way. It follows the scrollbar, not a timer, so scrolling back up takes the shards out of the panels and puts the cards back together.
+As the visitor scrolls from the intro down to Trending now, each of the intro's three cards cracks into three shards with a burst. On a screen wider than a phone, one shard of each card flies to its own title's panel (matched by the title's id; a card whose title is not among the nine panels fades its shards where they broke), and the other six drop off the foot of the screen and rise back up inside their own panels as those scroll in, turning from the card's picture into the panel's cover; on a phone the shards fly out sideways above the headline, then rise into their panels the same way. It follows the scrollbar, not a timer, so scrolling back up takes the shards out of the panels and puts the cards back together.
 
 `web/src/features/shatter/shatter.ts` is a file of its own, which a small loader every visit holds (`load.ts`) loads once the page has loaded and the browser is idle, only where the intro shows. It never loads for a visitor who asks for reduced motion, on the device or with the site's switch, who uses a contrast theme, or who has pressed Tab; without it, or should it fail to load, the page is as it was, the panels slamming in as they show. The shards are decoration, drawn on a layer of their own over the page, hidden from screen readers and out of the pointer's way; the panels stay real links in their places, which the shatter only fades and turns (`data-land="morph"`, which the slam leaves alone, see `web/src/lib/landing.ts`). Printed, with motion reduced or in a contrast theme, every card and panel shows. Every browser check but `web/e2e/home-shatter.e2e.ts` runs with the shatter's file failing to load (`Browser.open` in `web/e2e/browser.ts`), so they check the page without it; that file checks the shatter itself.
 

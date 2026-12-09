@@ -931,6 +931,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // with chat off 95,542 B). Its file 4,821 B, so a line of 4,850 B. Its rules in the site's
 // stylesheet, in the motion gate, on a screen, with no contrast theme: the CSS 13,362 B, 106 B more,
 // so 13,400 B. The shards' own look is written in its code, so it has no stylesheet of its own.
+// Then its cards matched to the panels by title id (a card whose title has no panel fading its
+// shards): its file 4,887 B, 66 B more, so 4,900 B, the first 50 B step over it.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,
@@ -941,7 +943,7 @@ const BUDGET = {
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
-  'the shatter': 4_850,
+  'the shatter': 4_900,
   'every other file': 500,
 }
 

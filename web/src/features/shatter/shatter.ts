@@ -782,8 +782,16 @@ export function startShatter(covered: boolean): Shatter {
 
 /**
  * Which panel each piece of each card flies to, as an index into `panels` (null for a panel no
- * shard may take), or -1 for a piece that fades where it broke.
+ * shard may take), or -1 for a piece that fades where it broke. Matched by title id: each card's
+ * top piece goes to its own title's panel; its other pieces, card by card, to the panels left, in
+ * order; a card whose title has no panel fades all three, and panels left over slam in as usual.
  */
 function assign(cards: HTMLElement[], panels: (HTMLElement | null)[]) {
-  return cards.map((_, k) => PIECES.map((_, p) => (panels[k + 3 * p] ? k + 3 * p : -1)))
+  const own = cards.map(({ dataset }) =>
+    panels.findIndex((panel) => panel?.dataset.id === dataset.id),
+  )
+  const rest = panels.flatMap((panel, j) => (panel && !own.includes(j) ? [j] : []))
+  const dest = own.map((j) => [j, -1, -1])
+  for (const p of [1, 2]) own.forEach((j, k) => j >= 0 && (dest[k][p] = rest.shift() ?? -1))
+  return dest
 }

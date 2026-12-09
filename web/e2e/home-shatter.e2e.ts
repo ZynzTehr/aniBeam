@@ -4,7 +4,9 @@
 // Browser.open), which proves the page without it is the page as it was; this file lets it load.
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { TIMING } from '../src/features/shatter/shatter.ts'
+import type { Media } from '../src/features/anime/queries.ts'
 import { BASE_URL, Browser } from './browser.ts'
 
 const DESKTOP = { width: 1440, height: 900 }
@@ -530,4 +532,225 @@ test('mid-shatter, Tab shows every panel whole in its place at once, and reduced
     }
   }
   assert.deepEqual(JSON.parse(JSON.stringify(seen)), JSON.parse(JSON.stringify(wanted)))
+})
+
+/**
+ * Whether the shards follow the titles: each card's top piece flies to its own title's panel, the
+ * other pieces of those cards to the rest of the panels the shatter takes, one each, and a card
+ * whose title has no panel fades all three of its pieces (no panel). Returns what breaks that.
+ */
+function matched(shot: Snapshot) {
+  const wrong: string[] = []
+  const ids = shot.panels.map((p) => p.id)
+  const taken = shot.panels.filter((p) => p.land === 'morph').map((p) => p.id)
+  const cards = [...new Set(shot.shards.map((shard) => shard.card))]
+  for (const card of cards) {
+    const mine = shot.shards.filter((shard) => shard.card === card)
+    const top = mine.find((shard) => shard.piece === '0')
+    if (!ids.includes(card)) {
+      if (mine.some((shard) => shard.panel !== ''))
+        wrong.push(
+          `card ${card}, not among the panels: a piece flies to ${mine.map((s) => s.panel)}`,
+        )
+    } else if (top?.panel !== card) wrong.push(`card ${card}: its top piece flies to ${top?.panel}`)
+  }
+  const flying = shot.shards.map((shard) => shard.panel).filter(Boolean)
+  if (flying.length !== new Set(flying).size) wrong.push(`two shards fly to one panel: ${flying}`)
+  if (flying.toSorted().join() !== taken.toSorted().join())
+    wrong.push(`shards fly to ${flying.toSorted()}, the panels taken are ${taken.toSorted()}`)
+  return wrong
+}
+
+test('each card’s top shard flies to its own title’s panel, matched by id, and the rest fill the other panels in order', async () => {
+  await loadShattered()
+  const shot = await snapshot()
+  // The recorded titles' second has a small cover, so the fan skips it: the cards are the first,
+  // third and fourth titles, and the third card's panel is the fourth.
+  const cards = await browser.evaluate<string[]>(
+    `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id)`,
+  )
+  const ids = shot.panels.map((p) => p.id)
+  assert.deepEqual(
+    { matched: matched(shot), places: cards.map((id) => ids.indexOf(id)) },
+    { matched: [], places: [0, 2, 3] },
+  )
+  // The others, card by card, piece by piece: the panels left, in order.
+  const rest = ids.filter((id) => !cards.includes(id))
+  assert.deepEqual(
+    [1, 2].flatMap((piece) =>
+      cards.map(
+        (card) => shot.shards.find((s) => s.card === card && s.piece === String(piece))?.panel,
+      ),
+    ),
+    rest.slice(0, 6),
+  )
+})
+
+test('a fan card whose title is not among the nine panels fades its shards where they broke, and the panels left over slam in as without the shatter', async () => {
+  // Small covers for the second to ninth titles but the fifth: the fan is the first, the fifth
+  // and the tenth, which has no panel.
+  const small = new Set([1, 2, 3, 5, 6, 7, 8])
+  await browser.forget()
+  await browser.rewriteAniList(({ request, status, body }) => {
+    if (status !== 200 || !request.query.includes('TRENDING_DESC') || !body.data.trending)
+      return null
+    const media = body.data.trending.media.map((one: Media, i: number) =>
+      small.has(i)
+        ? {
+            ...one,
+            coverImage: {
+              ...one.coverImage,
+              extraLarge: one.coverImage.extraLarge.replace('/cover/large/', '/cover/medium/'),
+            },
+          }
+        : one,
+    )
+    return { status, body: { data: { ...body.data, trending: { media } } } }
+  })
+  let shot: Snapshot
+  let gone: Shard[]
+  let left: string[]
+  try {
+    await loadShattered()
+    shot = await snapshot()
+    const { crack, out } = TIMING.wide
+    await scrollTo(crack + out / 2)
+    const after = await snapshot()
+    gone = after.shards.filter((shard) => shard.panel === '' && shard.shown)
+    // The three panels no shard takes are the slam's: they land as they show.
+    left = shot.panels.filter((p) => p.land === 'wait').map((p) => p.id)
+    await scrollTo(await gridEnd())
+    assert.ok(await browser.waitFor(`!document.querySelector('[data-land="go"]')`, 5_000))
+  } finally {
+    await browser.rewriteAniList(null)
+  }
+  const landed = (await snapshot()).panels
+    .filter((p) => left.includes(p.id))
+    .map((p) => `${p.land} ${p.opacity}`)
+  await browser.forget()
+  const cards = [...new Set(shot.shards.map((shard) => shard.card))]
+  const lost = cards.filter((card) => !shot.panels.some((p) => p.id === card))
+  assert.deepEqual(
+    {
+      matched: matched(shot),
+      lost: lost.length,
+      fading: shot.shards.filter((shard) => lost.includes(shard.card)).map((shard) => shard.panel),
+      gone,
+      left: left.length,
+      landed,
+    },
+    {
+      matched: [],
+      lost: 1,
+      fading: ['', '', ''],
+      gone: [],
+      left: 3,
+      landed: ['done 1', 'done 1', 'done 1'],
+    },
+  )
+})
+
+test('a refresh that brings new cards while the panels show mid-shatter plans it again: the new cards’ shards follow the titles, and every panel still lands', async () => {
+  // As refresh.e2e.ts stages it: an hour later the saved trending is out of date, and the refresh,
+  // held 3 s, brings it with its first two titles moved to the end. The panels on screen hold
+  // their order (useSteadyList), and the fan, scrolled away, takes the new first three big covers.
+  await loadShattered()
+  await sleep(1_500) // the saved copy updates within a second of the page's last change
+  await browser.evaluate(`(() => {
+    const cache = JSON.parse(localStorage.getItem('anibeam:cache'))
+    for (const query of cache.clientState.queries) query.state.dataUpdatedAt -= 60 * 60 * 1000
+    localStorage.setItem('anibeam:cache', JSON.stringify(cache))
+    return true
+  })()`)
+  await browser.rewriteAniList(({ request, status, body }) => {
+    if (status !== 200 || !request.query.includes('TRENDING_DESC')) return null
+    const list = body.data.trending ? 'trending' : 'Page'
+    const media = body.data[list].media
+    return {
+      status,
+      body: {
+        data: { ...body.data, [list]: { media: [...media.slice(2), ...media.slice(0, 2)] } },
+      },
+    }
+  })
+  await browser.holdAniList(3_000)
+  let before: string[]
+  let shot: Snapshot
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    assert.ok(await browser.waitFor(started, 15_000), 'the shatter never started')
+    before = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id)`,
+    )
+    // The first row of panels in view, the fan out of it.
+    await scrollTo(
+      await browser.evaluate<number>(`${GRID}.getBoundingClientRect().top + scrollY - 300`),
+    )
+    assert.ok(
+      await browser.waitFor(
+        `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id).join() !== ${JSON.stringify(before.join())}`,
+        15_000,
+      ),
+      'the fan never changed',
+    )
+    await frames()
+    shot = await snapshot()
+  } finally {
+    await browser.holdAniList(0)
+    await browser.rewriteAniList(null)
+  }
+  const fan = await browser.evaluate<string[]>(
+    `[...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id)`,
+  )
+  const found = await landings()
+  const back = (await scrollTo(0), await snapshot())
+  await browser.forget()
+  assert.deepEqual(
+    {
+      cards: [...new Set(shot.shards.map((shard) => shard.card))],
+      matched: matched(shot),
+      landed: found.length,
+      back: back.cards,
+    },
+    {
+      cards: fan,
+      matched: [],
+      landed: back.panels.filter((p) => p.land === 'morph').length,
+      back: fan.map(() => '1'),
+    },
+  )
+})
+
+test('from 900px the shard landing in panel 1 turns from the card’s poster into the title’s wide banner; on a phone it stays the poster', async () => {
+  const seen: Record<string, unknown> = {}
+  for (const [name, screen] of Object.entries({ '1440px': DESKTOP, '390px phone': PHONE })) {
+    await loadShattered(screen)
+    const first = (await snapshot()).panels[0].id
+    const found = (await landings()).find((one) => one.id === first)
+    assert.ok(found, `${name}: panel 1 never landed`)
+    await scrollTo(found.before.s)
+    seen[name] = await browser.evaluate(`(() => {
+      const panel = ${GRID}.firstElementChild.querySelector('img')
+      const shard = document.querySelector('.ab-shatter [data-panel="${first}"]')
+      const card = document.querySelector('.ab-intro-cover[data-id="' + shard.dataset.card + '"] img')
+      const turned = shard.querySelector('[data-dst]')
+      const kind = (src) => (/\\/banner\\//.test(src) ? 'banner' : /\\/cover\\//.test(src) ? 'poster' : src)
+      return {
+        panel: kind(panel.currentSrc),
+        card: shard.dataset.card === '${first}' && kind(card.currentSrc),
+        turnsInto: turned ? kind(turned.querySelector('img').src) + (turned.querySelector('img').src === panel.currentSrc ? ', the panel’s own' : '') : 'nothing',
+        turned: turned ? Number(turned.style.opacity) >= 0.95 : null,
+      }
+    })()`)
+  }
+  assert.deepEqual(seen, {
+    '1440px': {
+      panel: 'banner',
+      card: 'poster',
+      turnsInto: 'banner, the panel’s own',
+      turned: true,
+    },
+    '390px phone': { panel: 'poster', card: 'poster', turnsInto: 'nothing', turned: null },
+  })
 })
