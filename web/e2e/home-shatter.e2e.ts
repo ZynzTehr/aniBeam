@@ -1544,6 +1544,104 @@ test('a cover that never comes holds its shard about a second at most, and not a
   )
 })
 
+test('planned again while a shard waits for its cover, it waits out the same second, not a new one', async () => {
+  // Where the fifth panel lands, measured with its cover in; then its cover held, with Chrome's
+  // cache skipped.
+  await loadShattered()
+  const landing = new Map((await landings()).map(({ id, at }) => [id, at.s]))
+  const { trending } = JSON.parse(
+    readFileSync(new URL('./anilist/first-visit.json', import.meta.url), 'utf8'),
+  ).body.data
+  const fifth: Media = trending.media[4]
+  const id = String(fifth.id)
+  const shard = `document.querySelector('.ab-shatter [data-panel="${id}"]')`
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(
+    new RegExp(`^${fifth.coverImage.extraLarge.replace(/[.?/]/g, '\\$&')}$`),
+  )
+  let held: { waiting: unknown; replanned: boolean; landed: boolean; waited: number }
+  try {
+    await loadShattered(DESKTOP, false)
+    // Just short of where it lands, its shard waits over it, the panel unseen.
+    await scrollTo(landing.get(id)! - 3)
+    const since = Date.now()
+    const waiting = await browser.evaluate(
+      `({ shard: ${shard}.style.visibility, panel: getComputedStyle(${GRID}.querySelector('[data-id="${id}"]')).opacity })`,
+    )
+    // Half a second into its wait, the window a pixel shorter: the shatter plans again.
+    await sleep(500)
+    await browser.evaluate(`${shard}.dataset.old = ''; true`)
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 899,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    const replanned = await browser.waitFor(`!(${shard}.dataset.old === '')`, 3_000)
+    const landed = await browser.waitFor(
+      `getComputedStyle(${GRID}.querySelector('[data-id="${id}"]')).opacity === '1'`,
+      5_000,
+    )
+    held = { waiting, replanned, landed, waited: Date.now() - since }
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.deepEqual(
+    { waiting: held.waiting, replanned: held.replanned, landed: held.landed },
+    { waiting: { shard: 'visible', panel: '0' }, replanned: true, landed: true },
+  )
+  assert.ok(
+    held.waited > 800 && held.waited < 1_400,
+    `the shard waited ${held.waited} ms in all, planned again half a second in`,
+  )
+})
+
+test('planned again as a shard turns into its panel’s picture, the picture in, it shows that picture on, never its card’s for a frame', async () => {
+  // Chrome's cache skipped, so a picture asked for anew comes over the network again.
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  let seen: { complete: boolean; opacity: number } | null
+  try {
+    await loadShattered()
+    const last = await gridEnd()
+    let id: string | null = null
+    for (let y = 0; y <= last && !id; y += 7) {
+      await scrollTo(y)
+      id = await browser.evaluate<string | null>(
+        `[...document.querySelectorAll('.ab-shatter [data-card]')].find((el) => { const dst = el.querySelector('[data-dst]'); return el.style.visibility === 'visible' && dst && Number(dst.style.opacity) > 0.3 && Number(dst.style.opacity) < 0.95 && dst.querySelector('img').complete && dst.querySelector('img').naturalWidth > 0 })?.dataset.panel ?? null`,
+      )
+    }
+    assert.ok(id, 'no shard seen turning into its panel’s picture')
+    // As the new plan's shards go into the layer, the one for that panel as it is first drawn.
+    await browser.evaluate(`(() => {
+      window.__turned = null
+      const layer = document.querySelector('.ab-shatter')
+      new MutationObserver((records, observer) => {
+        const shard = [...layer.querySelectorAll('[data-panel="${id}"]')].find((el) => records.some((record) => [...record.addedNodes].includes(el)))
+        if (!shard) return
+        const dst = shard.querySelector('[data-dst]')
+        window.__turned = { complete: dst.querySelector('img').complete, opacity: Number(dst.style.opacity) }
+        observer.disconnect()
+      }).observe(layer, { childList: true })
+      return true
+    })()`)
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 899,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    assert.ok(await browser.waitFor('window.__turned', 3_000), 'the shatter never planned again')
+    seen = await browser.evaluate('window.__turned')
+  } finally {
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.ok(
+    seen!.complete && seen!.opacity > 0.25,
+    `as first drawn, its panel's picture ${seen!.complete ? 'in' : 'not in'}, shown at ${seen!.opacity}`,
+  )
+})
+
 /**
  * Scrolls down to where a panel is mid-reveal, seen at least `least` but not whole, and returns its
  * id; the page is left there.

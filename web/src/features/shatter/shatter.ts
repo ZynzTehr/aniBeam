@@ -265,6 +265,9 @@ export function startShatter(covered: boolean): Shatter {
   let begun = false
   // The pictures listened to for coming in (see waitFor).
   const pictures = new Set<HTMLImageElement>()
+  // When each shard began to wait for its panel's cover, by panel and picture (see hold): planned
+  // again, it waits out the same second.
+  const waits = new Map<string, number>()
   const forced = matchMedia(FORCED)
 
   // What the page holds that the shatter is made of: a change to it, as a refresh or a new
@@ -329,6 +332,11 @@ export function startShatter(covered: boolean): Shatter {
         img.removeEventListener('error', kick)
         pictures.delete(img)
       }
+    // The pictures the last plan's shards turn into that are in, which this plan's shards take
+    // over: planned again, a shard never shows its card's picture while its own comes again.
+    const ready = new Map<string, HTMLImageElement>()
+    for (const img of layer.querySelectorAll<HTMLImageElement>('[data-dst] img'))
+      if (loaded(img)) ready.set(img.getAttribute('src')!, img)
     const { cards, panels } = page()
     size = sizeNow()
     const free = (panel: HTMLElement) =>
@@ -597,6 +605,9 @@ export function startShatter(covered: boolean): Shatter {
         const to = j < 0 ? '' : pictureOf(panels[j].querySelector('img'))
         if (j >= 0 && to !== src) {
           const turned = face(to, accentOf(panels[j]), true)
+          const had = ready.get(to)
+          if (had) turned.firstElementChild!.replaceWith(had)
+          ready.delete(to)
           turned.dataset.dst = ''
           turned.style.opacity = '0'
           piece.append(turned)
@@ -663,12 +674,13 @@ export function startShatter(covered: boolean): Shatter {
           el.querySelector<HTMLImageElement>('[data-dst] img'),
         ]
         for (const img of covers) if (img) waitFor(img)
-        let since = 0
+        const key = `${panels[j].dataset.id} ${to}`
         const hold = (s: number, s0: number, s1: number) => {
           const short = s0 + 0.8 * (s1 - s0)
           if (s <= short || s >= s1 || covers.every(loaded)) return s
+          let since = waits.get(key)
           if (!since) {
-            since = performance.now()
+            waits.set(key, (since = performance.now()))
             setTimeout(kick, WAIT + 20)
           }
           return performance.now() - since >= WAIT ? s : short
