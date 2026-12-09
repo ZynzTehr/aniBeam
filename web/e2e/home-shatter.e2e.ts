@@ -1147,3 +1147,38 @@ test('with AniList’s covers out of reach, no shard holds a broken or empty pic
   assert.ok(pictures.shown > 0, 'no shard showed')
   assert.deepEqual({ broken: pictures.broken, empty: pictures.empty }, { broken: 0, empty: 0 })
 })
+
+test('a picture that fails after the shatter has planned hides, and its shard shows its title’s color, as a cover that fails does', async () => {
+  // The covers held as the page loads, so the shatter plans with their pictures; then the
+  // connection drops and they are let go, so they fail, the shards' copies with them.
+  const covers = /^https:\/\/s4\.anilist\.co\//
+  const online = { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }
+  await browser.send('Network.enable')
+  await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await browser.holdRequests(covers)
+  let pictures: { failed: number; shown: number }
+  try {
+    await loadShattered(DESKTOP, false)
+    await scrollTo(Math.round((await gridEnd()) * 0.6))
+    await browser.send('Network.emulateNetworkConditions', { ...online, offline: true })
+    await browser.holdRequests(null)
+    assert.ok(
+      await browser.waitFor(
+        `[...document.querySelectorAll('.ab-shatter img')].some((img) => img.complete && img.naturalWidth === 0)`,
+        10_000,
+      ),
+      'no picture in a shard failed',
+    )
+    await frames()
+    pictures = await browser.evaluate(`(() => {
+      const failed = [...document.querySelectorAll('.ab-shatter img')].filter((img) => img.complete && img.getAttribute('src') && img.naturalWidth === 0)
+      return { failed: failed.length, shown: failed.filter((img) => img.checkVisibility({ visibilityProperty: true })).length }
+    })()`)
+  } finally {
+    await browser.holdRequests(null)
+    await browser.send('Network.emulateNetworkConditions', online)
+    await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+  assert.ok(pictures.failed > 0, 'no picture failed')
+  assert.equal(pictures.shown, 0, 'failed pictures showing Chrome’s broken-image icon')
+})
