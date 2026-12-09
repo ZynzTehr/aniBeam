@@ -951,6 +951,8 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // with chat off 95,428 B.
 // Then a panel the shatter shows under half letting the pointer through (--shatter-pe): its file
 // 5,404 B, 22 B more, so 5,450 B; the CSS 13,369 B, 7 B more, within its 13,400 B.
+// Then each shard arriving over its panel's middle by 95% of its flight, and faded by then: its
+// file 5,444 B, within its line.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_750,

@@ -190,11 +190,14 @@ type Snapshot = { s: number; shards: Shard[]; panels: PanelState[]; cards: strin
 const SNAPSHOT = `(() => {
   const box = (el) => { let x = 0, y = 0; for (let n = el; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop } return [x, y, el.offsetWidth, el.offsetHeight] }
   const round = (n) => Math.round(n * 10) / 10
+  // Each shard as Chrome draws it: its middle in the page, its turn and size, from its computed
+  // transform and its layer's place, not from what the shatter wrote.
   const shards = [...document.querySelectorAll('.ab-shatter [data-card]')].map((el) => {
-    const m = /translate\\(([-\\d.]+)px, ([-\\d.]+)px\\) rotate\\(([-\\d.]+)deg\\) scale\\(([-\\d.]+)\\)/.exec(el.style.transform)
-    const [ox, oy] = el.style.transformOrigin.split(' ').map(parseFloat)
-    const shown = el.style.visibility === 'visible'
-    return { card: el.dataset.card, panel: el.dataset.panel, piece: el.dataset.piece, path: el.dataset.path, shown, x: shown ? round(+m[1] + ox) : null, y: shown ? round(+m[2] + oy) : null, rot: shown ? +m[3] : null, sc: shown ? +m[4] : null, op: shown ? Number(el.style.opacity || 1) : 0 }
+    const style = getComputedStyle(el)
+    const shown = style.visibility === 'visible'
+    const m = new DOMMatrix(style.transform === 'none' ? undefined : style.transform)
+    const [x, y] = window.__middle(el)
+    return { card: el.dataset.card, panel: el.dataset.panel, piece: el.dataset.piece, path: el.dataset.path, shown, x: shown ? round(x + scrollX) : null, y: shown ? round(y + scrollY) : null, rot: shown ? round((Math.atan2(m.b, m.a) * 180) / Math.PI) : null, sc: shown ? Math.round(Math.hypot(m.a, m.b) * 1000) / 1000 : null, op: shown ? Number(style.opacity) : 0 }
   })
   const panels = [...${GRID}.children].map((li) => {
     const r = li.getBoundingClientRect()
@@ -359,28 +362,51 @@ const whole = (panel?: PanelState) => panel?.opacity === '1' && panel.transform 
 async function landings() {
   const last = await gridEnd()
   const coarse = new Map<string, number>()
+  // As each panel first shows, faintly, 20px at a time.
+  const appears = new Map<string, Snapshot>()
   for (let y = 0; y <= last + 20; y += 20) {
     await scrollTo(y)
-    for (const p of (await snapshot()).panels)
+    const shot = await snapshot()
+    for (const p of shot.panels) {
       if (!coarse.has(p.id) && p.land === 'morph' && whole(p)) coarse.set(p.id, y)
+      if (!appears.has(p.id) && p.land === 'morph' && Number(p.opacity) > 0 && !whole(p))
+        appears.set(p.id, shot)
+    }
   }
-  const found: { id: string; before: Snapshot; at: Snapshot }[] = []
+  const found: {
+    id: string
+    before: Snapshot
+    at: Snapshot
+    appears?: Snapshot
+    shows: number
+  }[] = []
   for (const [id, y] of coarse) {
-    let before = await (async () => (await scrollTo(Math.max(0, y - 20)), snapshot()))()
     for (let s = Math.max(1, y - 19); s <= y; s++) {
       await scrollTo(s)
       const at = await snapshot()
-      if (whole(at.panels.find((p) => p.id === id))) {
-        found.push({ id, before, at })
-        break
+      if (!whole(at.panels.find((p) => p.id === id))) continue
+      // Its shard's last frame, a pixel at a time back up.
+      let before = at
+      for (let back = s - 1; back > s - 80 && back >= 0; back--) {
+        await scrollTo(back)
+        before = await snapshot()
+        if (before.shards.find((one) => one.panel === id)?.shown) break
       }
-      before = at
+      // Where the panel first shows, 4px at a time back up.
+      let shows = before.s
+      for (let back = before.s; back >= 0 && back > before.s - 400; back -= 4) {
+        await scrollTo(back)
+        if ((await snapshot()).panels.find((p) => p.id === id)?.opacity === '0') break
+        shows = back
+      }
+      found.push({ id, before, at, appears: appears.get(id), shows })
+      break
     }
   }
   return found
 }
 
-test('every shard lands on its own panel: a pixel before, it is over the panelâ€™s middle, and then the panel shows whole, still, in its place', async () => {
+test('every shard lands on its own panel: over the panel as the panel first shows, over its middle in its last frame, and then the panel shows whole, still, in its place', async () => {
   const wrong: string[] = []
   const counts: Record<string, number> = {}
   for (const [name, screen] of Object.entries({
@@ -394,9 +420,21 @@ test('every shard lands on its own panel: a pixel before, it is over the panelâ€
     const found = await landings()
     counts[name] = found.length
     if (found.length !== taken) wrong.push(`${name}: ${found.length} of ${taken} panels landed`)
-    for (const { id, before, at } of found) {
+    for (const { id, before, at, appears, shows } of found) {
+      // The shard has faded well before the panel's slam ends, clearing its caption: by about 70%
+      // of the way from where the panel first shows to where it lands.
+      const gone = (before.s - shows) / (at.s - shows)
+      if (!(gone < 0.8))
+        wrong.push(
+          `${name}, panel ${id}: its shard still shows ${Math.round(gone * 100)}% of the way through its slam`,
+        )
       const panel = at.panels.find((p) => p.id === id)!
       const [x, y, w, h] = panel.box
+      const early = appears?.shards.find((one) => one.panel === id)
+      if (early?.shown && !(early.x > x && early.x < x + w && early.y > y && early.y < y + h))
+        wrong.push(
+          `${name}, panel ${id} at ${appears!.s}px, as it first shows: its shard at ${early.x}, ${early.y}, off the panel`,
+        )
       const shard = before.shards.find((one) => one.panel === id)
       const after = at.shards.find((one) => one.panel === id)
       const off = shard

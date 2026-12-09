@@ -57,6 +57,9 @@ type Target = { panel: HTMLElement; role: (s: number) => number; u: number; draw
 // From 821px the fan sits beside the headline; on a phone, above it (components.css, Intro).
 const PHONE = '(max-width: 820px)'
 const FORCED = '(forced-colors: active)'
+// How far along its flight a shard arrives over its panel's middle, and has faded out: the panel
+// slams in over the last 16%, so its caption is clear of the shard well before it lands.
+const ARRIVE = 0.95
 // How long a shard waits over its panel for the panel's cover, at most (see hold).
 const WAIT = 1000
 // The custom properties a taken panel is shown by (components.css, Shatter).
@@ -629,11 +632,13 @@ export function startShatter(covered: boolean): Shatter {
           add(el, g.ox, g.oy, (s) => {
             if (s <= 0.5) return null
             if (s < B) return broken(s)
-            const q = swoop(hold(s, B, L), A1, E, B, L, rot1, fit, xf, lane)
-            if (q.u >= 1) return null
+            const h = hold(s, B, L)
+            const u = prog(h, B, L)
+            if (u >= 1) return null
+            const q = swoop(h, A1, E, B, B + ARRIVE * (L - B), rot1, fit, xf, lane)
             q.x = clearX(q, g.bw, g.bh, 1 - prog(q.u, 0.88, 0.96))
-            q.op = 1 - prog(q.u, 0.9, 1)
-            turn(q, smooth(prog(q.u, 0.55, 0.9)))
+            q.op = 1 - prog(u, 0.86, ARRIVE)
+            turn(q, smooth(prog(u, 0.55, 0.9)))
             return q
           })
           roles.set(j, (s) => (s < B ? 0 : prog(hold(s, B, L), B, L)))
@@ -655,10 +660,13 @@ export function startShatter(covered: boolean): Shatter {
             return q
           }
           if (s <= R0) return null
-          const q = rise(hold(s, R0, L), t, R0, L, 0.9, fit, side * 22, g.pts, g.bh)
-          if (q.u >= 1) return null
-          turn(q, smooth(prog(q.u, 0.1, 0.6)))
-          q.op = 1 - prog(q.u, 0.9, 1)
+          const h = hold(s, R0, L)
+          const u = prog(h, R0, L)
+          if (u >= 1) return null
+          const end = R0 + ARRIVE * (L - R0)
+          const q = rise(Math.min(h, end), t, R0, end, 0.9, fit, side * 22, g.pts, g.bh)
+          turn(q, smooth(prog(u, 0.1, 0.6)))
+          q.op = 1 - prog(u, 0.86, ARRIVE)
           return q
         })
         roles.set(j, (s) => (s <= R0 ? 0 : prog(hold(s, R0, L), R0, L)))
