@@ -614,9 +614,21 @@
   margin-top: auto;
 }
 
+/* Its focus ring, drawn over the room on a layer of its own, as large as the list: drawn on the
+   list, a scroller, it lay under its messages, and a name tag scrolled under the room's top
+   covered it. */
 .ab-chat-list:focus-visible {
+  outline: none;
+}
+
+.ab-chat-room:has(> .ab-chat-list:focus-visible)::after {
+  position: absolute;
+  z-index: 3;
   outline: 4px solid var(--hot);
   outline-offset: -4px;
+  content: '';
+  inset: 0;
+  pointer-events: none;
 }
 
 /* "3 new messages", over the room's foot while the reader is scrolled up: it takes them down to
@@ -1243,6 +1255,7 @@
    Sign out folded away. JUMP's balloon (see above) is as tall as the card leaves it. */
 @container (max-height: 240px) {
   .ab-sheet:has(> .ab-chat-scene) {
+    margin-block: 4px;
     border-width: 3px;
     box-shadow: 6px 6px 0 var(--ink);
   }

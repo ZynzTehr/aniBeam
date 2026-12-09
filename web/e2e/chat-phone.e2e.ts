@@ -9,6 +9,7 @@
 // painted around the card. The page's chat is the file's own chat server (see chatServer.ts).
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { inflateSync } from 'node:zlib'
 import { QUERIES, type Media } from '../src/features/anime/queries.ts'
 import { BASE_URL, Browser, type Answer } from './browser.ts'
 import { ChatServer } from './chatServer.ts'
@@ -156,53 +157,43 @@ const PARTS = `(() => {
     const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
     return Boolean(hit && part.contains(hit))
   }
-  // A ring \`width\` px wide, \`offset\` px out from the part's box, shows whole: inside what is in
-  // view and every box around the part that cuts off what passes its edge (the row's scroller
-  // clear of a fade at an edge with more beyond it, as chat-scene.e2e.ts's RING has it); and drawn
-  // over by nothing: halfway across the ring at the middle of each side, a press meets the part,
-  // what holds it, something the part is drawn over (static to its positioned, a lower z-index,
-  // or the same and before it), or something with no background of its own (Sign out's tap box
-  // reaches over Post's top, its words well above Post's ring).
-  const ringWhole = (part, width, offset) => {
-    const reach = width + offset
-    const box = part.getBoundingClientRect()
-    const ring = { left: box.left - reach, right: box.right + reach, top: box.top - reach, bottom: box.bottom + reach }
-    let whole = width >= 3 && ring.left >= view.left - 0.5 && ring.top >= view.top - 0.5 && ring.right <= view.right + 0.5 && ring.bottom <= view.bottom + 0.5
-    for (let up = part.parentElement; up && up !== document.body; up = up.parentElement) {
-      const around = getComputedStyle(up)
-      if (around.overflowX === 'visible' && around.overflowY === 'visible') continue
-      const b = up.getBoundingClientRect()
-      const fade = (edge) => (up.matches('.ab-chat-tiles') && up.hasAttribute(edge) ? 32 : 0)
-      const left = b.left + up.clientLeft + fade('data-back')
-      const top = b.top + up.clientTop
-      const right = b.left + up.clientLeft + up.clientWidth - fade('data-on')
-      const bottom = top + up.clientHeight
-      if (ring.left < left - 0.5 || ring.right > right + 0.5 || ring.top < top - 0.5 || ring.bottom > bottom + 0.5) whole = false
-    }
-    const positioned = (el) => getComputedStyle(el).position !== 'static'
-    const z = (el) => parseInt(getComputedStyle(el).zIndex) || 0
-    const under = (el) =>
-      (positioned(part) && !positioned(el)) ||
-      z(part) > z(el) ||
-      (z(part) === z(el) && positioned(part) === positioned(el) && Boolean(el.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING))
-    const clear = (el) => {
-      const style = getComputedStyle(el)
-      return style.backgroundImage === 'none' && /^rgba\\(.*, 0\\)$|^transparent$/.test(style.backgroundColor)
-    }
-    const mid = offset + width / 2
-    const x = (box.left + box.right) / 2
-    const y = (box.top + box.bottom) / 2
-    for (const [px, py] of [[box.left - mid, y], [box.right + mid, y], [x, box.top - mid], [x, box.bottom + mid]]) {
-      const hit = document.elementFromPoint(px, py)
-      if (hit && !hit.contains(part) && !part.contains(hit) && !under(hit) && !clear(hit)) whole = false
-    }
-    return whole
-  }
-  // The focused part's ring, as its style draws it.
-  const ring = () => {
-    const part = document.activeElement
+  // Where a ring \`width\` px wide, \`offset\` px out from the part's box, runs, as points on the
+  // line down its middle: at a quarter, half and three quarters of each straight side, and three
+  // points round each corner, which follows the part's border radius (as Chrome's outline does,
+  // a radius in % of the part's size, scaled down as CSS does when two corners would meet), turned
+  // with the part as a tilted tile is.
+  const ringAt = (part, width, offset) => {
     const style = getComputedStyle(part)
-    return style.outlineStyle !== 'none' && ringWhole(part, parseFloat(style.outlineWidth), parseFloat(style.outlineOffset))
+    const w = part.offsetWidth
+    const h = part.offsetHeight
+    const box = part.getBoundingClientRect()
+    const cx = (box.left + box.right) / 2
+    const cy = (box.top + box.bottom) / 2
+    const turn = /matrix\\(([^,]+), ([^,]+)/.exec(style.transform)
+    const angle = turn ? Math.atan2(Number(turn[2]), Number(turn[1])) : 0
+    const px = (value, of) => (value.endsWith('%') ? (parseFloat(value) / 100) * of : parseFloat(value))
+    const radii = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((corner) => {
+      const [x, y = x] = style['border' + corner + 'Radius'].split(' ')
+      return [px(x, w), px(y, h)]
+    })
+    const f = Math.min(1, w / (radii[0][0] + radii[1][0] || 1), w / (radii[3][0] + radii[2][0] || 1), h / (radii[0][1] + radii[3][1] || 1), h / (radii[1][1] + radii[2][1] || 1))
+    const middle = offset + width / 2
+    const W = w / 2 + middle
+    const H = h / 2 + middle
+    const R = radii.map(([x, y]) => (Math.min(x, y) * f > 0 ? Math.min(x, y) * f + middle : 0))
+    const points = []
+    const side = (x0, y0, x1, y1) => {
+      if (Math.hypot(x1 - x0, y1 - y0) > 4) for (const t of [0.25, 0.5, 0.75]) points.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t])
+    }
+    side(-W + R[0], -H, W - R[1], -H)
+    side(W, -H + R[1], W, H - R[2])
+    side(W - R[2], H, -W + R[3], H)
+    side(-W, H - R[3], -W, -H + R[0])
+    ;[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], i) => {
+      for (const a of [Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8])
+        points.push([sx * (W - R[i]) + sx * R[i] * Math.cos(a), sy * (H - R[i]) + sy * R[i] * Math.sin(a)])
+    })
+    return points.map(([x, y]) => [cx + x * Math.cos(angle) - y * Math.sin(angle), cy + x * Math.sin(angle) + y * Math.cos(angle)])
   }
   // The room's messages that show whole, each with its tag, inside the list's own box.
   const whole = () => {
@@ -222,12 +213,152 @@ const PARTS = `(() => {
     const box = part.getBoundingClientRect()
     return box.width < 44 - 0.5 || box.height < 44 - 0.5
   }).map(name)
-  // The card where the part of the window in view is, as fit.ts puts it; and the page never
-  // showing just over or under it, where the keyboard's room starts: a press there meets the card.
+  // The card where the part of the window in view is, as fit.ts puts it.
   const fits = () => Math.abs(c.top - v.offsetTop) < 0.5 && Math.abs(c.height - v.height) < 0.5
-  const edges = () => [c.top - 3, c.bottom + 3].filter((y) => y > 0 && y < innerHeight).every((y) => Boolean(document.elementFromPoint((c.left + c.right) / 2, y)?.closest('dialog.ab-card')))
-  return { card, view, name, drawn, shows, ringWhole, ring, whole, small, fits, edges }
+  return { card, view, name, drawn, shows, ringAt, whole, small, fits }
 })()`
+
+/**
+ * A PNG's pixels, as Chrome writes a screenshot (8 bits a channel, RGB or RGBA, not interlaced):
+ * the colour at a device pixel.
+ */
+function pixelsOf(png: Buffer) {
+  let at = 8
+  let width = 0
+  let height = 0
+  let channels = 4
+  const data: Buffer[] = []
+  while (at < png.length) {
+    const length = png.readUInt32BE(at)
+    const kind = png.toString('ascii', at + 4, at + 8)
+    const body = png.subarray(at + 8, at + 8 + length)
+    if (kind === 'IHDR') {
+      width = body.readUInt32BE(0)
+      height = body.readUInt32BE(4)
+      channels = body[9] === 6 ? 4 : 3
+    }
+    if (kind === 'IDAT') data.push(body)
+    at += 12 + length
+  }
+  const raw = inflateSync(Buffer.concat(data))
+  const stride = width * channels
+  const out = Buffer.alloc(height * stride)
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]
+    for (let x = 0; x < stride; x++) {
+      const left = x >= channels ? out[y * stride + x - channels] : 0
+      const up = y > 0 ? out[(y - 1) * stride + x] : 0
+      const corner = x >= channels && y > 0 ? out[(y - 1) * stride + x - channels] : 0
+      const guess = left + up - corner
+      const near =
+        Math.abs(guess - left) <= Math.abs(guess - up) &&
+        Math.abs(guess - left) <= Math.abs(guess - corner)
+          ? left
+          : Math.abs(guess - up) <= Math.abs(guess - corner)
+            ? up
+            : corner
+      const add = [0, left, up, (left + up) >> 1, near][filter]
+      out[y * stride + x] = (raw[y * (stride + 1) + 1 + x] + add) & 255
+    }
+  }
+  return {
+    width,
+    height,
+    at: (x: number, y: number) => [
+      ...out.subarray(y * stride + x * channels, y * stride + x * channels + 3),
+    ],
+  }
+}
+
+/** The window as drawn: the colour at a point, in CSS px from its top left, or null outside it. */
+async function screen() {
+  const view = await browser.evaluate<{ x: number; y: number; width: number; height: number }>(
+    `({ x: scrollX, y: scrollY, width: innerWidth, height: innerHeight })`,
+  )
+  const { data } = await browser.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { ...view, scale: 1 },
+  })
+  const shot = pixelsOf(Buffer.from(data, 'base64'))
+  const dpr = shot.width / view.width
+  return (x: number, y: number) =>
+    x < 0 || y < 0 || x >= view.width || y >= view.height
+      ? null
+      : shot.at(Math.floor(x * dpr), Math.floor(y * dpr))
+}
+
+// A focus ring's colour for the time of a look, which nothing else on the page is drawn in.
+const RING_COLOUR = 'rgb(0, 255, 0)'
+
+/**
+ * Whether a focus ring shows whole, as drawn: in RING_COLOUR for the moment, every point down the
+ * middle of the ring (PARTS' ringAt) is that colour in a screenshot, so nothing cuts it off or is
+ * drawn over it, text, a border or a panel. The focused part's own ring as its style draws it; or,
+ * with \`width\` and \`offset\`, a ring drawn on \`part\` as its focus would draw it, without moving
+ * focus. True, or how many of the points are not the ring's.
+ */
+async function ringShown(
+  part = 'document.activeElement',
+  ring?: { width: number; offset: number },
+) {
+  const points = await browser.evaluate<[number, number][] | null>(`(() => {
+    const part = ${part}
+    ${ring ? `part.style.outline = '${ring.width}px solid ${RING_COLOUR}'; part.style.outlineOffset = '${ring.offset}px'` : `part.style.setProperty('outline-color', '${RING_COLOUR}', 'important')`}
+    // The room's list draws its ring on the room, over its messages (chat.css), the room's ::after
+    // as large as the list.
+    const room = document.createElement('style')
+    room.id = 'ab-ring-colour'
+    room.textContent = '.ab-chat-room::after { outline-color: ${RING_COLOUR} !important }'
+    document.head.append(room)
+    const own = getComputedStyle(part)
+    const style = own.outlineStyle === 'none' && part.matches('.ab-chat-list') ? getComputedStyle(part.parentElement, '::after') : own
+    if (style.outlineStyle === 'none' || parseFloat(style.outlineWidth) < 3) return null
+    return ${PARTS}.ringAt(part, parseFloat(style.outlineWidth), parseFloat(style.outlineOffset))
+  })()`)
+  await browser.evaluate(FRAMES)
+  const colour = points && (await screen())
+  await browser.evaluate(
+    `(() => { const part = ${part}; part.style.removeProperty('outline-color'); ${ring ? `part.style.outline = part.style.outlineOffset = ''` : ''}; document.getElementById('ab-ring-colour')?.remove(); return true })()`,
+  )
+  if (!points || !colour) return 'no ring of 3 px or more'
+  const missed = points.filter(([x, y]) => {
+    const [r, g, b] = colour(x, y) ?? [0, 0, 0]
+    // Clearly green, the ring's colour, though a part drawn faded (Post, while it waits) fades it.
+    return !(g - Math.max(r, b) > 60)
+  }).length
+  return missed === 0 || `${missed} of ${points.length} points not the ring`
+}
+
+/**
+ * Whether, just over and just under the card, as far as the window goes, what is drawn is the
+ * title's colour, the backdrop's or the wipe's with its speed lines (somewhere from the colour to
+ * it lightened by 30% white), never the page: the check that the page never shows between the
+ * card and the keyboard.
+ */
+async function painted() {
+  const where = await browser.evaluate<{ accent: number[]; ys: number[]; xs: number[] }>(`(() => {
+    const card = ${CARD}
+    const c = card.getBoundingClientRect()
+    const probe = document.createElement('i')
+    probe.style.color = getComputedStyle(card).getPropertyValue('--anime-accent')
+    card.append(probe)
+    const accent = getComputedStyle(probe).color.match(/\\d+/g).map(Number)
+    probe.remove()
+    return { accent, ys: [c.top - 4, c.bottom + 4].filter((y) => y > 1 && y < innerHeight - 1), xs: [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => c.left + f * c.width) }
+  })()`)
+  if (!where.ys.length) return true
+  const colour = await screen()
+  const light = where.accent.map((v) => v * 0.7 + 255 * 0.3)
+  return where.ys.every((y) =>
+    where.xs.every((x) =>
+      (colour(x, y) ?? []).every(
+        (v, i) =>
+          v >= Math.min(where.accent[i], light[i]) - 10 &&
+          v <= Math.max(where.accent[i], light[i]) + 10,
+      ),
+    ),
+  )
+}
 
 /** Sizes the window, as a phone turned does, and waits for it drawn. */
 async function resize(width: number, height: number) {
@@ -345,7 +476,7 @@ async function rings(stops: number) {
   for (let i = 0; i < stops; i++) {
     await browser.evaluate(FRAMES)
     const name = await browser.evaluate<string>(`${PARTS}.name(document.activeElement)`)
-    seen[name] = await browser.evaluate<boolean>(`${PARTS}.ring()`)
+    seen[name] = (await ringShown()) === true
     await browser.press('Tab')
   }
   return seen
@@ -625,14 +756,20 @@ test('upright under 520 px, with the keyboard up, the bar slims: Details a round
     const where = `${width} × ${height}, ${kb} px in view from ${top}, typing`
     seen[where] = {
       ...(await browser.evaluate<Record<string, unknown>>(`(() => {
-        const { shows, drawn, whole, fits, edges } = ${PARTS}
+        const { shows, drawn, whole, fits } = ${PARTS}
         const details = document.querySelector('.ab-chat-bar > .ab-chat-chip')
         const d = details.getBoundingClientRect()
         const title = document.querySelector('.ab-chat-title')
         return {
           fits: fits(),
-          edges: edges(),
-          round: Math.abs(d.width - 44) <= 1 && Math.abs(d.height - 44) <= 1 && parseFloat(getComputedStyle(details).borderTopLeftRadius) >= d.width / 2 - 0.5,
+          // 44 px each way, and round: every corner's radius, both ways, in px, at least half its
+          // size.
+          round: Math.abs(details.offsetWidth - 44) <= 1 && Math.abs(details.offsetHeight - 44) <= 1 && ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every((corner) => {
+            const [x, y = x] = getComputedStyle(details)['border' + corner + 'Radius'].split(' ')
+            const px = (value, of) => (value.endsWith('%') ? (parseFloat(value) / 100) * of : parseFloat(value))
+            const least = Math.min(details.offsetWidth, details.offsetHeight) / 2 - 0.5
+            return px(x, details.offsetWidth) >= least && px(y, details.offsetHeight) >= least
+          }),
           details: shows(details),
           oneLine: title.getBoundingClientRect().height < 32,
           who: drawn(document.querySelector('.ab-chat-who')),
@@ -644,10 +781,11 @@ test('upright under 520 px, with the keyboard up, the bar slims: Details a round
         }
       })()`)),
       named: await nameIn('.ab-chat-bar > .ab-chat-chip'),
+      painted: await painted(),
     }
     want[where] = {
       fits: true,
-      edges: true,
+      painted: true,
       round: true,
       details: true,
       oneLine: true,
@@ -754,7 +892,7 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
     const where = `${width} × ${height}, 160 px in view from ${top}, typing`
     seen[where] = {
       ...(await browser.evaluate<Record<string, unknown>>(`(() => {
-        const { shows, drawn, whole, small, ringWhole, ring, fits, edges } = ${PARTS}
+        const { shows, drawn, whole, small, fits } = ${PARTS}
         const tile = document.querySelector('.ab-chat-here')
         const t = tile?.getBoundingClientRect()
         const box = ${BOX}
@@ -763,7 +901,6 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
         return {
           typing: document.activeElement === box,
           fits: fits(),
-          edges: edges(),
           bar: drawn(document.querySelector('.ab-chat-bar')),
           strip: drawn(document.querySelector('.ab-chat-picker')),
           tile: shows(tile),
@@ -773,10 +910,7 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
           startsTheRow: Boolean(t && tile.offsetParent === foot && box.offsetParent === foot && tile.offsetLeft <= 1 && tile.offsetLeft + tile.offsetWidth <= box.offsetLeft && t.top < b.bottom && b.top < t.bottom),
           newest: whole().at(-1) ?? null,
           close: shows(${CLOSE}),
-          // ✕'s ring (4 px, 3 px out, components.css), where it would show, whole and clear.
-          closeRing: ringWhole(${CLOSE}, 4, 3),
           composer: shows(box),
-          boxRing: ring(),
           post: shows(document.querySelector('.ab-chat-post')),
           small: small(),
           // The tile as tall as the composer's row, 44 px, not the strip's 46; the foot's 6 px under
@@ -786,6 +920,11 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
         }
       })()`)),
       heard: await heardIn('.ab-chat-here'),
+      painted: await painted(),
+      // The text box's ring, as it has focus; and ✕'s (4 px, 3 px out, components.css), drawn where
+      // its focus would draw it, as focus there would close the keyboard.
+      boxRing: await ringShown(),
+      closeRing: await ringShown(CLOSE, { width: 4, offset: 3 }),
     }
     // In a contrast theme, the tile is outlined and underlined, as the strip's open room's is.
     await browser.send('Emulation.setEmulatedMedia', {
@@ -806,7 +945,7 @@ test('sideways with the keyboard up, 160 px in view, at 932 and 844 wide: the ca
     want[where] = {
       typing: true,
       fits: true,
-      edges: true,
+      painted: true,
       bar: false,
       strip: false,
       tile: true,
@@ -868,9 +1007,14 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
     [390, 844, 508, 180],
     [932, 430, 160, 44],
     [932, 430, 250, 20],
+    [932, 430, 256, 20],
+    [932, 430, 257, 20],
+    [390, 844, 391, 100],
+    [390, 844, 390, 100],
     [390, 844, 350, 100],
     [390, 844, 280, 100],
     [390, 844, 250, 60],
+    [390, 844, 220, 100],
   ] as const) {
     await room(width, height)
     await browser.evaluate(`document.querySelector('.ab-chat-jump').click(); true`)
@@ -882,7 +1026,7 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
     await browser.evaluate(FRAMES)
     const where = `${width} × ${height}${kb ? `, the number pad up, ${kb} px in view from ${top}` : ''}`
     seen[where] = await browser.evaluate(`(() => {
-      const { shows, name, view, fits, edges } = ${PARTS}
+      const { shows, name, view, fits } = ${PARTS}
       const balloon = document.querySelector('#ab-chat-jump')
       const sheet = document.querySelector('dialog.ab-card[open] .ab-sheet')
       const s = sheet.getBoundingClientRect()
@@ -906,7 +1050,6 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       const jump = document.querySelector('.ab-chat-jump').getBoundingClientRect()
       return {
         fits: fits(),
-        edges: edges(),
         inside: b.left >= inner.left - 0.5 && b.right <= inner.right + 0.5 && b.top >= Math.max(inner.top, view.top) - 0.5 && b.bottom <= Math.min(inner.bottom, view.bottom) + 0.5,
         hidden,
         unreached,
@@ -919,13 +1062,19 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
         hundredsScroll: group.scrollHeight > group.clientHeight + 1,
       }
     })()`)
+    const got = seen[where] as Record<string, unknown>
+    got.painted = await painted()
+    // Whether the hundreds scroll is the design's word only sideways at rest (all show) and upright
+    // with the pad up (capped to the room); elsewhere every hundred in reach is what counts.
+    const settled = !kb || kb === 486 || kb === 508
+    if (!settled) delete got.hundredsScroll
     const sideways = width > height && !kb
     // Too short for the balloon under the strip, it covers the bar and the strip from the card's
     // top: to 256 px sideways, to 390 px upright.
     const covering = kb !== null && (kb <= 256 || (width < 600 && kb <= 390))
     want[where] = {
       fits: true,
-      edges: true,
+      painted: true,
       inside: true,
       hidden: [],
       unreached: [],
@@ -935,7 +1084,7 @@ test('JUMP’s balloon stays inside the card, ✕ showing and taking a press bes
       // the pad up, the hundreds under the box, scrolling; sideways with the pad up, over it all.
       sideBySide: width > height,
       underTheRow: !covering,
-      hundredsScroll: !sideways,
+      ...(settled && { hundredsScroll: !sideways }),
     }
   }
   assert.deepEqual(seen, want)

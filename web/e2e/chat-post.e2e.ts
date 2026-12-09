@@ -492,7 +492,10 @@ test('core flow 3 by keyboard alone: from Frieren’s Detail, Tab to Chat about 
   const note = async (step: string) => {
     const { name, ring } = await poster.evaluate<{ name: string; ring: string }>(`(() => {
       const part = document.activeElement
-      const style = getComputedStyle(part)
+      // The room's list draws its ring on the room, over its messages (chat.css's ::after).
+      const style = part.matches?.('.ab-chat-list')
+        ? getComputedStyle(part.parentElement, '::after')
+        : getComputedStyle(part)
       // The card's ring: a solid line 3 or 4 px wide in the site's hot pink.
       const probe = document.body.appendChild(document.createElement('i'))
       probe.style.color = 'var(--hot)'

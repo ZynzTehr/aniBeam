@@ -907,6 +907,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // focus from the text box, lets go as it scrolls back, and leaves a pinch-zoom alone: the chat
 // 23,362 B, 117 B more, so 23,400 B, the first 50 B step over it. The JS every visit loads
 // 95,259 B, as before.
+// Then the room's focus ring drawn over its messages, on the room's ::after (on the list, a
+// scroller, its messages' name tags covered it), and very short cards' thin margins whatever their
+// width, so JUMP's balloon keeps off the sheet's border: the chat's CSS 3,458 B, 22 B more, so
+// 3,500 B, the first 50 B step over it. Over the change and both its reviews, the chat 22,905 to
+// 23,362 B (457 B), its CSS 2,766 to 3,458 B (692 B), the JS every visit loads 95,259 B
+// throughout.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_450,
@@ -915,7 +921,7 @@ const BUDGET = {
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
   'the chat': 23_400,
-  'the chat’s CSS': 3_450,
+  'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
   'every other file': 500,
 }
