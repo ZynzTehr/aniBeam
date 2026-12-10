@@ -3772,6 +3772,31 @@ const twoFrames = (on: Browser = browser) =>
     'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
   )
 
+/**
+ * Three animation frames: frame 1 lets ResizeObserver fire after the first rAF and queue
+ * sectionNav's evaluate() for frame 2; frame 2's own rAF runs before evaluate() clears settle;
+ * frame 3 resolves strictly after evaluate() has cleared settle.
+ */
+const threeFrames = (on: Browser = browser) =>
+  on.evaluate(
+    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))',
+  )
+
+/**
+ * Waits for a fresh search naming `word` to finish loading (past its skeleton cards) and settle
+ * past sectionNav's ResizeObserver + evaluate() pass, so a scroll down right after is never
+ * absorbed as a layout-change settle.
+ */
+async function searchedFor(word: string, message: string) {
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('#results')?.textContent.includes(${JSON.stringify(word)}) && !document.querySelector('.ab-results .ab-strip-wait') && document.querySelector('.ab-results .ab-strip-panel[href]')`,
+    ),
+    message,
+  )
+  await threeFrames()
+}
+
 test('on a phone the search bubble grows down over the page a row at a time as a long title is typed, keystroke by keystroke, up to three rows, then scrolls a whole row at a time; the header stays one 78px row and nothing else moves', async () => {
   // Under reduced motion, so each row's height is there as soon as the row is. The search's 300
   // ms wait after each keystroke is held off in a browser of the check's own, so no search starts
@@ -3923,18 +3948,10 @@ test('on a phone, with a long title in the box and focus gone, the header hiding
   assert.ok(await browser.titlesShown())
   await browser.landAll()
   await browser.search(LONG_TITLE)
-  assert.ok(
-    await browser.waitFor(`document.querySelector('#results')?.textContent.includes('Laid-Off')`),
-    'the long title was never searched',
-  )
+  await searchedFor('Laid-Off', 'the long title was never searched')
   await browser.evaluate(`${BOX}.blur(); true`)
+  await twoFrames()
   await scrollAndSettle(1000)
-  // The header hides as the page hears the scroll, a frame or more later on a busy machine. A
-  // header that never hides still fails, once the wait ends.
-  await browser.waitFor(
-    `(() => { const seen = ${BUBBLE}; return document.querySelector('.ab-top').hasAttribute('data-hide') && seen?.bubble === 50 && seen.bottom + 14 <= 0 })()`,
-    5000,
-  )
   const { hidden } = await browser.evaluate<Top>(TOP)
   const { bubble, bottom } = await bubbleNow()
   // Its tail hangs 14px below it.
@@ -3959,19 +3976,23 @@ test('on a touch screen, putting the keyboard away without its Search key, as An
       mobile: true,
     })
   const keyboard = async (up: boolean) => {
-    await screen(up ? 480 : PHONE.height)
-    await twoFrames()
+    const height = up ? 480 : PHONE.height
+    await screen(height)
+    assert.ok(
+      await browser.waitFor(
+        `window.innerHeight === ${height} && Math.round(window.visualViewport.height) === ${height}`,
+      ),
+      `the screen never reached ${height}px`,
+    )
+    // Changing the screen height triggers window resize and main's ResizeObserver; wait past
+    // sectionNav's settle pass before scrolling down.
+    await threeFrames()
   }
   const seen: Record<string, unknown> = {}
   try {
     await withTouch(async () => {
       await browser.search(LONG_TITLE)
-      assert.ok(
-        await browser.waitFor(
-          `document.querySelector('#results')?.textContent.includes('Laid-Off')`,
-        ),
-        'the long title was never searched',
-      )
+      await searchedFor('Laid-Off', 'the long title was never searched')
       await keyboard(true)
       const up = await bubbleNow()
       seen['the keyboard up'] = { focused: up.focused, rows: up.bubble > 50 ? 'more than one' : 1 }
@@ -3993,6 +4014,9 @@ test('on a touch screen, putting the keyboard away without its Search key, as An
       await keyboard(false)
       seen['put away mid-conversion'] = (await bubbleNow()).focused
       await browser.send('Input.insertText', { text: 'しん' })
+      // Empty the box right away (bypassing the 300 ms search debounce) so the combined
+      // LONG_TITLE + 'しん' string never fires an unrecorded AniList search during the mouse check.
+      await browser.press('Escape')
     })
     // A window on a laptop made shorter and taller again, with a mouse: focus stays.
     await browser.evaluate(`${BOX}.focus(); true`)
@@ -4024,12 +4048,7 @@ test('on a phone a finger’s scroll that starts on the search bubble scrolls th
       for (const word of ['', 'naruto']) {
         if (word) {
           await browser.search(word)
-          assert.ok(
-            await browser.waitFor(
-              `document.querySelector('#results')?.textContent.includes('“naruto”')`,
-            ),
-            'naruto was never searched',
-          )
+          await searchedFor('“naruto”', 'naruto was never searched')
           await browser.evaluate(`${BOX}.blur(); true`)
         }
         await scrollAndSettle(0)

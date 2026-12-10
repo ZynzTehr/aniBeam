@@ -549,13 +549,16 @@ test('on My List, Tab walks every stop in order and Shift+Tab walks them back, e
   // Saved 8, one with the heart, and Want to try 4, two with it. As the page walk, on a desktop
   // with motion and on a phone with reduced motion. The header's section links show on My List,
   // which has no intro to hold its buttons (see lib/sectionNav.ts).
+  // Capture one timestamp before mapping: calling Date.now() per item let a 1 ms clock tick tie
+  // id 1 and id 30, whose higher-id tie-break put id 30 first so Shift+Tab from Undo hit Favorites.
+  const now = Date.now()
   const list = Object.fromEntries(
     [154587, 21, 1, 30, 572, 195516, 47, 164, 97940, 339, 437, 523].map((id, i) => [
       id,
       {
         status: [154587, 21, 572, 97940].includes(id) ? 'WANT' : 'SAVED',
         favorite: [154587, 30, 572].includes(id),
-        updatedAt: Date.now() - i,
+        updatedAt: now - i,
       },
     ]),
   )
