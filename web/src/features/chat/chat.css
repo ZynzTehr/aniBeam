@@ -1265,7 +1265,7 @@
     background: none;
   }
 
-  .ab-chat-spoiler-toggle[aria-pressed='true'] .ab-chat-spoiler-chip {
+  :where(.ab-chat-spoiler-toggle[aria-pressed='true']) .ab-chat-spoiler-chip {
     background: var(--sun);
   }
 
@@ -1275,11 +1275,11 @@
 }
 
 @container (max-width: 459px) and (max-height: 520px) {
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-composer {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-composer {
     gap: 5px;
   }
 
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-spoiler-toggle {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-toggle {
     position: static;
     min-height: 48px;
     padding: 0 8px;
@@ -1287,11 +1287,11 @@
     background: #fff;
   }
 
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-spoiler-toggle[aria-pressed='true'] {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-toggle[aria-pressed='true'] {
     background: var(--sun);
   }
 
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-spoiler-chip {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-chip {
     height: auto;
     gap: 4px;
     padding: 0;
@@ -1300,12 +1300,12 @@
     font-size: 12px;
   }
 
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-post {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-post {
     padding: 0 12px;
     font-size: 14px;
   }
 
-  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-count {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-count {
     font-size: 11px;
   }
 }
@@ -1557,7 +1557,7 @@
     padding-bottom: 6px;
   }
 
-  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-toggle {
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within)) .ab-chat-spoiler-toggle {
     position: static;
     min-height: 44px;
     padding: 0 10px;
@@ -1565,11 +1565,12 @@
     background: #fff;
   }
 
-  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-toggle[aria-pressed='true'] {
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within))
+    .ab-chat-spoiler-toggle[aria-pressed='true'] {
     background: var(--sun);
   }
 
-  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-chip {
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within)) .ab-chat-spoiler-chip {
     height: auto;
     padding: 0;
     border: 0;

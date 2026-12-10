@@ -520,9 +520,15 @@ test('hide(id) replaces a shown message in place with no body or spoiler flag, p
   room.hide(2)
   assert.equal(state!.messages, sameRef)
 
-  // A live copy of an already-hidden message is ignored and never brings its words back.
+  // A live copy of an already-hidden message (shown OR unknown) is ignored and never brings words back.
   assert.equal(room.live(message(2)), false)
   assert.equal(state!.messages.find(({ id }) => id === 2)?.hidden, true)
+  room.hide(99)
+  assert.equal(room.live(message(99)), false)
+  assert.equal(
+    state!.messages.some(({ id }) => id === 99),
+    false,
+  )
 
   // An earlier() page containing an id hidden while in flight omits it.
   const loadingEarlier = room.earlier()

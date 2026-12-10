@@ -85,17 +85,68 @@ test('stopped, it says nothing more', () => {
   assert.deepEqual(said, [[0, 'aki: message 1']])
 })
 
-test('hide(id) drops a buffered message hidden during the 3 s window so its words are never spoken late', () => {
-  const { heard, said, at } = listening()
-  heard.heard(message(1))
-  heard.heard(message(2))
-  at(SEVERAL_MS)
-  // Now in the second 3 s cooldown after "2 new messages": message 3 arrives then is hidden.
-  heard.heard(message(3))
-  heard.hide(3)
-  at(4 * SEVERAL_MS)
-  assert.deepEqual(said, [
-    [0, 'aki: message 1'],
-    [SEVERAL_MS, '2 new messages'],
-  ])
+test('hide(id) drops hidden messages during the 3 s window cleanly across single, multiple, and first-window cases', () => {
+  // Cooldown window: single buffered message hidden -> silence.
+  {
+    const { heard, said, at } = listening()
+    heard.heard(message(1))
+    heard.heard(message(2))
+    at(SEVERAL_MS)
+    heard.heard(message(3))
+    heard.hide(3)
+    at(4 * SEVERAL_MS)
+    assert.deepEqual(said, [
+      [0, 'aki: message 1'],
+      [SEVERAL_MS, '2 new messages'],
+    ])
+  }
+  // Cooldown window: hide last of 2 buffered -> speaks the remaining first one, never crashes.
+  {
+    const { heard, said, at } = listening()
+    heard.heard(message(1))
+    heard.heard(message(2))
+    at(SEVERAL_MS)
+    heard.heard(message(3))
+    heard.heard(message(4))
+    heard.hide(4)
+    at(4 * SEVERAL_MS)
+    assert.deepEqual(said, [
+      [0, 'aki: message 1'],
+      [SEVERAL_MS, '2 new messages'],
+      [2 * SEVERAL_MS, 'aki: message 3'],
+    ])
+  }
+  // Cooldown window: hide first of 2 buffered -> speaks the remaining second; hide both -> silence.
+  {
+    const { heard, said, at } = listening()
+    heard.heard(message(1))
+    heard.heard(message(2))
+    at(SEVERAL_MS)
+    heard.heard(message(3))
+    heard.heard(message(4))
+    heard.hide(3)
+    at(2 * SEVERAL_MS)
+    heard.heard(message(5))
+    heard.heard(message(6))
+    heard.hide(6)
+    heard.hide(5)
+    at(4 * SEVERAL_MS)
+    assert.deepEqual(said, [
+      [0, 'aki: message 1'],
+      [SEVERAL_MS, '2 new messages'],
+      [2 * SEVERAL_MS, 'aki: message 4'],
+    ])
+  }
+  // Initial window: hiding already-spoken first message does not swallow a second message.
+  {
+    const { heard, said, at } = listening()
+    heard.heard(message(1))
+    heard.hide(1)
+    heard.heard(message(2))
+    at(2 * SEVERAL_MS)
+    assert.deepEqual(said, [
+      [0, 'aki: message 1'],
+      [SEVERAL_MS, 'aki: message 2'],
+    ])
+  }
 })

@@ -16,37 +16,36 @@ export const SEVERAL_MS = 3_000
  * alone. So a stream of messages 1 s apart is heard every 3 s, not at each. `stop()` ends it.
  */
 export function announcer(say: (words: string) => void) {
-  // The messages come in the time open, the last of them, whether it began with one said at once,
-  // and the time's end, or none while it is quiet.
-  let count = 0
-  let last: Message | undefined
-  let first = false
+  // The already-spoken first message's id (if still in its 3 s window and not hidden), messages
+  // queued during the current 3 s window, and the timer ending that window.
+  let firstId: number | null = null
+  let queued: Message[] = []
   let ends: ReturnType<typeof setTimeout> | undefined
   const words = ({ spoiler, handle, body }: Message) =>
     spoiler ? WORDS.heardSpoiler(handle) : WORDS.heard(handle, body)
   const end = () => {
-    const saying = count > 1 || (count === 1 && !first)
-    if (saying) say(count > 1 ? WORDS.newMessages(count) : words(last!))
-    count = 0
-    first = false
+    const total = queued.length + (firstId !== null ? 1 : 0)
+    const saying = queued.length > 0
+    if (saying) say(total > 1 ? WORDS.newMessages(total) : words(queued[0]))
+    firstId = null
+    queued = []
     ends = saying ? setTimeout(end, SEVERAL_MS) : undefined
   }
   return {
     heard(message: Message) {
-      count++
-      last = message
-      if (ends !== undefined) return
+      if (ends !== undefined) {
+        queued.push(message)
+        return
+      }
       say(words(message))
-      first = true
+      firstId = message.id
       ends = setTimeout(end, SEVERAL_MS)
     },
-    /** Drops a buffered message hidden during the 3 s window so its words are never spoken late. */
+    /** Drops a hidden message from the current 3 s window so its words are never spoken late. */
     hide(id: number) {
-      if (ends === undefined || count === 0) return
-      if (last?.id === id) {
-        count = Math.max(0, count - 1)
-        last = undefined
-      }
+      if (ends === undefined) return
+      if (firstId === id) firstId = null
+      queued = queued.filter((message) => message.id !== id)
     },
     stop() {
       clearTimeout(ends)

@@ -912,12 +912,15 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
       postW: number
       postH: number
       boxW: number
+      hasCount: boolean
+      countInOrder: boolean
       allInside: boolean
       noOverlap: boolean
     }>(`(() => {
       const f = document.querySelector('.ab-chat-foot').getBoundingClientRect()
       const room = document.querySelector('.ab-chat-room').getBoundingClientRect()
       const b = ${BOX}.getBoundingClientRect()
+      const c = document.querySelector('#ab-chat-count')?.getBoundingClientRect()
       const s = ${SPOILER_BTN}.getBoundingClientRect()
       const p = ${POST}.getBoundingClientRect()
       return {
@@ -928,6 +931,14 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
         postW: p.width,
         postH: p.height,
         boxW: b.width,
+        hasCount: Boolean(c && c.width > 0),
+        countInOrder: Boolean(
+          c &&
+            c.left >= f.left - 0.5 &&
+            c.right <= f.right + 0.5 &&
+            b.right <= c.left + 1 &&
+            c.right <= s.left + 1,
+        ),
         allInside:
           b.left >= f.left - 0.5 &&
           b.right <= f.right + 0.5 &&
@@ -946,6 +957,8 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
         kb.postW >= 43.5 &&
         kb.postH >= 43.5 &&
         kb.boxW >= 50 &&
+        kb.hasCount &&
+        kb.countInOrder &&
         kb.allInside &&
         kb.noOverlap,
       `${label}: ${JSON.stringify(kb)}`,
@@ -970,9 +983,47 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
     assert.equal(afterTap.inBox, true, `${label}: tapping Spoiler stole focus from textarea`)
   }
 
-  // Forced colors (checked in both portrait at rest and landscape keyboard-up, then reset).
-  if ((await poster.evaluate(`${SPOILER_BTN}.getAttribute('aria-pressed')`)) !== 'true')
-    await poster.evaluate(`${SPOILER_BTN}.click(); true`)
+  // Short narrow card (<= 459px x <= 240px): both textarea focus (#ab-chat-say:focus 48px vs 44px)
+  // and Spoiler button focus (:focus-within) keep Spoiler inline at 44px matching Post.
+  await poster.send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 224,
+    deviceScaleFactor: 2,
+    mobile: true,
+  })
+  for (const [subLabel, focusTarget] of [
+    ['textarea focus', BOX],
+    ['Spoiler focus-within', SPOILER_BTN],
+  ] as const) {
+    await poster.evaluate(`${focusTarget}.focus(); true`)
+    await poster.evaluate(
+      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+    )
+    const shortNarrow = await poster.evaluate<{
+      sameRow: boolean
+      sameHeight: boolean
+      spH: number
+    }>(`(() => {
+      const s = ${SPOILER_BTN}.getBoundingClientRect()
+      const p = ${POST}.getBoundingClientRect()
+      return {
+        sameRow: Math.abs(s.top - p.top) < 2,
+        sameHeight: Math.abs(s.height - p.height) < 2,
+        spH: s.height,
+      }
+    })()`)
+    assert.ok(
+      shortNarrow.sameRow &&
+        shortNarrow.sameHeight &&
+        shortNarrow.spH >= 43.5 &&
+        shortNarrow.spH <= 46,
+      `390x224 ${subLabel}: ${JSON.stringify(shortNarrow)}`,
+    )
+  }
+
+  // Forced colors (pointer moved off button so :hover cannot mask border; checked across portrait
+  // keyboard-up, landscape keyboard-up, and portrait rest, with pressed vs unpressed contrast).
+  await poster.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
   await poster.send('Emulation.setEmulatedMedia', {
     features: [
       { name: 'forced-colors', value: 'active' },
@@ -980,9 +1031,10 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
     ],
   })
   try {
-    for (const [label, size, blur] of [
-      ['landscape keyboard forced-colors', { width: 667, height: 224 }, false],
-      ['portrait rest forced-colors', { width: 390, height: 844 }, true],
+    for (const [label, size, mode] of [
+      ['portrait keyboard forced-colors', { width: 390, height: 508 }, 'focus'],
+      ['landscape keyboard forced-colors', { width: 667, height: 224 }, 'focus'],
+      ['portrait rest forced-colors', { width: 390, height: 844 }, 'blur'],
     ] as const) {
       await poster.send('Emulation.setDeviceMetricsOverride', {
         width: size.width,
@@ -990,7 +1042,18 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
         deviceScaleFactor: 2,
         mobile: true,
       })
-      if (blur) await poster.evaluate(`document.activeElement.blur(); true`)
+      if (mode === 'blur') await poster.evaluate(`document.activeElement.blur(); true`)
+      else await poster.evaluate(`${BOX}.focus(); true`)
+      // Measure unpressed border first, then toggle pressed and verify Highlight border + underline.
+      if ((await poster.evaluate(`${SPOILER_BTN}.getAttribute('aria-pressed')`)) === 'true')
+        await poster.evaluate(`${SPOILER_BTN}.click(); true`)
+      await poster.evaluate(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+      )
+      const unpressedBorder = await poster.evaluate<string>(
+        `getComputedStyle(${mode === 'blur' ? "document.querySelector('.ab-chat-spoiler-chip')" : SPOILER_BTN}).borderTopColor`,
+      )
+      await poster.evaluate(`${SPOILER_BTN}.click(); true`)
       await poster.evaluate(
         'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
       )
@@ -999,18 +1062,22 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
         toggleDeco: string
         borderColor: string
         highlight: string
+        chipBg: string
       }>(`(() => {
         const probe = document.createElement('i')
+        probe.style.forcedColorAdjust = 'none'
         probe.style.color = 'Highlight'
         document.body.append(probe)
         const highlight = getComputedStyle(probe).color
         probe.remove()
-        const target = ${blur} ? document.querySelector('.ab-chat-spoiler-chip') : ${SPOILER_BTN}
+        const chip = document.querySelector('.ab-chat-spoiler-chip')
+        const target = ${mode === 'blur'} ? chip : ${SPOILER_BTN}
         return {
           coverBorder: getComputedStyle(document.querySelector('.ab-chat-cover')).borderTopWidth,
           toggleDeco: getComputedStyle(${SPOILER_BTN}).textDecorationLine,
           borderColor: getComputedStyle(target).borderTopColor,
           highlight,
+          chipBg: getComputedStyle(chip).backgroundColor,
         }
       })()`)
       assert.notEqual(fc.coverBorder, '0px', `${label}: spoiler cover lost border in forced-colors`)
@@ -1023,6 +1090,18 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
         fc.highlight,
         `${label}: pressed toggle border did not match Highlight in forced-colors`,
       )
+      assert.notEqual(
+        fc.borderColor,
+        unpressedBorder,
+        `${label}: pressed toggle border matched unpressed border in forced-colors`,
+      )
+      if (mode === 'focus') {
+        assert.match(
+          fc.chipBg,
+          /^rgba\([^,]+,\s*[^,]+,\s*[^,]+,\s*0\)$/,
+          `${label}: pressed inline chip painted an opaque background in forced-colors: ${fc.chipBg}`,
+        )
+      }
     }
   } finally {
     await poster.send('Emulation.setEmulatedMedia', {

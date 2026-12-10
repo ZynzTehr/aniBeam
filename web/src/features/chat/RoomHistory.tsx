@@ -238,9 +238,13 @@ function MessageList({
   const [revealed, setRevealed] = useState<ReadonlySet<number>>(() => new Set())
   // Inline Report reason row open on one message at a time, and per-message report outcome line,
   // scoped to the current account so signing out or switching handles clears them without an effect.
-  const accountKey = `${own ?? ''}:${canReport ? 1 : 0}`
+  const accountKey = `${own ?? ''}:${canReport ? 1 : 0}:${needsHandle ? 1 : 0}:${banned ? 1 : 0}`
   const [reportingState, setReportingState] = useState<{ scope: string; id: number } | null>(null)
-  const reporting = reportingState?.scope === accountKey ? reportingState.id : null
+  const reporting =
+    reportingState?.scope === accountKey &&
+    messages.some((message) => message.id === reportingState.id && !message.hidden)
+      ? reportingState.id
+      : null
   const [submitting, setSubmitting] = useState<number | null>(null)
   const submittingRef = useRef(false)
   const [notes, setNotes] = useState<Record<string, ReportNote>>({})
