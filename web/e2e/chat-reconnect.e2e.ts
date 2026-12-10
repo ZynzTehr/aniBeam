@@ -157,9 +157,11 @@ test("dropped beneath it (transport close), as a network gone does, the socket c
   assert.equal(await browser.evaluate(LINE), '')
   assert.equal(await browser.evaluate(BOX), 0, 'an empty line shows a box')
   assert.equal(await browser.evaluate(STATUS), 'status')
+  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
+  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await block(server)
   try {
-    assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
     assert.ok(
       await browser.waitFor(`${LINE} === 'Reconnecting…'`, 5000),
       `the line says ${JSON.stringify(await browser.evaluate(LINE))}`,
@@ -223,7 +225,8 @@ test('refused too-many-connections, the room says why and when it tries again, a
   } finally {
     await letGo()
   }
-  // Out again, the address's one connection taken meanwhile, then back to the front.
+  // Out again, the address's one connection taken meanwhile, then back to the front. Block first
+  // here (without asserting >= 1 on drop) so the browser can't take the one slot before hold().
   await block(capped)
   try {
     await capped.drop('transport')
@@ -282,9 +285,11 @@ test('while Reconnecting shows over the room’s top, a press on “Show earlier
   assert.ok(await browser.waitFor(live(ROOM(10)), 10_000), 'the room never went live')
   assert.ok(await browser.waitFor(`document.querySelector('${earlier}')`, 10_000), 'no earlier')
   await browser.evaluate(`document.querySelector('.ab-chat-list').scrollTop = 0; true`)
+  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
+  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await block(server)
   try {
-    assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
     assert.ok(
       await browser.waitFor(`${LINE} === 'Reconnecting…'`, 5000),
       `the line says ${JSON.stringify(await browser.evaluate(LINE))}`,

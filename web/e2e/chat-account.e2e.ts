@@ -289,9 +289,11 @@ test('while Reconnecting shows, the text box and Post wait, the text kept; once 
   await typeHere('half a tho')
   // A mark on this page, which a reload would take away.
   await browser.evaluate(`window.abSamePage = true`)
+  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
+  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await offline(true)
   try {
-    assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
     assert.ok(
       await browser.waitFor(`${LINE} === 'Reconnecting…'`, 5000),
       `the line says ${JSON.stringify(await browser.evaluate(LINE))}`,
