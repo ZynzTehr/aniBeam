@@ -107,9 +107,11 @@ async function typeInSheet(text: string) {
 
 /**
  * Opens the room afresh, signs in with the dev sign-in as `name`, and picks `name` as the handle;
- * waits until the composer shows, its socket signed in, the room live, and puts focus in it.
+ * waits until the guest socket is replaced by one carrying a token, the composer shows, and the
+ * room is live on that signed-in socket, then puts focus in the composer.
  */
 async function signedIn(name: string) {
+  const from = made.length
   await room()
   await press('Sign in to post')
   assert.ok(
@@ -130,6 +132,16 @@ async function signedIn(name: string) {
   )
   await typeInSheet(name)
   await browser.press('Enter')
+  // Wait for session.renew() to close the guest socket and open the signed-in socket with a token
+  // before checking LIVE; otherwise LIVE can match the old guest socket right before renew() drops
+  // it, leaving 0 sockets on the server when the test calls server.drop().
+  assert.ok(
+    await poll(
+      async () => JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
+      10_000,
+    ),
+    `the signed-in socket never replaced the guest socket: ${JSON.stringify(openSockets(from))}`,
+  )
   assert.ok(
     await browser.waitFor(
       `!${SHEET} && ${WHO} === 'Signed in as ${name}' && ${BOX} && ${LIVE}`,
@@ -178,7 +190,10 @@ test('Sign out connects the socket again with no token, the composer goes, and f
   const from = made.length
   await signedIn('rin')
   assert.ok(
-    await poll(async () => openSockets(from).every(({ token }) => token), 5000),
+    await poll(
+      async () => JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
+      5000,
+    ),
     `the signed-in socket sent no token: ${JSON.stringify(openSockets(from))}`,
   )
   const signedInSockets = made.slice(from).filter((id) => connects.get(id)?.includes('"token"'))
@@ -236,7 +251,10 @@ test('signed out in another tab of this browser, the socket connects again with 
   const from = made.length
   await signedIn('sou')
   assert.ok(
-    await poll(async () => openSockets(from).every(({ token }) => token), 5000),
+    await poll(
+      async () => JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
+      5000,
+    ),
     `the signed-in socket sent no token: ${JSON.stringify(openSockets(from))}`,
   )
   const signedInSockets = made.slice(from).filter((id) => connects.get(id)?.includes('"token"'))
@@ -289,8 +307,8 @@ test('while Reconnecting shows, the text box and Post wait, the text kept; once 
   await typeHere('half a tho')
   // A mark on this page, which a reload would take away.
   await browser.evaluate(`window.abSamePage = true`)
-  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
-  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  // Drop before going offline: ChatServer listens on 127.0.0.1, where engine.io-client's window
+  // offline listener closes the open socket right away, so going offline first raced server.drop().
   assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await offline(true)
   try {

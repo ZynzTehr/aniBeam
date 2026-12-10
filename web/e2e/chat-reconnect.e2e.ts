@@ -157,8 +157,8 @@ test("dropped beneath it (transport close), as a network gone does, the socket c
   assert.equal(await browser.evaluate(LINE), '')
   assert.equal(await browser.evaluate(BOX), 0, 'an empty line shows a box')
   assert.equal(await browser.evaluate(STATUS), 'status')
-  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
-  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  // Drop before going offline: ChatServer listens on 127.0.0.1, where engine.io-client's window
+  // offline listener closes the open socket right away, so blocking first raced server.drop().
   assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await block(server)
   try {
@@ -285,8 +285,8 @@ test('while Reconnecting shows over the room’s top, a press on “Show earlier
   assert.ok(await browser.waitFor(live(ROOM(10)), 10_000), 'the room never went live')
   assert.ok(await browser.waitFor(`document.querySelector('${earlier}')`, 10_000), 'no earlier')
   await browser.evaluate(`document.querySelector('.ab-chat-list').scrollTop = 0; true`)
-  // Drop before going offline: Chrome's offline mode closes the open WebSocket ~10 ms later, so
-  // blocking first raced server.drop() and left 0 sockets on the server under load.
+  // Drop before going offline: ChatServer listens on 127.0.0.1, where engine.io-client's window
+  // offline listener closes the open socket right away, so blocking first raced server.drop().
   assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
   await block(server)
   try {
