@@ -1542,7 +1542,8 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
     await browser.rewriteAniList(null)
   }
   await browser.forget()
-  // And resized: on a short laptop's screen the first row lands later, past where the page is.
+  // And resized: on a short laptop's screen the first row lands later, past where the page is
+  // (where it lands then, laid out anew, another check sees).
   await loadShattered()
   const landedAt = new Map((await landings()).map(({ id, at }) => [id, at.s]))
   const first = Math.min(...landedAt.values())
@@ -1558,17 +1559,6 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
     'new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))), 300))',
   )
   const resized = { ...sized, after: await wholeNow() }
-  // Scrolled back up, above where the page was as it planned again but not above where each
-  // landed, they stay landed.
-  const at = await browser.evaluate<number>('scrollY')
-  const above: Record<string, string[]> = {}
-  for (const y of [at - 1, first + 1]) {
-    await scrollTo(y)
-    const now = await wholeNow()
-    above[`${y - first}px below the first landing`] = sized.before.filter(
-      (id) => landedAt.get(id)! <= y && !now.includes(id),
-    )
-  }
   assert.ok(
     refresh.before.length >= 3 && sized.before.length >= 3,
     'too few panels landed to watch',
@@ -1580,14 +1570,58 @@ test('a panel that has landed stays landed as the shatter plans again: a refresh
         slams: refresh.slams,
       },
       resized: { lost: resized.before.filter((id) => !resized.after.includes(id)) },
-      above,
     },
     {
       refresh: { lost: [], slams: 0 },
       resized: { lost: [] },
-      above: Object.fromEntries(Object.keys(above).map((key) => [key, []])),
     },
   )
+})
+
+test('a panel landed before the window lays the page out anew lands on its new path: from 1440px to a tablet held upright, it shows whole only where its shard reaches it, or where the page was', async () => {
+  await loadShattered()
+  const landedAt = new Map((await landings()).map(({ id, at }) => [id, at.s]))
+  const first = Math.min(...landedAt.values())
+  await scrollTo(first + 20)
+  const before = await wholeNow()
+  await browser.send('Emulation.setDeviceMetricsOverride', {
+    width: 834,
+    height: 1112,
+    deviceScaleFactor: 1,
+    mobile: false,
+  })
+  await frames()
+  await frames()
+  // Where the page is in the new layout: kept landed from there down (see the check above).
+  const now = await browser.evaluate<number>('Math.round(scrollY)')
+  // Scrolling down to there, pixel by pixel, from short of where each landed before: a panel
+  // turns whole only as its shard reaches its middle, or at where the page was.
+  const wrong: string[] = []
+  for (const id of before) {
+    let last: Snapshot | null = null
+    let steps = 0
+    for (let y = Math.max(0, landedAt.get(id)! - 30); y <= now; y++, steps++) {
+      await scrollTo(y)
+      const shot = await snapshot()
+      const panel = shot.panels.find((p) => p.id === id)!
+      const was = last?.panels.find((p) => p.id === id)
+      if (last && whole(panel) && !whole(was) && y !== now) {
+        const shard = last.shards.find((one) => one.panel === id)
+        const [x, top, w, h] = panel.box
+        const off = shard?.shown
+          ? Math.max(Math.abs(shard.x - (x + w / 2)), Math.abs(shard.y - (top + h / 2)))
+          : NaN
+        if (!(off <= 3))
+          wrong.push(
+            `panel ${id} whole at ${y}px, its shard a pixel before ${shard?.shown ? `${Math.round(off)}px off its middle` : 'not shown'}`,
+          )
+      }
+      last = shot
+    }
+    if (steps < 20) wrong.push(`panel ${id}: only ${steps} scrolls watched, the page at ${now}px`)
+  }
+  assert.ok(before.length >= 3, 'too few panels landed to watch')
+  assert.deepEqual(wrong, [])
 })
 
 test('a cover that never comes holds its shard about a second at most, and not at all past its panel’s landing point: the panel lands on its title’s color, as a cover still loading shows', async () => {

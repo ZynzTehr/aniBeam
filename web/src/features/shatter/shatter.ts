@@ -65,6 +65,7 @@ type Target = {
   role: (s: number) => number
   u: number
   L: number
+  box: string
   written: string
 }
 
@@ -769,11 +770,16 @@ export function startShatter(covered: boolean): Shatter {
     // A panel landed before this plan stays landed from where it landed then (or from where the
     // page is, if that is higher), whatever its new shard would do: only scrolling back up above
     // there takes it back, onto its new path. A panel whose landing has moved later, as a shorter
-    // window moves it, thus never fades a pixel above where the page was as it planned again.
+    // window moves it, thus never fades a pixel above where the page was as it planned again. One
+    // laid out anew (the window wider or narrower, a phone turned) lands where its new layout
+    // has it, or from where the page is if that is higher: where it landed in the old layout
+    // means nothing in the new.
     const now = Math.max(0, scrollY)
+    const boxOfSlot = (j: number) => `${T[j].x} ${T[j].y} ${T[j].w} ${T[j].h}`
     const kept = (j: number) => {
       const was = targets.find((target) => target.panel === panels[j])
-      return was && was.u >= 1 ? Math.min(now, was.L) : Infinity
+      if (!was || was.u < 1) return Infinity
+      return Math.min(now, was.box === boxOfSlot(j) ? was.L : (lands.get(j) ?? now))
     }
     for (const f of made) {
       const j = panels.findIndex((panel) => panel.dataset.id === f.el.dataset.panel)
@@ -799,7 +805,16 @@ export function startShatter(covered: boolean): Shatter {
           return []
         }
         if (panel.dataset.land !== 'morph') panel.dataset.land = 'morph'
-        return [{ panel, role, u: was?.u ?? 0, L: Math.min(kept(j), lands.get(j)!), written: '' }]
+        return [
+          {
+            panel,
+            role,
+            u: was?.u ?? 0,
+            L: Math.min(kept(j), lands.get(j)!),
+            box: boxOfSlot(j),
+            written: '',
+          },
+        ]
       }),
     )
   }
