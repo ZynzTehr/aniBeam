@@ -84,3 +84,18 @@ test('stopped, it says nothing more', () => {
   at(4 * SEVERAL_MS)
   assert.deepEqual(said, [[0, 'aki: message 1']])
 })
+
+test('hide(id) drops a buffered message hidden during the 3 s window so its words are never spoken late', () => {
+  const { heard, said, at } = listening()
+  heard.heard(message(1))
+  heard.heard(message(2))
+  at(SEVERAL_MS)
+  // Now in the second 3 s cooldown after "2 new messages": message 3 arrives then is hidden.
+  heard.heard(message(3))
+  heard.hide(3)
+  at(4 * SEVERAL_MS)
+  assert.deepEqual(said, [
+    [0, 'aki: message 1'],
+    [SEVERAL_MS, '2 new messages'],
+  ])
+})

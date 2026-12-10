@@ -216,10 +216,22 @@ test('spoilers: composer toggle sends a covered spoiler hidden from DOM and acce
     'Spoiler toggle stayed on after posting',
   )
 
-  // Wait for the covered spoiler panel to arrive in reader's signed-out phone window.
-  assert.ok(
-    await reader.waitFor(`document.querySelector('.ab-chat-cover') !== null`, 5000),
-    'reader never saw the spoiler cover',
+  // Wait for the covered spoiler panel to arrive in BOTH reader's and poster's windows.
+  for (const [label, on] of [
+    ['reader', reader],
+    ['poster', poster],
+  ] as const) {
+    assert.ok(
+      await on.waitFor(`document.querySelector('.ab-chat-cover') !== null`, 5000),
+      `${label}: never saw the spoiler cover`,
+    )
+  }
+
+  // Positive control for AX tree lookup before asserting non-leakage.
+  assert.equal(
+    await axContains(reader, 'Episode 5 starts slow.'),
+    true,
+    'positive control failed: normal message missing from AX tree',
   )
 
   // Before Show: words must NOT exist in textContent, innerHTML, or Chrome's AX tree (fixed choice 18).
@@ -233,6 +245,25 @@ test('spoilers: composer toggle sends a covered spoiler hidden from DOM and acce
     assert.deepEqual(leaked, { text: false, html: false }, `${label}: spoiler words leaked in DOM`)
     assert.equal(await axContains(on, SECRET), false, `${label}: spoiler words leaked in AX tree`)
   }
+
+  // Covered spoiler screen-reader metadata announces "<handle> posted a spoiler, ..." while hiding
+  // visual tag duplicates via aria-hidden.
+  const srTag = await reader.evaluate<{
+    sr: string
+    bHidden: string | null
+    timeHidden: string | null
+  }>(`(() => {
+    const msg = [...document.querySelectorAll('.ab-chat-msg')].at(-1)
+    const tag = msg.querySelector('.ab-chat-tag')
+    return {
+      sr: tag.querySelector('.sr-only')?.textContent ?? '',
+      bHidden: tag.querySelector('b')?.getAttribute('aria-hidden'),
+      timeHidden: tag.querySelector('time')?.getAttribute('aria-hidden'),
+    }
+  })()`)
+  assert.ok(srTag.sr.startsWith('aki posted a spoiler, '), `unexpected spoiler SR tag: ${srTag.sr}`)
+  assert.equal(srTag.bHidden, 'true')
+  assert.equal(srTag.timeHidden, 'true')
 
   // Polite live announcer read only "<handle> posted a spoiler", never the spoiler's words.
   assert.ok(
@@ -269,7 +300,7 @@ test('spoilers: composer toggle sends a covered spoiler hidden from DOM and acce
   )
   assert.ok(layout.gap >= 9.5, `gap between cover and ... < 10px: ${layout.gap}`)
 
-  // Reveal via keyboard: words appear with SPOILER badge, and focus stays on the message <li>.
+  // Reveal via keyboard: words appear in DOM and AX tree with SPOILER badge, and focus stays on <li>.
   const spoilerId = await reader.evaluate<string>(
     `[...document.querySelectorAll('.ab-chat-msg')].at(-1).dataset.id`,
   )
@@ -279,6 +310,7 @@ test('spoilers: composer toggle sends a covered spoiler hidden from DOM and acce
     await reader.waitFor(`document.body.textContent.includes(${JSON.stringify(SECRET)})`, 5000),
     'spoiler words never showed after pressing Show',
   )
+  assert.equal(await axContains(reader, SECRET), true, 'revealed spoiler missing from AX tree')
   assert.equal(
     await reader.evaluate<string>(FOCUS_NAME),
     `msg:${spoilerId}`,
@@ -314,11 +346,24 @@ test('spoilers: composer toggle sends a covered spoiler hidden from DOM and acce
 test('reports: own messages have no Report; guests tapping ... see Sign in; 3 distinct reporters hide a message live in a 4th window without a reload, re-tag consecutive messages, and reload leaves it out', async () => {
   const LEAK = 'Unmarked ending leak to hide 4411'
   const FOLLOW = 'Sorry about that message.'
+  const SPOILER_HIDE = 'Revealed spoiler to hide live 5522'
   await server.seed(ROOM(6), 'nao', LEAK)
   await server.seed(ROOM(6), 'nao', FOLLOW)
+  await server.seed(ROOM(6), 'nao', SPOILER_HIDE, true)
   await openRoom(reader, 6, PHONE)
 
-  // Guest tapping ... sees "Sign in to post or report." + Sign in button opening the sheet + Cancel.
+  // Precondition: nao's second message IS grouped with data-same before message 0 is hidden.
+  assert.equal(
+    await reader.evaluate<boolean>(
+      `document.querySelectorAll('.ab-chat-msg')[1].hasAttribute('data-same')`,
+    ),
+    true,
+    'precondition failed: consecutive message from nao did not start with data-same',
+  )
+
+  // Guest tapping ... sees "Sign in to post or report." + Sign in button (dialog) + Cancel.
+  // Esc on SignInSheet returns focus to the triggering Sign in button; Esc on reasons closes only
+  // the inline row and returns focus to ... (card stays open).
   await reader.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
   assert.ok(
     await reader.waitFor(
@@ -334,28 +379,63 @@ test('reports: own messages have no Report; guests tapping ... see Sign in; 3 di
   )
   await reader.press('Escape')
   assert.ok(await reader.waitFor(`!${SHEET}`, 5000), 'sheet did not close on Esc')
-  await press(reader, 'Cancel', '.ab-chat-reasons')
   assert.equal(
-    await reader.evaluate(`document.querySelector('.ab-chat-reasons')`),
-    null,
-    'Cancel did not close guest report prompt',
+    await reader.evaluate<string>(FOCUS_NAME),
+    'Sign in',
+    'closing SignInSheet did not return focus to Report row Sign in button',
+  )
+  await reader.press('Escape')
+  assert.equal(
+    await reader.evaluate<boolean>(`Boolean(document.querySelector('.ab-chat-reasons'))`),
+    false,
+    'Esc did not close guest report row',
+  )
+  assert.equal(
+    await reader.evaluate<boolean>(`Boolean(document.querySelector('dialog.ab-card[open]'))`),
+    true,
+    'Esc on report row closed the whole title card',
+  )
+  assert.equal(
+    await reader.evaluate<string>(FOCUS_NAME),
+    'Report nao’s message',
+    'Esc on report row did not return focus to ... button',
   )
 
-  // Reporter 1 (sato): also posts own message to prove own messages never offer Report.
+  // Reveal nao's spoiler in reader so we also prove hiding a revealed spoiler removes its words.
+  await reader.evaluate(`document.querySelector('.ab-chat-cover').click(); true`)
+  assert.ok(
+    await reader.waitFor(
+      `document.body.textContent.includes(${JSON.stringify(SPOILER_HIDE)})`,
+      5000,
+    ),
+  )
+
+  // Reporter 1 (sato): posts own message and verifies own message renders with data-own and NO Report.
   await signedIn(6, 'sato', DESKTOP)
   await poster.evaluate(`${BOX}.focus(); true`)
   await typeHere(poster, 'My own reply.')
   await poster.press('Enter')
-  assert.ok(await poster.waitFor(`${BOX}.value === ''`, 5000))
+  assert.ok(
+    await poster.waitFor(
+      `${BOX}.value === '' && [...document.querySelectorAll('.ab-chat-msg[data-own] .ab-chat-text')].some((t) => t.textContent === 'My own reply.')`,
+      5000,
+    ),
+    'own message never rendered with data-own',
+  )
   assert.equal(
-    await poster.evaluate(`document.querySelector('.ab-chat-msg[data-own] .ab-chat-more')`),
-    null,
+    await poster.evaluate<boolean>(
+      `Boolean(document.querySelector('.ab-chat-msg[data-own] .ab-chat-more'))`,
+    ),
+    false,
     'own message offered a Report button',
   )
 
-  // Open ... on nao's first message: check all 4 reasons + Cancel are >= 44px, test Cancel first.
+  // Open ... on nao's first message: check all 4 reasons + Cancel are >= 44px, test Cancel focus return.
   const firstId = await poster.evaluate<string>(`document.querySelector('.ab-chat-msg').dataset.id`)
   await poster.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
+  assert.ok(
+    await poster.waitFor(`document.querySelectorAll('.ab-chat-reasons button').length === 5`, 5000),
+  )
   const reasonCheck = await poster.evaluate<{ names: string[]; small: string[] }>(`(() => {
     const btns = [...document.querySelectorAll('.ab-chat-reasons button')]
     return {
@@ -368,36 +448,74 @@ test('reports: own messages have no Report; guests tapping ... see Sign in; 3 di
     small: [],
   })
   await press(poster, 'Cancel', '.ab-chat-reasons')
-  assert.equal(await poster.evaluate(`document.querySelector('.ab-chat-reasons')`), null)
-
-  // Reporter 1 reports for Spoiler -> "Reported. Thank you." and focus back on the message.
-  await poster.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
-  await press(poster, 'Spoiler', '.ab-chat-reasons')
-  assert.ok(
-    await poster.waitFor(
-      `document.querySelector('.ab-chat-reported')?.textContent === 'Reported. Thank you.'`,
-      5000,
-    ),
-    'reporter 1 never saw confirmation',
+  assert.equal(
+    await poster.evaluate<boolean>(`Boolean(document.querySelector('.ab-chat-reasons'))`),
+    false,
+    'Cancel did not close signed-in report row',
   )
-  assert.equal(await poster.evaluate(FOCUS_NAME), `msg:${firstId}`)
+  assert.equal(
+    await poster.evaluate<string>(FOCUS_NAME),
+    'Report nao’s message',
+    'Cancel did not return focus to ... button',
+  )
 
-  // Reporter 2 (rei) reports for Abuse.
+  // Focus nao's first message's ... button inside reader BEFORE the 3rd report lands, to verify
+  // live message:hidden rescues focus onto <li data-hidden> rather than dropping to body.
+  await reader.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').focus(); true`)
+
+  // Reporter 1 reports message 0 (LEAK) and message 2 (SPOILER_HIDE).
+  for (const idx of [0, 2]) {
+    await poster.evaluate(
+      `document.querySelectorAll('.ab-chat-msg')[${idx}].querySelector('.ab-chat-more').click(); true`,
+    )
+    assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
+    await press(poster, 'Spoiler', '.ab-chat-reasons')
+    assert.ok(
+      await poster.waitFor(
+        `document.querySelectorAll('.ab-chat-msg')[${idx}].querySelector('.ab-chat-reported')?.textContent === 'Reported. Thank you.'`,
+        5000,
+      ),
+      `reporter 1 never saw confirmation on msg ${idx}`,
+    )
+  }
+  assert.equal(
+    await poster.evaluate(FOCUS_NAME),
+    `msg:${await poster.evaluate<string>(`document.querySelectorAll('.ab-chat-msg')[2].dataset.id`)}`,
+  )
+
+  // Reporter 2 (rei) reports both messages.
   await signedIn(6, 'rei', DESKTOP)
-  await poster.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
-  await press(poster, 'Abuse', '.ab-chat-reasons')
-  assert.ok(
-    await poster.waitFor(
-      `document.querySelector('.ab-chat-reported')?.textContent === 'Reported. Thank you.'`,
-      5000,
-    ),
-    'reporter 2 never saw confirmation',
-  )
+  for (const idx of [0, 2]) {
+    await poster.evaluate(
+      `document.querySelectorAll('.ab-chat-msg')[${idx}].querySelector('.ab-chat-more').click(); true`,
+    )
+    assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
+    await press(poster, 'Abuse', '.ab-chat-reasons')
+    assert.ok(
+      await poster.waitFor(
+        `document.querySelectorAll('.ab-chat-msg')[${idx}].querySelector('.ab-chat-reported')?.textContent === 'Reported. Thank you.'`,
+        5000,
+      ),
+      `reporter 2 never saw confirmation on msg ${idx}`,
+    )
+  }
 
-  // Reporter 3 (sora) reports for Spam -> triggers message:hidden live in reader (4th viewer) & poster.
+  // Reporter 3 (sora) reports both -> triggers message:hidden live in reader (4th viewer) & poster.
   await signedIn(6, 'sora', DESKTOP)
-  await poster.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
-  await press(poster, 'Spam', '.ab-chat-reasons')
+  for (const idx of [0, 2]) {
+    await poster.evaluate(
+      `document.querySelectorAll('.ab-chat-msg')[${idx}].querySelector('.ab-chat-more').click(); true`,
+    )
+    assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
+    await press(poster, 'Spam', '.ab-chat-reasons')
+    assert.ok(
+      await poster.waitFor(
+        `document.querySelectorAll('.ab-chat-msg')[${idx}].hasAttribute('data-hidden')`,
+        5000,
+      ),
+      `3rd report did not hide msg ${idx}`,
+    )
+  }
 
   for (const [label, on] of [
     ['reader (4th window)', reader],
@@ -405,22 +523,42 @@ test('reports: own messages have no Report; guests tapping ... see Sign in; 3 di
   ] as const) {
     assert.ok(
       await on.waitFor(
-        `document.querySelector('.ab-chat-msg[data-hidden]')?.textContent === 'A message here was hidden after reports.'`,
+        `document.querySelectorAll('.ab-chat-msg[data-hidden]').length === 2 && [...document.querySelectorAll('.ab-chat-msg[data-hidden]')].every((el) => el.textContent === 'A message here was hidden after reports.')`,
         5000,
       ),
-      `${label}: hidden placeholder never replaced the message live`,
+      `${label}: hidden placeholders never replaced both messages live`,
     )
     assert.equal(
-      await on.evaluate<boolean>(`document.body.textContent.includes(${JSON.stringify(LEAK)})`),
+      await on.evaluate<boolean>(
+        `document.body.textContent.includes(${JSON.stringify(LEAK)}) || document.body.textContent.includes(${JSON.stringify(SPOILER_HIDE)})`,
+      ),
       false,
-      `${label}: hidden message words stayed in DOM`,
+      `${label}: hidden message or revealed spoiler words stayed in DOM`,
     )
     assert.equal(
-      await on.evaluate(`document.querySelector('.ab-chat-msg[data-hidden] .ab-chat-more')`),
-      null,
+      await on.evaluate<boolean>(
+        `Boolean(document.querySelector('.ab-chat-msg[data-hidden] .ab-chat-more'))`,
+      ),
+      false,
       `${label}: hidden message kept a Report button`,
     )
   }
+
+  // Live hide rescued reader's focus onto message 0's hidden <li>, and blurring + receiving a new
+  // message does NOT steal focus back to that hidden <li>.
+  assert.equal(
+    await reader.evaluate<string>(FOCUS_NAME),
+    `msg:${firstId}`,
+    'live message:hidden dropped reader focus instead of keeping it on hidden <li>',
+  )
+  await reader.evaluate(`document.activeElement.blur(); true`)
+  await server.seed(ROOM(6), 'nao', 'After hide arrival.')
+  assert.ok(await reader.waitFor(`${BODIES}.includes('After hide arrival.')`, 5000))
+  assert.equal(
+    await reader.evaluate<string>(FOCUS_NAME),
+    'the page',
+    'incoming message stole focus back to previously hidden <li>',
+  )
 
   // nao's second consecutive message must now show nao's tag (not marked data-same).
   assert.equal(
@@ -431,13 +569,52 @@ test('reports: own messages have no Report; guests tapping ... see Sign in; 3 di
     'message after hidden panel stayed data-same without a visible sender tag',
   )
 
-  // Reloading leaves the hidden message out completely.
+  // Banned user tapping ... sees banned refusal and Cancel only (no reason buttons).
+  await server.ban('sora')
+  await openRoom(poster, 6, DESKTOP)
+  await press(poster, 'Sign in to post')
+  assert.ok(
+    await poster.waitFor(
+      `[...${SHEET}?.querySelectorAll('button') ?? []].some((b) => b.textContent === 'Continue with Google' && !b.hasAttribute('aria-disabled'))`,
+      10_000,
+    ),
+  )
+  await typeInSheet(poster, 'sora')
+  await press(poster, 'Continue with Google', 'dialog.ab-chat-signin')
+  assert.ok(
+    await poster.waitFor(
+      `!${SHEET} && Boolean(document.querySelector('.ab-chat-banned')) && ${LIVE}`,
+      10_000,
+    ),
+    'banned user never saw banned notice after sign-in',
+  )
+  await poster.evaluate(`document.querySelector('.ab-chat-msg .ab-chat-more').click(); true`)
+  assert.ok(
+    await poster.waitFor(
+      `document.querySelector('.ab-chat-reasons')?.textContent.includes('This account can’t post.')`,
+      5000,
+    ),
+    'banned user did not see banned notice in Report row',
+  )
+  assert.deepEqual(
+    await poster.evaluate<string[]>(
+      `[...document.querySelectorAll('.ab-chat-reasons button')].map((b) => b.textContent.trim())`,
+    ),
+    ['Cancel'],
+  )
+
+  // Reloading leaves both hidden messages out completely.
   await openRoom(reader, 6, PHONE)
   const afterReload = await reader.evaluate<{ bodies: string[]; hidden: number }>(
     `({ bodies: ${BODIES}, hidden: document.querySelectorAll('.ab-chat-msg[data-hidden]').length })`,
   )
   assert.equal(afterReload.hidden, 0, 'hidden placeholder stayed after reload')
   assert.equal(afterReload.bodies.includes(LEAK), false, 'hidden message returned after reload')
+  assert.equal(
+    afterReload.bodies.includes(SPOILER_HIDE),
+    false,
+    'hidden spoiler returned after reload',
+  )
   assert.ok(afterReload.bodies.includes(FOLLOW), 'non-hidden message went missing after reload')
 })
 
@@ -446,11 +623,13 @@ test('report rate limit shows seconds in words, and a message hidden while offli
   await server.seed(ROOM(7), 'nao', TARGET)
   for (let i = 1; i <= 11; i++) await server.seed(ROOM(7), 'nao', `Report target ${i}`)
 
+  // Clear poster from previous test so server.drop('transport') drops ONLY reader's socket.
+  await poster.forget()
   await openRoom(reader, 7, DESKTOP)
   assert.ok(await reader.waitFor(`${BODIES}.includes(${JSON.stringify(TARGET)})`, 5000))
 
   // Drop reader's socket and take reader offline while 3 users hide TARGET.
-  assert.ok((await server.drop('transport')) >= 1, 'no socket to drop')
+  assert.equal(await server.drop('transport'), 1, 'expected exactly reader socket to drop')
   await reader.send('Network.emulateNetworkConditions', {
     offline: true,
     latency: 0,
@@ -472,6 +651,7 @@ test('report rate limit shows seconds in words, and a message hidden while offli
       await poster.evaluate(
         `document.querySelectorAll('.ab-chat-msg')[${i}].querySelector('.ab-chat-more').click(); true`,
       )
+      assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
       await press(poster, 'Other', '.ab-chat-reasons')
       assert.ok(
         await poster.waitFor(
@@ -481,10 +661,11 @@ test('report rate limit shows seconds in words, and a message hidden while offli
         `report ${i + 1} did not confirm`,
       )
     }
-    // 11th report triggers rate-limited wording with seconds.
+    // 11th report triggers rate-limited wording with seconds and data-err.
     await poster.evaluate(
       `document.querySelectorAll('.ab-chat-msg')[10].querySelector('.ab-chat-more').click(); true`,
     )
+    assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
     await press(poster, 'Other', '.ab-chat-reasons')
     assert.ok(
       await poster.waitFor(
@@ -493,6 +674,13 @@ test('report rate limit shows seconds in words, and a message hidden while offli
       ),
       `11th report said ${JSON.stringify(await poster.evaluate(`document.querySelectorAll('.ab-chat-msg')[10].querySelector('.ab-chat-reported')?.textContent`))}`,
     )
+    assert.equal(
+      await poster.evaluate<boolean>(
+        `document.querySelectorAll('.ab-chat-msg')[10].querySelector('.ab-chat-reported').hasAttribute('data-err')`,
+      ),
+      true,
+      'rate-limit refusal missing data-err styling',
+    )
 
     // 2 more reporters hide TARGET while reader is still offline.
     for (const user of ['kiri', 'yuu']) {
@@ -500,6 +688,7 @@ test('report rate limit shows seconds in words, and a message hidden while offli
       await poster.evaluate(
         `document.querySelectorAll('.ab-chat-msg')[0].querySelector('.ab-chat-more').click(); true`,
       )
+      assert.ok(await poster.waitFor(`Boolean(document.querySelector('.ab-chat-reasons'))`, 5000))
       await press(poster, 'Spam', '.ab-chat-reasons')
       if (user === 'kiri')
         assert.ok(
@@ -532,10 +721,17 @@ test('report rate limit shows seconds in words, and a message hidden while offli
     })
   }
 
-  // Reader comes back online: reconnect catch-up prunes TARGET without reload.
+  // Reader comes back online: reconnect catch-up prunes TARGET while keeping all 11 remaining msgs.
   assert.ok(
-    await reader.waitFor(`${LIVE} && !${BODIES}.includes(${JSON.stringify(TARGET)})`, 15_000),
-    'message hidden while offline stayed after reconnect',
+    await reader.waitFor(
+      `${LIVE} && !${BODIES}.includes(${JSON.stringify(TARGET)}) && ${BODIES}.length === 11`,
+      15_000,
+    ),
+    'message hidden while offline stayed or other messages vanished after reconnect',
+  )
+  assert.equal(
+    await reader.evaluate<number>(`document.querySelectorAll('.ab-chat-msg[data-hidden]').length`),
+    0,
   )
 })
 
@@ -561,11 +757,15 @@ test('Tab stops from picker to composer stay identical in a room of 3 and of 50 
   const stops3 = await walkToComposer()
   assert.deepEqual(stops3.slice(-2), ['Messages in Episode N', 'Message'])
 
-  // Switch to Ep 9 (50 messages with spoilers + Report on every message).
+  // Switch to Ep 9 (50 messages with spoilers + Report on every message), waiting for join LIVE
+  // as well as all 50 messages before seeding live arrivals.
   await press(poster, 'Episode 9')
   assert.ok(
-    await poster.waitFor(`document.querySelectorAll('.ab-chat-msg').length === 50`, 10_000),
-    'Ep 9 never loaded 50 messages',
+    await poster.waitFor(
+      `document.querySelector('.ab-chat-scene[data-room="anime:154587:ep:9"] .ab-chat-room[data-live]') !== null && document.querySelectorAll('.ab-chat-msg').length === 50`,
+      10_000,
+    ),
+    'Ep 9 never went live with 50 messages',
   )
   const stops50 = await walkToComposer()
   assert.deepEqual(stops50, stops3, 'room of 50 added Tab stops compared to room of 3')
@@ -622,18 +822,22 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
   })()`)
   assert.ok(desk.sameRow && desk.w >= 43.5 && desk.h >= 43.5 && desk.inside, JSON.stringify(desk))
 
-  // Portrait 390 and 320 at rest (even with Safari cols=40): Spoiler up in the foot bar above the
-  // composer, >= 44px tall, not overlapping Sign out or the composer, and textarea + Post inside foot.
+  // Portrait 390 and 320 at rest (even with Safari cols=40 and a 20-char handle): Spoiler up in
+  // the foot bar above the composer, >= 44px tall, not overlapping Sign out or the composer, and
+  // textarea + Post inside foot.
   for (const [user, width] of [
-    ['toma', 390],
-    ['yui', 320],
+    ['twenty_char_handle_1', 390],
+    ['twenty_char_handle_2', 320],
   ] as const) {
     await signedIn(10, user, { ...PHONE, width })
     await poster.evaluate(`${BOX}.cols = 40; true`)
     const port = await poster.evaluate<{
       aboveBox: boolean
       noOverlapOut: boolean
+      w: number
       h: number
+      boxWidth: number
+      boxBeforePost: boolean
       boxIn: boolean
       postIn: boolean
       spIn: boolean
@@ -646,7 +850,10 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
       return {
         aboveBox: s.top < b.top,
         noOverlapOut: s.right <= o.left + 1,
+        w: s.width,
         h: s.height,
+        boxWidth: b.width,
+        boxBeforePost: b.right <= p.left + 1,
         boxIn: b.left >= f.left - 0.5 && b.right <= f.right + 0.5,
         postIn: p.left >= f.left - 0.5 && p.right <= f.right + 0.5,
         spIn: s.left >= f.left - 0.5 && s.right <= f.right + 0.5,
@@ -656,21 +863,36 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
       {
         aboveBox: port.aboveBox,
         noOverlapOut: port.noOverlapOut,
-        tall: port.h >= 43.5,
+        size: port.w >= 43.5 && port.h >= 43.5,
+        boxWide: port.boxWidth >= 140,
+        boxBeforePost: port.boxBeforePost,
         boxIn: port.boxIn,
         postIn: port.postIn,
         spIn: port.spIn,
       },
-      { aboveBox: true, noOverlapOut: true, tall: true, boxIn: true, postIn: true, spIn: true },
+      {
+        aboveBox: true,
+        noOverlapOut: true,
+        size: true,
+        boxWide: true,
+        boxBeforePost: true,
+        boxIn: true,
+        postIn: true,
+        spIn: true,
+      },
       `${width}px portrait: ${JSON.stringify(port)}`,
     )
   }
 
-  // Portrait keyboard-up (390x508) and Landscape keyboard-up (667x224): Spoiler stays visible,
-  // >= 44px, inside the foot, and tapping it keeps focus in the textarea (iOS keyboard guard).
+  // Portrait 390x508, narrow portrait 320x508 (with 455-char count shown!), and landscape 667x224
+  // keyboard-up: textarea, Spoiler, and Post all fit inside foot with >= 44px targets, no overlap,
+  // and mouse-tapping Spoiler flips aria-pressed while keeping focus in textarea (WebKit 229895).
+  await poster.evaluate(`${BOX}.focus(); true`)
+  await poster.send('Input.insertText', { text: 'a'.repeat(455) })
   for (const [label, size] of [
-    ['portrait keyboard', { width: 390, height: 508, phone: true }],
-    ['landscape keyboard', { width: 667, height: 224, phone: true }],
+    ['portrait 390 keyboard', { width: 390, height: 508 }],
+    ['portrait 320 keyboard + count', { width: 320, height: 508 }],
+    ['landscape 667 keyboard', { width: 667, height: 224 }],
   ] as const) {
     await poster.send('Emulation.setDeviceMetricsOverride', {
       width: size.width,
@@ -685,38 +907,70 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
     const kb = await poster.evaluate<{
       sameRow: boolean
       clearOfRoom: boolean
-      h: number
-      inside: boolean
+      spW: number
+      spH: number
+      postW: number
+      postH: number
+      boxW: number
+      allInside: boolean
+      noOverlap: boolean
     }>(`(() => {
       const f = document.querySelector('.ab-chat-foot').getBoundingClientRect()
       const room = document.querySelector('.ab-chat-room').getBoundingClientRect()
+      const b = ${BOX}.getBoundingClientRect()
       const s = ${SPOILER_BTN}.getBoundingClientRect()
       const p = ${POST}.getBoundingClientRect()
       return {
         sameRow: Math.abs(s.top - p.top) < 4,
         clearOfRoom: s.top >= room.bottom - 1,
-        h: s.height,
-        inside: s.left >= f.left - 0.5 && s.right <= f.right + 0.5,
+        spW: s.width,
+        spH: s.height,
+        postW: p.width,
+        postH: p.height,
+        boxW: b.width,
+        allInside:
+          b.left >= f.left - 0.5 &&
+          b.right <= f.right + 0.5 &&
+          s.left >= f.left - 0.5 &&
+          s.right <= f.right + 0.5 &&
+          p.left >= f.left - 0.5 &&
+          p.right <= f.right + 0.5,
+        noOverlap: b.right <= s.left + 1 && s.right <= p.left + 1,
       }
     })()`)
     assert.ok(
-      kb.sameRow && kb.clearOfRoom && kb.h >= 43.5 && kb.inside,
+      kb.sameRow &&
+        kb.clearOfRoom &&
+        kb.spW >= 43.5 &&
+        kb.spH >= 43.5 &&
+        kb.postW >= 43.5 &&
+        kb.postH >= 43.5 &&
+        kb.boxW >= 50 &&
+        kb.allInside &&
+        kb.noOverlap,
       `${label}: ${JSON.stringify(kb)}`,
     )
-    // Mouse tap on Spoiler keeps focus in textarea (preventDefault on mousedown, WebKit 229895).
+    // Mouse tap on Spoiler MUST flip aria-pressed AND keep focus in textarea (WebKit 229895).
+    const beforePressed = await poster.evaluate<string>(
+      `${SPOILER_BTN}.getAttribute('aria-pressed')`,
+    )
     const pt = await poster.evaluate<{ x: number; y: number }>(
       `(() => { const r = ${SPOILER_BTN}.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } })()`,
     )
     for (const type of ['mousePressed', 'mouseReleased'])
       await poster.send('Input.dispatchMouseEvent', { type, ...pt, button: 'left', clickCount: 1 })
-    assert.equal(
-      await poster.evaluate<boolean>(`document.activeElement === ${BOX}`),
-      true,
-      `${label}: tapping Spoiler stole focus from textarea`,
+    const afterTap = await poster.evaluate<{ pressed: string; inBox: boolean }>(
+      `({ pressed: ${SPOILER_BTN}.getAttribute('aria-pressed'), inBox: document.activeElement === ${BOX} })`,
     )
+    assert.equal(
+      afterTap.pressed,
+      beforePressed === 'true' ? 'false' : 'true',
+      `${label}: mouse tap on Spoiler did not toggle aria-pressed`,
+    )
+    assert.equal(afterTap.inBox, true, `${label}: tapping Spoiler stole focus from textarea`)
   }
 
-  // Forced colors: covered spoiler and pressed Spoiler toggle remain bordered and readable.
+  // Forced colors (checked in both portrait at rest and landscape keyboard-up, then reset).
   if ((await poster.evaluate(`${SPOILER_BTN}.getAttribute('aria-pressed')`)) !== 'true')
     await poster.evaluate(`${SPOILER_BTN}.click(); true`)
   await poster.send('Emulation.setEmulatedMedia', {
@@ -725,15 +979,59 @@ test('responsive Spoiler toggle fits desktop, portrait 390 and 320 (Safari cols=
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ],
   })
-  const fc = await poster.evaluate<{ coverBorder: string; toggleDeco: string }>(`({
-    coverBorder: getComputedStyle(document.querySelector('.ab-chat-cover')).borderTopWidth,
-    toggleDeco: getComputedStyle(${SPOILER_BTN}).textDecorationLine,
-  })`)
-  assert.notEqual(fc.coverBorder, '0px', 'spoiler cover lost border in forced-colors')
-  assert.ok(
-    fc.toggleDeco.includes('underline'),
-    `pressed toggle not underlined in forced-colors: ${fc.toggleDeco}`,
-  )
+  try {
+    for (const [label, size, blur] of [
+      ['landscape keyboard forced-colors', { width: 667, height: 224 }, false],
+      ['portrait rest forced-colors', { width: 390, height: 844 }, true],
+    ] as const) {
+      await poster.send('Emulation.setDeviceMetricsOverride', {
+        width: size.width,
+        height: size.height,
+        deviceScaleFactor: 2,
+        mobile: true,
+      })
+      if (blur) await poster.evaluate(`document.activeElement.blur(); true`)
+      await poster.evaluate(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+      )
+      const fc = await poster.evaluate<{
+        coverBorder: string
+        toggleDeco: string
+        borderColor: string
+        highlight: string
+      }>(`(() => {
+        const probe = document.createElement('i')
+        probe.style.color = 'Highlight'
+        document.body.append(probe)
+        const highlight = getComputedStyle(probe).color
+        probe.remove()
+        const target = ${blur} ? document.querySelector('.ab-chat-spoiler-chip') : ${SPOILER_BTN}
+        return {
+          coverBorder: getComputedStyle(document.querySelector('.ab-chat-cover')).borderTopWidth,
+          toggleDeco: getComputedStyle(${SPOILER_BTN}).textDecorationLine,
+          borderColor: getComputedStyle(target).borderTopColor,
+          highlight,
+        }
+      })()`)
+      assert.notEqual(fc.coverBorder, '0px', `${label}: spoiler cover lost border in forced-colors`)
+      assert.ok(
+        fc.toggleDeco.includes('underline'),
+        `${label}: pressed toggle not underlined in forced-colors: ${fc.toggleDeco}`,
+      )
+      assert.equal(
+        fc.borderColor,
+        fc.highlight,
+        `${label}: pressed toggle border did not match Highlight in forced-colors`,
+      )
+    }
+  } finally {
+    await poster.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'forced-colors', value: 'none' },
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+      ],
+    })
+  }
 })
 
 test('the file’s chat server refused nothing for its limits', async () => {

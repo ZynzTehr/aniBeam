@@ -20,7 +20,7 @@ const KEYS = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']
 // "Show earlier messages", an item of the list's own at its top, among the messages' ids.
 const EARLIER = 'earlier'
 
-type ReportNote = { ok: boolean; text: string }
+type ReportNote = { ok: boolean; text: string; times: number }
 
 /**
  * A room: its history, read as it opens (history.ts), and its new messages as they come over the
@@ -67,7 +67,7 @@ export function RoomHistory({
   needsHandle: boolean
   onFirst: () => void
   /** Opens the sign-in sheet from a guest's or handle-less user's Report prompt. */
-  onSignIn: () => void
+  onSignIn: (from?: HTMLElement | null) => void
   /** Sends a report for `id` with `reason` over the scene's socket. */
   onReport: (id: number, reason: ReportReason) => Promise<Reported>
   /** Puts words in the scene's announcer, or takes them out with ''. */
@@ -91,8 +91,10 @@ export function RoomHistory({
       message(message, mine) {
         if (room.live(message) && !mine) heard.heard(message)
       },
-      // A message hidden after 3 reports: replaced in place immediately without a reload.
+      // A message hidden after 3 reports: replaced in place immediately without a reload, and
+      // dropped from the announcer if buffered during its 3 s window.
       hidden(id) {
+        heard.hide(id)
         room.hide(id)
       },
       // A first page that failed is asked for again as the join is answered (history.ts), and
@@ -220,7 +222,7 @@ function MessageList({
   /** Given the list, where focus goes as Try again hands it on (see RoomHistory). */
   onSpot: (list: HTMLElement) => void
   onEarlier: () => void
-  onSignIn: () => void
+  onSignIn: (from?: HTMLElement | null) => void
   onReport: (id: number, reason: ReportReason) => Promise<Reported>
 }) {
   const list = useRef<HTMLOListElement>(null)
@@ -234,10 +236,14 @@ function MessageList({
   // Spoilers revealed in this room only (RoomHistory mounts with key={room}, so leaving the room
   // covers them again automatically).
   const [revealed, setRevealed] = useState<ReadonlySet<number>>(() => new Set())
-  // Inline Report reason row open on one message at a time, and per-message report outcome line.
-  const [reporting, setReporting] = useState<number | null>(null)
+  // Inline Report reason row open on one message at a time, and per-message report outcome line,
+  // scoped to the current account so signing out or switching handles clears them without an effect.
+  const accountKey = `${own ?? ''}:${canReport ? 1 : 0}`
+  const [reportingState, setReportingState] = useState<{ scope: string; id: number } | null>(null)
+  const reporting = reportingState?.scope === accountKey ? reportingState.id : null
   const [submitting, setSubmitting] = useState<number | null>(null)
-  const [notes, setNotes] = useState<Record<number, ReportNote>>({})
+  const submittingRef = useRef(false)
+  const [notes, setNotes] = useState<Record<string, ReportNote>>({})
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -292,11 +298,13 @@ function MessageList({
       scroller.scrollTop = top + item.offsetHeight - scroller.clientHeight
   }
 
-  // When a button inside a message unmounts (Show revealed a spoiler, Cancel closed Report, a
-  // report finished, or message:hidden replaced the panel), restore focus cleanly to the message
-  // or its ... button, never dropping it to document.body.
+  // When a button inside a message unmounts (Show revealed a spoiler, Cancel/Esc closed Report, a
+  // report finished while focus was still on its reasons, or message:hidden newly replaced the
+  // focused panel), restore focus cleanly to the message or its ... button, never to body.
   const pendingFocus = useRef<{ id: number; to: 'item' | 'more' } | null>(null)
+  const wasHidden = useRef<Set<number>>(new Set())
   useLayoutEffect(() => {
+    const nowHidden = new Set(messages.filter((m) => m.hidden).map((m) => m.id))
     const want = pendingFocus.current
     if (want) {
       pendingFocus.current = null
@@ -306,19 +314,23 @@ function MessageList({
         if (more) more.focus({ preventScroll: true })
         else focusItem(item)
       }
+      wasHidden.current = nowHidden
       return
     }
-    // If a live message:hidden unmounted a focused button inside the active message, keep focus on
-    // its placeholder <li> rather than letting it fall to document.body.
+    // Only on the transition where the active message newly became hidden: if its focused child
+    // button unmounted and dropped focus to body, move focus onto its hidden placeholder <li>.
     if (document.activeElement === document.body && on !== null && on !== EARLIER) {
-      const item = items().find((each) => each.dataset.id === on)
-      if (item?.hasAttribute('data-hidden')) focusItem(item)
+      const activeId = Number(on)
+      if (nowHidden.has(activeId) && !wasHidden.current.has(activeId)) {
+        const item = items().find((each) => each.dataset.id === on)
+        if (item) focusItem(item)
+      }
     }
+    wasHidden.current = nowHidden
   }, [revealed, reporting, messages, on])
 
   const reveal = (id: number) => {
-    const item = items().find((each) => each.dataset.id === `${id}`)
-    if (!item || item.contains(document.activeElement)) pendingFocus.current = { id, to: 'item' }
+    pendingFocus.current = { id, to: 'item' }
     setActive(`${id}`)
     setRevealed((was) => {
       const next = new Set(was)
@@ -329,42 +341,59 @@ function MessageList({
 
   const toggleReport = (id: number) => {
     setActive(`${id}`)
-    setReporting((cur) => (cur === id ? null : id))
+    setReportingState((cur) =>
+      cur?.scope === accountKey && cur.id === id ? null : { scope: accountKey, id },
+    )
   }
 
   const cancelReport = (id: number) => {
     const item = items().find((each) => each.dataset.id === `${id}`)
     if (item?.contains(document.activeElement)) pendingFocus.current = { id, to: 'more' }
-    setReporting((cur) => (cur === id ? null : cur))
+    setReportingState((cur) => (cur?.scope === accountKey && cur.id === id ? null : cur))
   }
 
   const submitReport = async (id: number, reason: ReportReason) => {
-    if (submitting !== null) return
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(id)
-    const item = items().find((each) => each.dataset.id === `${id}`)
-    const hadFocus = Boolean(item?.contains(document.activeElement))
-    const result = await onReport(id, reason)
-    if (!mounted.current) return
-    setSubmitting(null)
-    if (hadFocus || item?.contains(document.activeElement))
-      pendingFocus.current = { id, to: 'item' }
-    setReporting((cur) => (cur === id ? null : cur))
-    setNotes((was) => ({
-      ...was,
-      [id]:
-        'ok' in result
-          ? { ok: true, text: WORDS.reported }
-          : {
-              ok: false,
-              text:
-                result.error === 'renewed'
-                  ? WORDS.reportAgain
-                  : refusalLine(result, WORDS.reportWait),
-            },
-    }))
+    const scope = accountKey
+    const noteId = `${scope}:${id}`
+    try {
+      const result = await onReport(id, reason)
+      if (!mounted.current) return
+      const item = items().find((each) => each.dataset.id === `${id}`)
+      // Only move focus back to the <li> if focus is still inside the closing reason row; focus
+      // moved elsewhere meanwhile stays where the user put it.
+      if (item?.querySelector('.ab-chat-reasons')?.contains(document.activeElement))
+        pendingFocus.current = { id, to: 'item' }
+      setReportingState((cur) => (cur?.scope === scope && cur.id === id ? null : cur))
+      setNotes((was) => ({
+        ...was,
+        [noteId]: {
+          times: (was[noteId]?.times ?? 0) + 1,
+          ...('ok' in result
+            ? { ok: true, text: WORDS.reported }
+            : {
+                ok: false,
+                text:
+                  result.error === 'renewed'
+                    ? WORDS.reportAgain
+                    : refusalLine(result, WORDS.reportWait),
+              }),
+        },
+      }))
+    } finally {
+      submittingRef.current = false
+      if (mounted.current) setSubmitting(null)
+    }
   }
 
   const move = (event: KeyboardEvent<HTMLOListElement>) => {
+    if (event.key === 'Escape' && reporting !== null) {
+      event.preventDefault()
+      cancelReport(reporting)
+      return
+    }
     const scroller = list.current
     if (!scroller || !KEYS.includes(event.key)) return
     const all = items()
@@ -472,8 +501,8 @@ function MessageList({
             own={message.handle === own}
             revealed={revealed.has(message.id)}
             reporting={reporting === message.id}
-            submitting={submitting === message.id}
-            note={notes[message.id] ?? null}
+            submitting={submitting !== null}
+            note={notes[`${accountKey}:${message.id}`] ?? null}
             canReport={canReport}
             banned={banned}
             needsHandle={needsHandle}
@@ -546,7 +575,7 @@ function Panel({
   onToggleReport: () => void
   onCancelReport: () => void
   onSubmitReport: (reason: ReportReason) => void
-  onSignIn: () => void
+  onSignIn: (from?: HTMLElement | null) => void
 }) {
   const { id, handle, body, spoiler, hidden, createdAt } = message
   if (hidden)
@@ -652,7 +681,8 @@ function Panel({
                 type="button"
                 className="ab-chat-reason ab-chat-reason-go"
                 tabIndex={tab}
-                onClick={onSignIn}
+                aria-haspopup="dialog"
+                onClick={(event) => onSignIn(event.currentTarget)}
               >
                 {needsHandle ? WORDS.pickHandle : WORDS.signInShort}
               </button>
@@ -668,9 +698,9 @@ function Panel({
           )}
         </div>
       )}
-      {note && (
-        <p className="ab-chat-reported" data-err={!note.ok || undefined} role="status">
-          {note.text}
+      {!own && (
+        <p className="ab-chat-reported" data-err={note && !note.ok ? '' : undefined} role="status">
+          {note ? <span key={note.times}>{note.text}</span> : ''}
         </p>
       )}
     </li>

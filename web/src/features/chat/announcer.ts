@@ -40,6 +40,14 @@ export function announcer(say: (words: string) => void) {
       first = true
       ends = setTimeout(end, SEVERAL_MS)
     },
+    /** Drops a buffered message hidden during the 3 s window so its words are never spoken late. */
+    hide(id: number) {
+      if (ends === undefined || count === 0) return
+      if (last?.id === id) {
+        count = Math.max(0, count - 1)
+        last = undefined
+      }
+    },
     stop() {
       clearTimeout(ends)
     },

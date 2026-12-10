@@ -203,20 +203,31 @@ function walkWebSource(dir: string): string[] {
 function webViteEnvNames() {
   const found = new Set<string>()
   for (const file of walkWebSource(`${root}web/src`)) {
-    const code = readFileSync(file, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+    const code = readFileSync(file, 'utf8').replace(
+      /\/\*[\s\S]*?\*\/|\/\/.*$|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gm,
+      ' ',
+    )
     for (const match of code.matchAll(/\bimport\.meta\.env\.(VITE_[A-Z0-9_]+)\b/g))
       found.add(match[1])
   }
   return found
 }
 
+function missingWebSettings(text: string, names: Iterable<string>) {
+  return [...new Set(names)]
+    .toSorted()
+    .filter((name) => !new RegExp(`(?<![A-Z0-9_])${name}(?![A-Z0-9_])`).test(text))
+}
+
 test('every import.meta.env.VITE_* setting in web/src is named in the README', () => {
   const names = webViteEnvNames()
   assert.ok(names.size >= 5, `expected at least 5 VITE_ settings, found ${[...names]}`)
-  const missing = [...names]
-    .toSorted()
-    .filter((name) => !new RegExp(`(?<![A-Z0-9_])${name}(?![A-Z0-9_])`).test(readme))
-  assert.deepEqual(missing, [], 'VITE_ settings read in web/src missing from README.md')
+  assert.deepEqual(
+    missingWebSettings(readme, names),
+    [],
+    'VITE_ settings read in web/src missing from README.md',
+  )
+  // Self-test: removing VITE_FIREBASE_APP_ID from README text must fail.
+  const withoutAppId = readme.replace(/(?<![A-Z0-9_])VITE_FIREBASE_APP_ID(?![A-Z0-9_])/g, 'REMOVED')
+  assert.deepEqual(missingWebSettings(withoutAppId, names), ['VITE_FIREBASE_APP_ID'])
 })

@@ -572,19 +572,12 @@
   }
 
   /* A contrast theme paints every tile alike: the open room's is outlined and underlined, and so
-     are its tile in the composer's row, the hundred shown among the balloon's, and a pressed
-     Spoiler toggle; a covered spoiler keeps its border so it stays readable. */
+     are its tile in the composer's row and the hundred shown among the balloon's. */
   .ab-chat-tile[aria-pressed='true'],
   .ab-chat-here,
-  .ab-chat-hundreds [aria-pressed='true'],
-  .ab-chat-spoiler-toggle[aria-pressed='true'],
-  .ab-chat-spoiler-toggle[aria-pressed='true'] .ab-chat-spoiler-chip {
+  .ab-chat-hundreds [aria-pressed='true'] {
     border-color: Highlight;
-    text-decoration: underline 2px;
-  }
-
-  .ab-chat-cover {
-    border: 2px solid CanvasText;
+    text-decoration: underline 3px;
   }
 }
 
@@ -1162,6 +1155,10 @@
   top: 0;
 }
 
+.ab-chat-more[aria-expanded='true'] {
+  background: #efe9dc;
+}
+
 .ab-chat-more:focus-visible {
   outline: 3px solid var(--hot);
   outline-offset: -1px;
@@ -1211,10 +1208,14 @@
 }
 
 .ab-chat-reported {
-  margin: 6px 0 0;
+  margin: 6px -43px 0 0;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.35;
+}
+
+.ab-chat-reported:empty {
+  margin: 0;
 }
 
 .ab-chat-reported[data-err] {
@@ -1243,7 +1244,7 @@
   .ab-chat-spoiler-toggle {
     position: absolute;
     top: -13px;
-    right: 72px;
+    right: 76px;
     min-height: 44px;
     padding: 0;
     border: 0;
@@ -1269,15 +1270,19 @@
   }
 
   .ab-chat-foot:has(.ab-chat-spoiler-toggle) .ab-chat-who {
-    padding-right: 156px;
+    padding-right: 162px;
   }
 }
 
 @container (max-width: 459px) and (max-height: 520px) {
+  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-composer {
+    gap: 5px;
+  }
+
   .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-spoiler-toggle {
     position: static;
     min-height: 48px;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 3px solid var(--ink);
     background: #fff;
   }
@@ -1288,10 +1293,20 @@
 
   .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-spoiler-chip {
     height: auto;
+    gap: 4px;
     padding: 0;
     border: 0;
     background: none;
-    font-size: 13px;
+    font-size: 12px;
+  }
+
+  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-post {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .ab-chat-scene:has(#ab-chat-say:focus) .ab-chat-count {
+    font-size: 11px;
   }
 }
 
@@ -1542,6 +1557,25 @@
     padding-bottom: 6px;
   }
 
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-toggle {
+    position: static;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 3px solid var(--ink);
+    background: #fff;
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-toggle[aria-pressed='true'] {
+    background: var(--sun);
+  }
+
+  .ab-chat-scene:has(.ab-chat-composer:focus-within) .ab-chat-spoiler-chip {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
   .ab-chat-composer :is(textarea, .ab-chat-spoiler-toggle, .ab-chat-post) {
     min-height: 44px;
   }
@@ -1552,5 +1586,19 @@
 
   .ab-chat-balloon {
     max-height: calc(100cqh - 20px);
+  }
+}
+
+/* Contrast-theme rules for spoilers and the responsive Spoiler toggle sit last so they beat
+   container-query borders at every card size (desktop, portrait at rest, keyboard-up, landscape). */
+@media (forced-colors: active) {
+  .ab-chat-cover {
+    border: 2px solid CanvasText;
+  }
+
+  .ab-chat-scene .ab-chat-spoiler-toggle[aria-pressed='true'],
+  .ab-chat-scene .ab-chat-spoiler-toggle[aria-pressed='true'] .ab-chat-spoiler-chip {
+    border-color: Highlight;
+    text-decoration: underline 2px;
   }
 }

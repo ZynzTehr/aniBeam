@@ -254,9 +254,10 @@ export function ChatScene({
   // that opened it (fixed choice 39).
   const [sheet, setSheet] = useState(false)
   const sheetFrom = useRef<HTMLElement | null>(null)
-  const openSheet = useCallback(() => {
+  const openSheet = useCallback((from?: HTMLElement | null) => {
+    const active = document.activeElement
     sheetFrom.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+      from ?? (active instanceof HTMLElement && active !== document.body ? active : null)
     setSheet(true)
   }, [])
   const [toWho, setToWho] = useState(0)
@@ -455,7 +456,7 @@ export function ChatScene({
               type="button"
               className="ab-chat-sign-in"
               aria-haspopup="dialog"
-              onClick={openSheet}
+              onClick={(event) => openSheet(event.currentTarget)}
             >
               {me ? WORDS.pickHandle : WORDS.signIn}
             </button>
@@ -476,7 +477,9 @@ export function ChatScene({
             if (!found) {
               const back = sheetFrom.current
               sheetFrom.current = null
-              return (back?.isConnected ? back : signIn.current)?.focus({ preventScroll: true })
+              return (
+                back && back !== document.body && back.isConnected ? back : signIn.current
+              )?.focus({ preventScroll: true })
             }
             sheetFrom.current = null
             remember(true)

@@ -16,18 +16,23 @@ function composerWith() {
   const sent: { body: string; spoiler: boolean }[] = []
   const held: ((answer: Sent) => void)[] = []
   const shown: { last: Posting | null } = { last: null }
+  let notifications = 0
   const doings = composer(
-    (body, spoiler = false) => {
+    (body, spoiler) => {
       sent.push({ body, spoiler })
       return new Promise((resolve) => held.push(resolve))
     },
-    (posting) => (shown.last = posting),
+    (posting) => {
+      notifications++
+      shown.last = posting
+    },
   )
   return {
     doings,
     sent,
     bodies: () => sent.map(({ body }) => body),
     shown: () => shown.last,
+    notifications: () => notifications,
     answer: async (answer: Sent) => {
       held.shift()?.(answer)
       await settled()
@@ -165,9 +170,16 @@ test('while the socket is out, as Reconnecting shows, the text stays as it is an
   })
 })
 
-test('the Spoiler toggle sends spoiler: true, resets once posted, stays on after a refusal, and waits while sending or out', async () => {
-  const { doings, sent, shown, answer } = composerWith()
+test('the Spoiler toggle sends spoiler: true, toggles off while idle, resets once posted, stays on after a refusal, and waits while sending or out', async () => {
+  const { doings, sent, shown, notifications, answer } = composerWith()
   doings.type('The phantom Himmel scene')
+  doings.spoiler(true)
+  assert.equal(shown()?.spoiler, true)
+  const before = notifications()
+  doings.spoiler(true)
+  assert.equal(notifications(), before, 'idempotent spoiler(true) re-notified')
+  doings.spoiler(false)
+  assert.equal(shown()?.spoiler, false)
   doings.spoiler(true)
   assert.equal(shown()?.spoiler, true)
   // Refused: both text and spoiler stay.
@@ -183,8 +195,9 @@ test('the Spoiler toggle sends spoiler: true, resets once posted, stays on after
   doings.spoiler(false)
   assert.equal(shown()?.spoiler, true)
   doings.out(false)
-  // Posted cleanly: spoiler resets to false with the text.
+  // Posted cleanly: retry still sends spoiler: true, then resets to false with the text.
   doings.post()
+  assert.deepEqual(sent[1], { body: 'The phantom Himmel scene', spoiler: true })
   await answer({ message: { ...MESSAGE.message, spoiler: true } })
   assert.deepEqual(shown(), {
     text: '',

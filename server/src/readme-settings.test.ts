@@ -28,12 +28,17 @@ function walkSource(dir: string): string[] {
   return files
 }
 
-function stripComments(code: string) {
-  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+// Single-pass strip of comments and string/template literals so `/*` inside a string or line
+// comment cannot mis-strip real code, and error text mentioning a setting cannot false-match.
+function stripCommentsAndStrings(code: string) {
+  return code.replace(
+    /\/\*[\s\S]*?\*\/|\/\/.*$|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gm,
+    ' ',
+  )
 }
 
 function matchesIn(code: string, pattern: RegExp): string[] {
-  return [...stripComments(code).matchAll(pattern)].map((match) => match[1])
+  return [...stripCommentsAndStrings(code).matchAll(pattern)].map((match) => match[1])
 }
 
 /** Names from `settings` that do not appear as whole tokens in `text`. */

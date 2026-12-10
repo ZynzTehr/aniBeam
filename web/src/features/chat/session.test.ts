@@ -832,6 +832,8 @@ test('on a new connection the room is joined first, and its newest page asked fo
 test('send() forwards spoiler: true; report() sends message:report, handles refusals, renews on token-expired, and times out to no-answer', async (t) => {
   const tick = clock(t)
   const { session: chat, sockets } = session(async (fresh) => (fresh ? 'fresh' : 'old'))
+  // Before start(), report() fails cleanly without throwing.
+  assert.deepEqual(await chat.report(7, 'other'), { error: 'no-answer' })
   chat.start()
   chat.room(ROOM(5))
   await settled()
@@ -852,6 +854,9 @@ test('send() forwards spoiler: true; report() sends message:report, handles refu
   socket.answers.push({ error: 'rate-limited', retryAfterMs: 42_000 })
   assert.deepEqual(await chat.report(7, 'spam'), { error: 'rate-limited', retryAfterMs: 42_000 })
 
+  socket.answers.push({ weird: true })
+  assert.deepEqual(await chat.report(7, 'other'), { error: 'server-error' })
+
   socket.answers.push({ error: 'token-expired' })
   assert.deepEqual(await chat.report(7, 'other'), { error: 'renewed' })
   assert.deepEqual(socket.sent.at(-1), { token: 'fresh' })
@@ -859,9 +864,16 @@ test('send() forwards spoiler: true; report() sends message:report, handles refu
   let timedOut: unknown = null
   void chat.report(7, 'other').then((given) => (timedOut = given))
   await settled()
-  tick(SEND_MS)
+  tick(SEND_MS - 1)
+  await settled()
+  assert.equal(timedOut, null, 'report timed out before SEND_MS')
+  tick(1)
   await settled()
   assert.deepEqual(timedOut, { error: 'no-answer' })
+
+  // After stop(), report() resolves no-answer.
+  chat.stop()
+  assert.deepEqual(await chat.report(7, 'other'), { error: 'no-answer' })
 })
 
 test('message:hidden reaches only listeners of the open room, and ignores other rooms or malformed payloads', async () => {
@@ -870,6 +882,8 @@ test('message:hidden reaches only listeners of the open room, and ignores other 
   const hidden6: number[] = []
   chat.start()
   chat.room(ROOM(5))
+  // Listener without optional hidden callback must not throw.
+  chat.listen(ROOM(5), { message: () => {}, joined: () => {} })
   chat.listen(ROOM(5), { message: () => {}, joined: () => {}, hidden: (id) => hidden5.push(id) })
   chat.listen(ROOM(6), { message: () => {}, joined: () => {}, hidden: (id) => hidden6.push(id) })
   await settled()
@@ -879,6 +893,9 @@ test('message:hidden reaches only listeners of the open room, and ignores other 
   socket.hide({ id: 99, roomKey: ROOM(6) })
   socket.hide({ id: 'bad', roomKey: ROOM(5) })
   socket.hide({ id: 0, roomKey: ROOM(5) })
+  socket.hide({ id: -3, roomKey: ROOM(5) })
+  socket.hide({ id: 1.5, roomKey: ROOM(5) })
+  socket.hide({ id: 50, roomKey: 123 })
   socket.hide(null)
   assert.deepEqual(hidden5, [42])
   assert.deepEqual(hidden6, [])
