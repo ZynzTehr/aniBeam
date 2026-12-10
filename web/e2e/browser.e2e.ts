@@ -671,3 +671,76 @@ test('landAll() lands every part still waiting below the first screen, so each s
     await browser.close()
   }
 })
+
+test('a browser lets the home page’s shatter load, unless told not to: then its file fails, as a dropped connection leaves it', async () => {
+  const browser = await Browser.open()
+  try {
+    const requests = await browser.watchRequests()
+    const shatter = () =>
+      requests.filter(({ url }) => /\/shatter(\.ts|-[\w-]+\.js)$/.test(new URL(url).pathname))
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    const on = await browser.waitFor(`document.querySelector('.ab-shatter')`, 15_000)
+    const loaded = shatter().map(({ error }) => error ?? 'loaded')
+    await browser.allowShatter(false)
+    const from = requests.length
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    assert.ok(
+      await browser.waitFor(
+        `performance.getEntriesByType('resource').some((entry) => /\\/shatter/.test(entry.name))`,
+        15_000,
+      ),
+      'the shatter’s file was never asked for',
+    )
+    // Chrome says why a request failed a moment after the page saw it fail.
+    const asked = () =>
+      requests
+        .slice(from)
+        .filter(({ url }) => /\/shatter(\.ts|-[\w-]+\.js)$/.test(new URL(url).pathname))
+    for (let i = 0; i < 100 && !(asked().length && asked().every(({ error }) => error)); i++)
+      await sleep(50)
+    const failed = asked().map(({ error }) => error)
+    assert.deepEqual(
+      {
+        on,
+        loaded,
+        failed,
+        layer: await browser.evaluate('Boolean(document.querySelector(".ab-shatter"))'),
+      },
+      { on: true, loaded: ['loaded'], failed: ['net::ERR_CONNECTION_REFUSED'], layer: false },
+    )
+  } finally {
+    await browser.close()
+  }
+})
+
+test('a request of the page’s own that Chrome holds as holdRequests is undone goes its way, never taken for one to AniList', async () => {
+  const browser = await Browser.open()
+  try {
+    await browser.load()
+    assert.ok(await browser.titlesShown())
+    for (let round = 0; round < 5; round++) {
+      // Held, then let go while the page asks for its own files, a stream of them over 300 ms:
+      // those Chrome pauses before it hears the narrower patterns must load, not come back as
+      // AniList's with no recording.
+      await browser.holdRequests(/never-asked-for/)
+      const asking = browser.evaluate(`(async () => {
+        const asked = []
+        const until = performance.now() + 300
+        for (let n = 0; performance.now() < until; n++) {
+          asked.push(fetch('/favicon.svg?round=${round}&n=' + n).then((answer) => answer.status, () => 0))
+          if (n % 10 === 9) await new Promise((resolve) => setTimeout(resolve, 1))
+        }
+        return (await Promise.all(asked)).filter((status) => status !== 200).length
+      })()`)
+      await sleep(100)
+      await browser.holdRequests(null)
+      assert.equal(await asking, 0, `round ${round}: files of the page’s own that failed`)
+    }
+    // A request with no recording would throw here, naming it.
+    assert.ok(await browser.waitFor('true'))
+  } finally {
+    await browser.close()
+  }
+})

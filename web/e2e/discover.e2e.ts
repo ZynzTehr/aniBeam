@@ -680,7 +680,8 @@ describe('desktop (1440x900)', () => {
       return null
     })
     try {
-      await browser.load()
+      // With the home page's shatter started, as a visitor meets the panels.
+      await browser.load({ shatter: 'started' })
       assert.ok(await browser.titlesShown(), 'trending and decade titles never appeared')
     } finally {
       await browser.rewriteAniList(null)
@@ -4158,7 +4159,7 @@ async function closeCardLeft() {
 
 describe('tablet (834x1112, iPad Pro 11" portrait) and up', () => {
   before(async () => {
-    await browser.load({ width: 834, height: 1112 })
+    await browser.load({ width: 834, height: 1112, shatter: 'started' })
     assert.ok(await browser.titlesShown())
   })
 
@@ -4909,6 +4910,14 @@ function reducedMotionChecks(askedOn: 'device' | 'site') {
     const movingTransitions = `document.getAnimations().filter((a) => /transform|width/.test(a.transitionProperty ?? '')).length`
     await browser.evaluate(`document.querySelector('#ab-trending').scrollIntoView(); true`)
     let at = await centerOf('.ab-grid .ab-link')
+    // The pointer is on the panel's link, not through it to the page behind (as it goes through a
+    // panel the home page's shatter shows under half): else nothing would be hovered to move.
+    assert.ok(
+      await browser.evaluate<boolean>(
+        `document.elementFromPoint(${at.x}, ${at.y})?.closest('.ab-link') === document.querySelector('.ab-grid .ab-link')`,
+      ),
+      'the pointer is not on the first panel’s link',
+    )
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at })
     await sleep(120)
     const onHover = await browser.evaluate<number>(movingTransitions)

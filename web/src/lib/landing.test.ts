@@ -62,6 +62,16 @@ test('keyboard focus lands a part at once, waiting or mid-slam', () => {
   assert.equal(landAfter('done', 'focused'), 'done')
 })
 
+test('a part the hero’s shatter takes is left out of the slam, whatever happens to it', () => {
+  // The shatter (see features/shatter) shows it as the scroll brings its shard in: found again,
+  // seen, focused or its slam ending, it stays the shatter's until the shatter hands it back.
+  for (const happening of ['found', 'seen', 'focused', 'played'] as const)
+    assert.equal(landAfter('morph', happening), 'morph', happening)
+  // Nor does it land as it shows, nor as a sliver that stays.
+  const entries = [seen(part(1, 'morph'), 1), seen(part(2, 'morph'), 0.05)]
+  assert.deepEqual([places(landingNow(entries)), places(slivers(entries))], [[], []])
+})
+
 test('a waiting part in view, but under 15% of it, is a sliver: it lands only if it stays', () => {
   const entries = [
     seen(part(3, 'wait'), 0.05),

@@ -92,7 +92,7 @@ function budgets() {
       Number(bytes.replaceAll('_', '')),
     ]),
   )
-  assert.equal(Object.keys(budget).length, 9, `BUDGET read as ${JSON.stringify(budget)}`)
+  assert.equal(Object.keys(budget).length, 10, `BUDGET read as ${JSON.stringify(budget)}`)
   return budget
 }
 
@@ -113,6 +113,7 @@ const PARTS: Record<string, string> = {
   'The chat, a file of its own': 'the chat',
   "The chat's CSS, a file of its own": 'the chat’s CSS',
   'The sign-in, a file of its own': 'the sign-in',
+  "The home page's shatter, a file of its own": 'the shatter',
   'Every other file': 'every other file',
 }
 

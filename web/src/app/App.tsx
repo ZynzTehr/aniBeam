@@ -31,6 +31,7 @@ import {
 import { PullMachine } from '../features/mood/PullMachine.tsx'
 import { isRateLimited } from '../lib/anilist.ts'
 import { focusOn, jumpTo, markPointerJumps } from '../lib/jumps.ts'
+import { useShatter } from '../features/shatter/load.ts'
 import { LANDING_PARTS, startLanding } from '../lib/landing.ts'
 import { refetchFailed } from '../lib/queryClient.ts'
 import {
@@ -396,6 +397,10 @@ export default function App() {
   useLayoutEffect(() => {
     if (arrival.current && (!onList || focusOn('ab-list', arrival.current))) arrival.current = null
   })
+
+  // The intro's cards break into trending's panels as the page scrolls (see features/shatter),
+  // wherever the intro shows, held still while a title's card or its notice covers the page.
+  useShatter(!searching && !onList, card !== null || missing !== null)
 
   // Search results take the intro's place at the top of the page; bring them into view.
   useEffect(() => {

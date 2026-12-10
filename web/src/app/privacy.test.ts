@@ -327,7 +327,14 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // with them gives the old SHA-256.
 // Then the crash screen's buttons starting under its words, as drawn, on a phone too, where the
 // phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
-const SITE_CSS = '91d0190c52db18b3aaa3d832b83467bd50c920e6bd75935934a0e9382196d757'
+// Then the home page's shatter (the user's pick of 2026-12-08): its layer hidden but for a screen
+// with motion allowed and no contrast theme, the fan's cards giving way to their shards, and the
+// panels it takes shown by its custom properties (the Shatter section of components.css).
+// Then the review's round 1: a panel the shatter shows under half lets the pointer through; then
+// trending's sound effect, ドン!, drawn over the shards.
+// Then round 2: that sound effect over the shards with its heading focused too, the heading then
+// a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
+const SITE_CSS = '76efc72039d3df2da094bc92ef9abca825442efe6cc856a335f15f67829d14e3'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) =>
@@ -916,21 +923,98 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then round 3: the line over the room's foot drawn over the room's focus ring, and the rest's
 // waiting frame forgotten only in its own callback: the chat 23,347 B and its CSS 3,457 B, within
 // their lines.
+// Then the home page's shatter, the user's pick of 2026-12-08 (the home-morph mockup's idea B), for
+// which the user OK'd raising each line it passes to its measure rounded up to the next 50 B, and a
+// line of its own for its file at its measure rounded up the same way. First the slam leaving out
+// the panels the shatter takes (lib/landing.ts's "morph"), with a part handed back watched afresh:
+// the JS every visit loads 95,448 B, 189 B more, within its 95,450 B. Then the shatter itself, in a
+// file of its own (features/shatter/shatter.ts) that a loader every visit holds (load.ts) loads
+// once the page has loaded and the browser is idle, where the intro shows, never for reduced motion,
+// a contrast theme or a Tab, with each fan card and trending panel marked with its title's id: the
+// JS every visit loads 95,716 B, 268 B more, so 95,750 B (the loader's call alone weighed 109 B;
+// with chat off 95,542 B). Its file 4,821 B, so a line of 4,850 B. Its rules in the site's
+// stylesheet, in the motion gate, on a screen, with no contrast theme: the CSS 13,362 B, 106 B more,
+// so 13,400 B. The shards' own look is written in its code, so it has no stylesheet of its own.
+// Then its cards matched to the panels by title id (a card whose title has no panel fading its
+// shards): its file 4,887 B, 66 B more, so 4,900 B, the first 50 B step over it.
+// Then the covers its shards turn into asked for only once the page scrolls, and a shard waiting
+// over its panel until the panel's cover has come: its file 5,121 B, 234 B more, so 5,150 B.
+// Then a shard's face with no picture holding no <img>, and a picture that fails hidden, as every
+// cover is: its file 5,128 B, within its line.
+// Then the review's round 1 (the coordinator's go-ahead for raises to each measure, rounded up to
+// the next 50 B): first, shards that fly straight to every panel in the first row, which lands
+// together, and a rising shard kept below its panel's top as it turns: 5,223 B, 95 B more, so
+// 5,250 B.
+// Then a panel landed before the shatter plans again staying landed from where the page is down,
+// and one no shard takes any more handed back whole: 5,323 B, 100 B more, so 5,350 B.
+// Then a shard's wait for its panel's cover ended after a second, or as the page passes where the
+// panel lands: 5,382 B, 59 B more, so 5,400 B.
+// Then focus that isn't Tab's, on a panel the shatter holds, ending it as Tab does, heard by the
+// loader (load.ts): the JS every visit loads 95,686 B, as Brotli packs it, within its 95,750 B;
+// with chat off 95,428 B.
+// Then a panel the shatter shows under half letting the pointer through (--shatter-pe): its file
+// 5,404 B, 22 B more, so 5,450 B; the CSS 13,369 B, 7 B more, within its 13,400 B.
+// Then each shard arriving over its panel's middle by 95% of its flight, and faded by then: its
+// file 5,444 B, within its line.
+// Then trending's sound effect, ドン!, drawn over the shards (#ab-trending > span at z-index 11 in
+// the shatter's motion gate): the CSS 13,408 B, 39 B more, so 13,450 B (was 13,400 B).
+// Then whatever goes wrong inside the shatter leaving the page as it is without it, every panel
+// whole: its file 5,490 B, 46 B more, so 5,500 B. (A guard in the loader too weighed 123 B more
+// on every visit, so the shatter's own file guards all it does to the page, and the loader none.)
+// Then each plan letting go of the last plan's shards' pictures: its file 5,554 B, 64 B more, so
+// 5,600 B.
+// Then planning again only for a change to the cards, the panels or whether it holds one, not as
+// the slam lands the panels it handed back: 5,525 B, within its line.
+// Then a frame it asked for before it ends drawing nothing after: 5,532 B, within its line.
+// Then planned again once a panel's picture comes in changed (its banner swapped in from 900px):
+// 5,600 B, its line exactly.
+// Then Tab heard wherever the visitor is (My List too), as the README says, not only while the
+// intro shows: the loader's listener at its file's top. The JS every visit loads 95,762 B, 76 B
+// more, so 95,800 B (was 95,750 B); with chat off 95,608 B.
+// Then motion and contrast themes heard all the while the shatter runs, past the panels too: its
+// file 5,565 B, as Brotli packs it, within its line.
+// Then its observers watching only the intro, trending's section and the header, so the page below
+// changing calls none of them back: 5,590 B, within its line.
+// Then the burst sized to the fan's box by its tips at their largest: 5,585 B, within its line.
+// Then each piece thrown as the cards crack no further than keeps it off the intro's words and
+// buttons all the way out (at 1100px a bottom piece crossed a button): 5,712 B, 127 B more, so
+// 5,750 B (was 5,600 B).
+// Then focus on a panel landed whole keeping that one shown for good, the shatter going on, where
+// any focus on a panel it held ended it: its file 5,754 B, 42 B more, so 5,800 B (was 5,750 B).
+// The loader's part of it brings the JS every visit loads to 95,790 B, within its line.
+// Then a shard planned again while it waits for its panel's cover waiting out the same second,
+// and taking over the picture it turns into if that is in: its file 5,829 B, 75 B more, so
+// 5,850 B (was 5,800 B).
+// Then each plan letting go of every picture the last listened to (a panel's the page replaced
+// too), and a panel landed before a plan kept landed down to where it landed then: 5,844 B,
+// within its line.
+// Then a first-row panel's slam starting only where its shard, coming in across, is over it,
+// so it never shows with its shard off it (the wide splash panel at 1440px did): 5,940 B, 96 B
+// more, so 5,950 B (was 5,850 B).
+// Then round 3: a panel kept by focus leaving every other panel its own piece: 5,939 B.
+// Then a panel landed before the page is laid out anew (the window wider or narrower, a phone
+// turned) landing where the new layout has it, not where it landed in the old: 6,009 B, 70 B
+// more, so 6,050 B (was 5,950 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_450,
-  'the CSS': 13_300,
+  'the JS every visit loads': 95_800,
+  'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
   'the chat': 23_400,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
+  'the shatter': 6_050,
   'every other file': 500,
 }
 
 // My List's page, a file of its own (see features/list/page.ts), weighed apart from the samples.
 const LIST_PAGE = 'src/features/list/ListPage.tsx'
+
+// The intro's shatter, a file of its own (see features/shatter/load.ts), loaded once the page has
+// loaded, where the intro shows.
+const SHATTER = 'src/features/shatter/shatter.ts'
 
 // The mood scoring, a file of its own (see features/mood/loadScoring.ts): scoring.ts and the
 // scoring it hands Discover's machine by import(), score.ts and the mood map, weighed apart too.
@@ -986,6 +1070,7 @@ test('the production bundle stays within its byte budget', () => {
     'the chat': 0,
     'the chat’s CSS': 0,
     'the sign-in': 0,
+    'the shatter': 0,
     'every other file': 0,
   }
   // My List's page is loaded only when needed, or once the browser is idle after the list holds a
@@ -1054,6 +1139,29 @@ test('the production bundle stays within its byte budget', () => {
     ],
     `the sign-in must be one file of its own, Firebase in it, loaded by chat's when asked for, with no stylesheet: ${SIGN_IN}`,
   )
+  // The shatter loads once the page has loaded, never with every visit, in a file of its own, which
+  // holds none of the samples, with no stylesheet: its shards' look is written in its code, and
+  // what the site's own stylesheet holds of it is a few rules in its motion gate.
+  const shatter = chunks.filter((chunk) => chunk.moduleIds.map(fromWeb).includes(SHATTER))
+  assert.deepEqual(
+    shatter.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+      'loaded by the code every visit loads': everyVisit(output).some((file) =>
+        file.dynamicImports.includes(chunk.fileName),
+      ),
+    })),
+    [
+      {
+        everyVisit: false,
+        samples: false,
+        css: 0,
+        'loaded by the code every visit loads': true,
+      },
+    ],
+    `the shatter must be one file of its own, loaded only when needed, with no stylesheet: ${SHATTER}`,
+  )
   const chatCss = cssOf(chat[0])
   for (const file of output) {
     if (file.type === 'chunk')
@@ -1068,9 +1176,11 @@ test('the production bundle stays within its byte budget', () => {
                 ? 'the chat'
                 : signIn.includes(file)
                   ? 'the sign-in'
-                  : 'the JS loaded only when needed'
+                  : shatter.includes(file)
+                    ? 'the shatter'
+                    : 'the JS loaded only when needed'
       ] += brotli(
-        loaded.has(file.fileName) || chat.includes(file)
+        loaded.has(file.fileName) || chat.includes(file) || shatter.includes(file)
           ? namesAlike(file.code, output)
           : file.code,
       )
@@ -1091,7 +1201,8 @@ test('the production bundle stays within its byte budget', () => {
       sizes['every other file'] > 200 &&
       sizes['the chat'] > 200 &&
       sizes['the chat’s CSS'] > 200 &&
-      sizes['the sign-in'] > 20_000,
+      sizes['the sign-in'] > 20_000 &&
+      sizes['the shatter'] > 1_000,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
   // And the names it writes alike must be found: the code every visit loads names the chat's file
