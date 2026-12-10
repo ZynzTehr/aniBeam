@@ -435,7 +435,7 @@ export function ChatScene({
             <Composer
               key={room}
               name={roomName(room)}
-              send={(body) => session.send(roomKey(media.id, room), body)}
+              send={(body, spoiler) => session.send(roomKey(media.id, room), body, spoiler)}
               out={link.line !== null}
             />
           ) : (

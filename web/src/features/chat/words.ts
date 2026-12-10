@@ -55,10 +55,12 @@ export const WORDS = {
   // count, and its line over the room's foot.
   message: 'Message',
   sayAbout: (room: string) => `Say something about ${room}`,
+  spoilerAbout: (room: string) => `Spoiler about ${room}`,
   post: 'Post',
   count: (count: number) => `${count} / 500`,
   sending: 'Sending…',
   postWait: (seconds: number) => `Slow down: you can post again in ${seconds} s.`,
+  reportWait: (seconds: number) => `Slow down: you can report again in ${seconds} s.`,
   noAnswer: 'This may not have posted. Check the list before you send it again.',
   /** Once chat renewed a sign-in that ended, and connected again, the text kept. */
   signedInAgain: 'Signed in again. Send it once more.',
@@ -106,10 +108,18 @@ export const WORDS = {
   heard: (handle: string, body: string) => `${handle}: ${body}`,
   heardSpoiler: (handle: string) => `${handle} posted a spoiler`,
 
-  // In a message: a spoiler, its words not on the page, and as screen readers hear it in place of
-  // its sender and time; and its time (D18), as history.ts's timeOf writes it.
+  // In a message: a spoiler, its words not on the page until Show (fixed choice 18); report
+  // controls and status lines (D18, user sign-off 2026-12-10); and its time as history.ts writes.
   spoiler: 'Spoiler',
+  spoilerCover: 'Spoiler. Tap to show',
   spoilerPosted: (handle: string, time: string) => `${handle} posted a spoiler, ${time}`,
+  reportMessage: (handle: string) => `Report ${handle}’s message`,
+  reportFor: 'Report for:',
+  reasons: { spoiler: 'Spoiler', abuse: 'Abuse', spam: 'Spam', other: 'Other' },
+  signInShort: 'Sign in',
+  reported: 'Reported. Thank you.',
+  reportAgain: 'Signed in again. Try your report once more.',
+  hidden: 'A message here was hidden after reports.',
   now: 'now',
   minutes: (minutes: number) => `${minutes} min`,
   hours: (hours: number) => `${hours} h`,

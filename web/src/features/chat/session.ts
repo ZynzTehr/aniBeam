@@ -34,6 +34,7 @@
 // so the composer can ask for it to be sent once more.
 
 import { isMessage, type Message } from './history.ts'
+import type { ReportReason } from './report.ts'
 import type { Refusal } from './words.ts'
 
 /** A join's or a leave's answer, as the chat server sends it (server/src/sockets/rooms.ts). */
@@ -59,14 +60,17 @@ export interface RoomSocket {
   readonly active: boolean
   /** connect_error's payload is an Error, its message the refusal's code; disconnect's, why. */
   on(
-    event: 'connect' | 'disconnect' | 'connect_error' | 'message:new',
+    event: 'connect' | 'disconnect' | 'connect_error' | 'message:new' | 'message:hidden',
     listener: (payload?: unknown) => void,
   ): unknown
   connect(): unknown
   disconnect(): unknown
   /** The event sent, its answer awaited for at most `ms`, or refused as the socket drops. */
   timeout(ms: number): {
-    emitWithAck(event: 'join' | 'leave' | 'message:send', payload: object): Promise<unknown>
+    emitWithAck(
+      event: 'join' | 'leave' | 'message:send' | 'message:report',
+      payload: object,
+    ): Promise<unknown>
   }
 }
 
@@ -79,6 +83,8 @@ export interface RoomListener {
   message(message: Message, own?: boolean): void
   /** The room's join answered, on a connection: what came before it may be missing. */
   joined(): void
+  /** A message in the room hidden after reports (message:hidden). */
+  hidden?(id: number): void
 }
 
 /** How long a join or a leave waits for its answer before the session stops waiting. */
@@ -100,6 +106,9 @@ export const SEND_MS = 10_000
  * once more.
  */
 export type Sent = { message: Message } | Refusal
+
+/** A report's answer: accepted, or why not by its code, 'no-answer', or 'renewed'. */
+export type Reported = { ok: true } | Refusal
 
 /** The waits before trying again after each refusal in a row, the last for every one after. */
 export const RETRY_MS = [2_000, 4_000, 8_000, 16_000, 30_000]
@@ -252,6 +261,30 @@ export function chatSession(
     }
   }
 
+  // Refused token-expired: reconnect with a fresh token and resolve 'renewed' once back signed in.
+  const renewing = (made: RoomSocket) =>
+    new Promise<Refusal>((resolve) => {
+      const done = (signedIn: boolean) => {
+        clearTimeout(late)
+        back.delete(done)
+        resolve({ error: signedIn ? 'renewed' : 'token-expired' })
+      }
+      const late = setTimeout(() => done(false), ANSWER_MS)
+      back.add(done)
+      again(made)
+    })
+
+  // Refused ack from message:send or message:report: renew on token-expired, else return its code.
+  const refused = (
+    made: RoomSocket,
+    error: unknown,
+    retryAfterMs: unknown,
+  ): Promise<Refusal> | Refusal => {
+    if (typeof error !== 'string') return { error: 'server-error' }
+    if (error === 'token-expired' && socket === made) return renewing(made)
+    return typeof retryAfterMs === 'number' ? { error, retryAfterMs } : { error }
+  }
+
   return {
     /** Opens the socket, once: started again before stop(), it does nothing. */
     start() {
@@ -316,6 +349,19 @@ export function chatSession(
         if (socket !== made || !isMessage(message) || message.roomKey !== wanted) return
         for (const listener of listeners.get(message.roomKey) ?? []) listener.message(message)
       })
+      made.on('message:hidden', (payload) => {
+        if (socket !== made || !payload || typeof payload !== 'object') return
+        const { id, roomKey } = payload as Record<string, unknown>
+        if (
+          typeof id !== 'number' ||
+          !Number.isInteger(id) ||
+          id <= 0 ||
+          typeof roomKey !== 'string' ||
+          roomKey !== wanted
+        )
+          return
+        for (const listener of listeners.get(roomKey) ?? []) listener.hidden?.(id)
+      })
       made.connect()
     },
     /** Closes the socket, once: stopped again, or before start(), it does nothing. */
@@ -365,12 +411,12 @@ export function chatSession(
      * 'renewed' once it is back signed in, or token-expired if it comes back signed out, or isn't
      * back within ANSWER_MS.
      */
-    send(roomKey: string, body: string): Promise<Sent> {
+    send(roomKey: string, body: string, spoiler = false): Promise<Sent> {
       const made = socket
       if (!made) return Promise.resolve({ error: 'no-answer' })
       return made
         .timeout(SEND_MS)
-        .emitWithAck('message:send', { roomKey, body, spoiler: false })
+        .emitWithAck('message:send', { roomKey, body, spoiler })
         .then(
           (answer) => {
             const { message, error, retryAfterMs } = (answer ?? {}) as Record<string, unknown>
@@ -380,19 +426,26 @@ export function chatSession(
                   listener.message(message, true)
               return { message }
             }
-            if (typeof error !== 'string') return { error: 'server-error' }
-            if (error === 'token-expired' && socket === made)
-              return new Promise<Sent>((resolve) => {
-                const done = (signedIn: boolean) => {
-                  clearTimeout(late)
-                  back.delete(done)
-                  resolve({ error: signedIn ? 'renewed' : error })
-                }
-                const late = setTimeout(() => done(false), ANSWER_MS)
-                back.add(done)
-                again(made)
-              })
-            return typeof retryAfterMs === 'number' ? { error, retryAfterMs } : { error }
+            return refused(made, error, retryAfterMs)
+          },
+          () => ({ error: 'no-answer' }),
+        )
+    },
+    /**
+     * Reports message `id` for `reason`, once: accepted, or why not. Refused token-expired, the
+     * socket connects again with a fresh token and resolves 'renewed' once back signed in.
+     */
+    report(id: number, reason: ReportReason): Promise<Reported> {
+      const made = socket
+      if (!made) return Promise.resolve({ error: 'no-answer' })
+      return made
+        .timeout(SEND_MS)
+        .emitWithAck('message:report', { id, reason })
+        .then(
+          (answer) => {
+            const { ok, error, retryAfterMs } = (answer ?? {}) as Record<string, unknown>
+            if (ok === true) return { ok: true }
+            return refused(made, error, retryAfterMs)
           },
           () => ({ error: 'no-answer' }),
         )

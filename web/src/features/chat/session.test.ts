@@ -58,6 +58,9 @@ class FakeSocket implements RoomSocket {
   send(message: unknown) {
     this.#emit('message:new', message)
   }
+  hide(payload: unknown) {
+    this.#emit('message:hidden', payload)
+  }
   connect() {
     if (this.connected || this.#waiting) return
     this.active = true
@@ -127,12 +130,25 @@ class FakeSocket implements RoomSocket {
   timeout(ms: number) {
     return {
       emitWithAck: (
-        event: 'join' | 'leave' | 'message:send',
-        { roomKey, body }: { roomKey?: string; body?: string },
+        event: 'join' | 'leave' | 'message:send' | 'message:report',
+        {
+          roomKey,
+          body,
+          spoiler,
+          id,
+          reason,
+        }: { roomKey?: string; body?: string; spoiler?: boolean; id?: number; reason?: string },
       ) =>
         new Promise<unknown>((resolve, reject) => {
           if (event === 'message:send') {
-            this.log.push(`send ${roomKey} ${body}`)
+            this.log.push(`send ${roomKey} ${body}${spoiler ? ' [spoiler]' : ''}`)
+            const answer = this.answers.shift()
+            if (answer) setImmediate(() => resolve(answer))
+            else setTimeout(() => reject(new Error('operation has timed out')), ms)
+            return
+          }
+          if (event === 'message:report') {
+            this.log.push(`report ${id} ${reason}`)
             const answer = this.answers.shift()
             if (answer) setImmediate(() => resolve(answer))
             else setTimeout(() => reject(new Error('operation has timed out')), ms)
@@ -811,4 +827,59 @@ test('on a new connection the room is joined first, and its newest page asked fo
   await settled()
   assert.deepEqual(log, ['connect', `join ${ROOM(3)}`, `answered join ${ROOM(3)}`, 'fetch'])
   room.stop()
+})
+
+test('send() forwards spoiler: true; report() sends message:report, handles refusals, renews on token-expired, and times out to no-answer', async (t) => {
+  const tick = clock(t)
+  const { session: chat, sockets } = session(async (fresh) => (fresh ? 'fresh' : 'old'))
+  chat.start()
+  chat.room(ROOM(5))
+  await settled()
+  const [socket] = sockets
+
+  socket.answers.push({ ok: true, message: { ...message(7, ROOM(5)), spoiler: true } })
+  const sent = await chat.send(ROOM(5), 'the twist', true)
+  assert.ok('message' in sent && sent.message.spoiler === true)
+  assert.ok(socket.log.includes(`send ${ROOM(5)} the twist [spoiler]`))
+
+  socket.answers.push({ ok: true })
+  assert.deepEqual(await chat.report(7, 'spoiler'), { ok: true })
+  assert.ok(socket.log.includes('report 7 spoiler'))
+
+  socket.answers.push({ error: 'cannot-report-own' })
+  assert.deepEqual(await chat.report(7, 'abuse'), { error: 'cannot-report-own' })
+
+  socket.answers.push({ error: 'rate-limited', retryAfterMs: 42_000 })
+  assert.deepEqual(await chat.report(7, 'spam'), { error: 'rate-limited', retryAfterMs: 42_000 })
+
+  socket.answers.push({ error: 'token-expired' })
+  assert.deepEqual(await chat.report(7, 'other'), { error: 'renewed' })
+  assert.deepEqual(socket.sent.at(-1), { token: 'fresh' })
+
+  let timedOut: unknown = null
+  void chat.report(7, 'other').then((given) => (timedOut = given))
+  await settled()
+  tick(SEND_MS)
+  await settled()
+  assert.deepEqual(timedOut, { error: 'no-answer' })
+})
+
+test('message:hidden reaches only listeners of the open room, and ignores other rooms or malformed payloads', async () => {
+  const { session: chat, sockets } = session()
+  const hidden5: number[] = []
+  const hidden6: number[] = []
+  chat.start()
+  chat.room(ROOM(5))
+  chat.listen(ROOM(5), { message: () => {}, joined: () => {}, hidden: (id) => hidden5.push(id) })
+  chat.listen(ROOM(6), { message: () => {}, joined: () => {}, hidden: (id) => hidden6.push(id) })
+  await settled()
+  const [socket] = sockets
+
+  socket.hide({ id: 42, roomKey: ROOM(5) })
+  socket.hide({ id: 99, roomKey: ROOM(6) })
+  socket.hide({ id: 'bad', roomKey: ROOM(5) })
+  socket.hide({ id: 0, roomKey: ROOM(5) })
+  socket.hide(null)
+  assert.deepEqual(hidden5, [42])
+  assert.deepEqual(hidden6, [])
 })

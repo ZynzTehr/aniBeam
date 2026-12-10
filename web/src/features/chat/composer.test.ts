@@ -13,12 +13,12 @@ const settled = () => new Promise((resolve) => setImmediate(resolve))
  * sent, and what it showed last.
  */
 function composerWith() {
-  const sent: string[] = []
+  const sent: { body: string; spoiler: boolean }[] = []
   const held: ((answer: Sent) => void)[] = []
   const shown: { last: Posting | null } = { last: null }
   const doings = composer(
-    (body) => {
-      sent.push(body)
+    (body, spoiler = false) => {
+      sent.push({ body, spoiler })
       return new Promise((resolve) => held.push(resolve))
     },
     (posting) => (shown.last = posting),
@@ -26,6 +26,7 @@ function composerWith() {
   return {
     doings,
     sent,
+    bodies: () => sent.map(({ body }) => body),
     shown: () => shown.last,
     answer: async (answer: Sent) => {
       held.shift()?.(answer)
@@ -72,23 +73,24 @@ test('Enter sends; Shift and Enter, any other key, and an Enter that picks an in
 test('the composer counts as the server does, in code points once trimmed: 500 emoji fit, 501 don’t', () => {
   assert.equal(lengthOf('🎉'.repeat(MOST)), 500)
   assert.equal(lengthOf(`  ${'é'.repeat(3)}\n`), 3)
-  const { doings, sent } = composerWith()
+  const { doings, bodies } = composerWith()
   doings.type('🎉'.repeat(501))
   doings.post()
   doings.type('   \n ')
   doings.post()
-  assert.deepEqual(sent, [], 'a message over 500, or of spaces alone, was sent')
+  assert.deepEqual(bodies(), [], 'a message over 500, or of spaces alone, was sent')
   doings.type('🎉'.repeat(500))
   doings.post()
-  assert.deepEqual(sent, ['🎉'.repeat(500)])
+  assert.deepEqual(bodies(), ['🎉'.repeat(500)])
 })
 
 test('a message is sent trimmed, once, saying Sending until the answer; posted, the text goes', async () => {
-  const { doings, sent, shown, answer } = composerWith()
+  const { doings, bodies, shown, answer } = composerWith()
   doings.type('  Episode 5 was beautiful\n')
   doings.post()
   assert.deepEqual(shown(), {
     text: '  Episode 5 was beautiful\n',
+    spoiler: false,
     sending: true,
     said: null,
     wait: 0,
@@ -96,9 +98,16 @@ test('a message is sent trimmed, once, saying Sending until the answer; posted, 
   })
   // Pressed again while the first is under way: nothing.
   doings.post()
-  assert.deepEqual(sent, ['Episode 5 was beautiful'])
+  assert.deepEqual(bodies(), ['Episode 5 was beautiful'])
   await answer(MESSAGE)
-  assert.deepEqual(shown(), { text: '', sending: false, said: null, wait: 0, out: false })
+  assert.deepEqual(shown(), {
+    text: '',
+    spoiler: false,
+    sending: false,
+    said: null,
+    wait: 0,
+    out: false,
+  })
 })
 
 test('a refusal keeps the text, says why, and sends nothing more by itself; a send with no answer, or one to send once more after a sign-in renewed, the same', async () => {
@@ -114,20 +123,28 @@ test('a refusal keeps the text, says why, and sends nothing more by itself; a se
     doings.type('that ending')
     doings.post()
     await answer(said)
-    assert.deepEqual(shown(), { text: 'that ending', sending: false, said, wait: 0, out: false })
+    assert.deepEqual(shown(), {
+      text: 'that ending',
+      spoiler: false,
+      sending: false,
+      said,
+      wait: 0,
+      out: false,
+    })
   }
   assert.equal(sent.length, 6, 'a refusal or no answer was sent again')
 })
 
 test('while the socket is out, as Reconnecting shows, the text stays as it is and nothing sends; back, Post sends it', async () => {
-  const { doings, sent, shown, answer } = composerWith()
+  const { doings, bodies, shown, answer } = composerWith()
   doings.type('half a tho')
   doings.out(true)
   doings.type('half a thought')
   doings.post()
-  assert.deepEqual(sent, [], 'it sent while the socket was out')
+  assert.deepEqual(bodies(), [], 'it sent while the socket was out')
   assert.deepEqual(shown(), {
     text: 'half a tho',
+    spoiler: false,
     sending: false,
     said: null,
     wait: 0,
@@ -136,9 +153,47 @@ test('while the socket is out, as Reconnecting shows, the text stays as it is an
   doings.out(false)
   doings.type('half a thought')
   doings.post()
-  assert.deepEqual(sent, ['half a thought'])
+  assert.deepEqual(bodies(), ['half a thought'])
   await answer(MESSAGE)
-  assert.deepEqual(shown(), { text: '', sending: false, said: null, wait: 0, out: false })
+  assert.deepEqual(shown(), {
+    text: '',
+    spoiler: false,
+    sending: false,
+    said: null,
+    wait: 0,
+    out: false,
+  })
+})
+
+test('the Spoiler toggle sends spoiler: true, resets once posted, stays on after a refusal, and waits while sending or out', async () => {
+  const { doings, sent, shown, answer } = composerWith()
+  doings.type('The phantom Himmel scene')
+  doings.spoiler(true)
+  assert.equal(shown()?.spoiler, true)
+  // Refused: both text and spoiler stay.
+  doings.post()
+  assert.deepEqual(sent, [{ body: 'The phantom Himmel scene', spoiler: true }])
+  // Locked while sending.
+  doings.spoiler(false)
+  assert.equal(shown()?.spoiler, true)
+  await answer({ error: 'message-blocked' })
+  assert.equal(shown()?.spoiler, true)
+  // Locked while out.
+  doings.out(true)
+  doings.spoiler(false)
+  assert.equal(shown()?.spoiler, true)
+  doings.out(false)
+  // Posted cleanly: spoiler resets to false with the text.
+  doings.post()
+  await answer({ message: { ...MESSAGE.message, spoiler: true } })
+  assert.deepEqual(shown(), {
+    text: '',
+    spoiler: false,
+    sending: false,
+    said: null,
+    wait: 0,
+    out: false,
+  })
 })
 
 test('a send refused token-expired, once chat has signed in again, says to send it once more; one whose sign-in it couldn’t renew, to sign in again', () => {
@@ -159,12 +214,13 @@ function clock(t: TestContext) {
 
 test('a limit’s refusal counts its seconds down, Post waiting until 0, then sends again', async (t) => {
   const tick = clock(t)
-  const { doings, sent, shown, answer } = composerWith()
+  const { doings, bodies, shown, answer } = composerWith()
   doings.type('sixth')
   doings.post()
   await answer({ error: 'rate-limited', retryAfterMs: 4_200 })
   assert.deepEqual(shown(), {
     text: 'sixth',
+    spoiler: false,
     sending: false,
     said: { error: 'rate-limited', retryAfterMs: 4_200 },
     wait: 5,
@@ -178,9 +234,9 @@ test('a limit’s refusal counts its seconds down, Post waiting until 0, then se
   }
   assert.deepEqual(waits, [4, 3, 2, 1, 0])
   assert.equal(shown()?.said, null, 'the limit’s line stayed once its wait was over')
-  assert.deepEqual(sent, ['sixth'], 'Post sent while the limit had seconds left')
+  assert.deepEqual(bodies(), ['sixth'], 'Post sent while the limit had seconds left')
   doings.post()
-  assert.deepEqual(sent, ['sixth', 'sixth'])
+  assert.deepEqual(bodies(), ['sixth', 'sixth'])
   await answer(MESSAGE)
   doings.stop()
 })

@@ -30,6 +30,7 @@ export function Composer({
 }) {
   const [posting, setPosting] = useState<Posting>({
     text: '',
+    spoiler: false,
     sending: false,
     said: null,
     wait: 0,

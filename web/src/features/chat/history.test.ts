@@ -490,3 +490,38 @@ test('a room opened with the socket connected asks for its first page once its j
   mock.timers.tick(JOIN_MS)
   assert.equal(closed.asked.length, 0, 'a closed room asked')
 })
+
+test('hide(id) replaces a shown message in place with no body, prevents live or in-flight resurrection, and catch-up removes it', async () => {
+  const { fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  await answer(range(1, 3))
+
+  // Hide message 2 in place: keeps its slot as hidden, clears its body and spoiler flag.
+  room.hide(2)
+  assert.deepEqual(
+    state!.messages.map(({ id, body, hidden }) => ({ id, body, hidden: Boolean(hidden) })),
+    [
+      { id: 1, body: 'message 1', hidden: false },
+      { id: 2, body: '', hidden: true },
+      { id: 3, body: 'message 3', hidden: false },
+    ],
+  )
+
+  // A live copy of an already-hidden message is ignored and never brings its words back.
+  assert.equal(room.live(message(2)), false)
+  assert.equal(state!.messages.find(({ id }) => id === 2)?.hidden, true)
+
+  // Hiding an unknown id does nothing to the shown list, and still blocks a late live copy.
+  const before = state!.messages
+  room.hide(4)
+  assert.equal(state!.messages, before)
+  assert.equal(room.live(message(4)), false)
+
+  // Reconnect catch-up: server omits 2, so the hidden tombstone is pruned cleanly; even a stale
+  // page still carrying 2 cannot resurrect it.
+  room.joined()
+  await answer([message(1), message(2), message(3)])
+  assert.deepEqual(ids(state!.messages), [1, 3])
+  room.stop()
+})

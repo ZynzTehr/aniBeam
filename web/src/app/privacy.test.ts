@@ -995,6 +995,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then a panel landed before the page is laid out anew (the window wider or narrower, a phone
 // turned) landing where the new layout has it, not where it landed in the old: 6,009 B, 70 B
 // more, so 6,050 B (was 5,950 B).
+// Then Phase 7's PR 5 (the user's mockup sign-off of 2026-12-10, allowing raises to the chat's
+// lines to their measure rounded up to the next 50 B, the JS every visit loads and site CSS
+// unchanged): first the core logic for spoilers and reports (composer spoiler flag, session
+// report() and message:hidden, roomStore hide() with no-resurrection, report reasons copy and
+// approved words): the chat 23,720 B, 373 B more, so 23,750 B. The JS every visit loads and site
+// CSS are unchanged.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -1002,7 +1008,7 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_400,
+  'the chat': 23_750,
   'the chat’s CSS': 3_500,
   'the sign-in': 24_750,
   'the shatter': 6_050,
