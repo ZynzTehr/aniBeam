@@ -3773,9 +3773,19 @@ const twoFrames = (on: Browser = browser) =>
   )
 
 /**
+ * Three animation frames: frame 1 lets ResizeObserver fire after the first rAF and queue
+ * sectionNav's evaluate() for frame 2; frame 2's own rAF runs before evaluate() clears settle;
+ * frame 3 resolves strictly after evaluate() has cleared settle.
+ */
+const threeFrames = (on: Browser = browser) =>
+  on.evaluate(
+    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))',
+  )
+
+/**
  * Waits for a fresh search naming `word` to finish loading (past its skeleton cards) and settle
- * through sectionNav's ResizeObserver on main (frame 1) and the evaluate frame that clears settle
- * (frame 2), so a scroll down right after is never absorbed as a layout-change settle.
+ * past sectionNav's ResizeObserver + evaluate() pass, so a scroll down right after is never
+ * absorbed as a layout-change settle.
  */
 async function searchedFor(word: string, message: string) {
   assert.ok(
@@ -3784,9 +3794,7 @@ async function searchedFor(word: string, message: string) {
     ),
     message,
   )
-  await browser.evaluate(
-    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))',
-  )
+  await threeFrames()
 }
 
 test('on a phone the search bubble grows down over the page a row at a time as a long title is typed, keystroke by keystroke, up to three rows, then scrolls a whole row at a time; the header stays one 78px row and nothing else moves', async () => {
@@ -3968,8 +3976,17 @@ test('on a touch screen, putting the keyboard away without its Search key, as An
       mobile: true,
     })
   const keyboard = async (up: boolean) => {
-    await screen(up ? 480 : PHONE.height)
-    await twoFrames()
+    const height = up ? 480 : PHONE.height
+    await screen(height)
+    assert.ok(
+      await browser.waitFor(
+        `window.innerHeight === ${height} && Math.round(window.visualViewport.height) === ${height}`,
+      ),
+      `the screen never reached ${height}px`,
+    )
+    // Changing the screen height triggers window resize and main's ResizeObserver; wait past
+    // sectionNav's settle pass before scrolling down.
+    await threeFrames()
   }
   const seen: Record<string, unknown> = {}
   try {
