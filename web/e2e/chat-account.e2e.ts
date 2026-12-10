@@ -189,11 +189,9 @@ const offline = (off: boolean) =>
 test('Sign out connects the socket again with no token, the composer goes, and focus goes to Sign in to post', async () => {
   const from = made.length
   await signedIn('rin')
-  assert.ok(
-    await poll(
-      async () => JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
-      5000,
-    ),
+  assert.deepEqual(
+    openSockets(from),
+    [{ token: true }],
     `the signed-in socket sent no token: ${JSON.stringify(openSockets(from))}`,
   )
   const signedInSockets = made.slice(from).filter((id) => connects.get(id)?.includes('"token"'))
@@ -250,11 +248,9 @@ test('Sign out connects the socket again with no token, the composer goes, and f
 test('signed out in another tab of this browser, the socket connects again with no token, the composer goes, and focus in it goes to Sign in to post', async () => {
   const from = made.length
   await signedIn('sou')
-  assert.ok(
-    await poll(
-      async () => JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
-      5000,
-    ),
+  assert.deepEqual(
+    openSockets(from),
+    [{ token: true }],
     `the signed-in socket sent no token: ${JSON.stringify(openSockets(from))}`,
   )
   const signedInSockets = made.slice(from).filter((id) => connects.get(id)?.includes('"token"'))
@@ -286,9 +282,26 @@ test('signed out in another tab of this browser, the socket connects again with 
 })
 
 test('a socket the server ends while signed in connects again still signed in, and posts', async () => {
+  const from = made.length
   await signedIn('kei')
+  const before = made.slice(from).filter((id) => !closed.has(id))
+  assert.equal(
+    before.length,
+    1,
+    `expected 1 open socket before drop: ${JSON.stringify(openSockets(from))}`,
+  )
   assert.ok((await server.drop('server')) >= 1, 'no socket to drop')
-  assert.ok(await browser.waitFor(`!(${LIVE})`, 5000), 'the room never saw its socket end')
+  // session.ts reconnects with 0 ms delay on io server disconnect, so data-live can return before
+  // waitFor() polls !(LIVE); check that the ended socket closed and a new signed-in one replaced it.
+  assert.ok(
+    await poll(
+      async () =>
+        before.every((id) => closed.has(id)) &&
+        JSON.stringify(openSockets(from)) === JSON.stringify([{ token: true }]),
+      5000,
+    ),
+    `the room never replaced its ended socket signed in: ${JSON.stringify(openSockets(from))}`,
+  )
   assert.ok(await browser.waitFor(LIVE, 5000), 'it never joined again')
   assert.equal(await browser.evaluate(WHO), 'Signed in as kei')
   await browser.evaluate(`${BOX}.focus(); true`)

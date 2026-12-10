@@ -4014,6 +4014,9 @@ test('on a touch screen, putting the keyboard away without its Search key, as An
       await keyboard(false)
       seen['put away mid-conversion'] = (await bubbleNow()).focused
       await browser.send('Input.insertText', { text: 'しん' })
+      // Empty the box right away (bypassing the 300 ms search debounce) so the combined
+      // LONG_TITLE + 'しん' string never fires an unrecorded AniList search during the mouse check.
+      await browser.press('Escape')
     })
     // A window on a laptop made shorter and taller again, with a mouse: focus stays.
     await browser.evaluate(`${BOX}.focus(); true`)
