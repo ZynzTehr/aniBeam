@@ -3772,6 +3772,23 @@ const twoFrames = (on: Browser = browser) =>
     'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
   )
 
+/**
+ * Waits for a fresh search naming `word` to finish loading (past its skeleton cards) and settle
+ * through sectionNav's ResizeObserver on main (frame 1) and the evaluate frame that clears settle
+ * (frame 2), so a scroll down right after is never absorbed as a layout-change settle.
+ */
+async function searchedFor(word: string, message: string) {
+  assert.ok(
+    await browser.waitFor(
+      `document.querySelector('#results')?.textContent.includes(${JSON.stringify(word)}) && !document.querySelector('.ab-results .ab-strip-wait') && document.querySelector('.ab-results .ab-strip-panel[href]')`,
+    ),
+    message,
+  )
+  await browser.evaluate(
+    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))',
+  )
+}
+
 test('on a phone the search bubble grows down over the page a row at a time as a long title is typed, keystroke by keystroke, up to three rows, then scrolls a whole row at a time; the header stays one 78px row and nothing else moves', async () => {
   // Under reduced motion, so each row's height is there as soon as the row is. The search's 300
   // ms wait after each keystroke is held off in a browser of the check's own, so no search starts
@@ -3923,18 +3940,10 @@ test('on a phone, with a long title in the box and focus gone, the header hiding
   assert.ok(await browser.titlesShown())
   await browser.landAll()
   await browser.search(LONG_TITLE)
-  assert.ok(
-    await browser.waitFor(`document.querySelector('#results')?.textContent.includes('Laid-Off')`),
-    'the long title was never searched',
-  )
+  await searchedFor('Laid-Off', 'the long title was never searched')
   await browser.evaluate(`${BOX}.blur(); true`)
+  await twoFrames()
   await scrollAndSettle(1000)
-  // The header hides as the page hears the scroll, a frame or more later on a busy machine. A
-  // header that never hides still fails, once the wait ends.
-  await browser.waitFor(
-    `(() => { const seen = ${BUBBLE}; return document.querySelector('.ab-top').hasAttribute('data-hide') && seen?.bubble === 50 && seen.bottom + 14 <= 0 })()`,
-    5000,
-  )
   const { hidden } = await browser.evaluate<Top>(TOP)
   const { bubble, bottom } = await bubbleNow()
   // Its tail hangs 14px below it.
@@ -3966,12 +3975,7 @@ test('on a touch screen, putting the keyboard away without its Search key, as An
   try {
     await withTouch(async () => {
       await browser.search(LONG_TITLE)
-      assert.ok(
-        await browser.waitFor(
-          `document.querySelector('#results')?.textContent.includes('Laid-Off')`,
-        ),
-        'the long title was never searched',
-      )
+      await searchedFor('Laid-Off', 'the long title was never searched')
       await keyboard(true)
       const up = await bubbleNow()
       seen['the keyboard up'] = { focused: up.focused, rows: up.bubble > 50 ? 'more than one' : 1 }
@@ -4024,12 +4028,7 @@ test('on a phone a finger’s scroll that starts on the search bubble scrolls th
       for (const word of ['', 'naruto']) {
         if (word) {
           await browser.search(word)
-          assert.ok(
-            await browser.waitFor(
-              `document.querySelector('#results')?.textContent.includes('“naruto”')`,
-            ),
-            'naruto was never searched',
-          )
+          await searchedFor('“naruto”', 'naruto was never searched')
           await browser.evaluate(`${BOX}.blur(); true`)
         }
         await scrollAndSettle(0)
