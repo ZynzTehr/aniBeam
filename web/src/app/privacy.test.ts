@@ -999,8 +999,10 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // lines to their measure rounded up to the next 50 B, the JS every visit loads and site CSS
 // unchanged): first the core logic for spoilers and reports (composer spoiler flag, session
 // report() and message:hidden, roomStore hide() with no-resurrection, report reasons copy and
-// approved words): the chat 23,720 B, 373 B more, so 23,750 B. The JS every visit loads and site
-// CSS are unchanged.
+// approved words): the chat 23,720 B, 373 B more, so 23,750 B. Then the UI for spoilers,
+// inline report reasons, hidden placeholders, and the responsive Spoiler toggle: the chat
+// 24,716 B (996 B more, so 24,750 B) and the chat's CSS 3,958 B (501 B more, so 4,000 B).
+// The JS every visit loads and site CSS are unchanged.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -1008,8 +1010,8 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 23_750,
-  'the chat’s CSS': 3_500,
+  'the chat': 24_750,
+  'the chat’s CSS': 4_000,
   'the sign-in': 24_750,
   'the shatter': 6_050,
   'every other file': 500,

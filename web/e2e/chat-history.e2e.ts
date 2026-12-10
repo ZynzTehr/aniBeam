@@ -330,9 +330,14 @@ test('the list is one Tab stop in a room of 3 and of 120; Up and Down move betwe
   await browser.press('PageUp')
   const page = await browser.evaluate<{ name: number; whole: boolean }>(at)
   assert.ok(page.whole && page.name < 117, `Page Up went to ${JSON.stringify(page)}`)
-  // The message the keyboard is on is the list's one stop now, both ways.
+  // The message the keyboard is on is the list's one stop now (followed by its own Report button),
+  // both ways.
+  await browser.press('Tab')
+  assert.equal(await browser.evaluate(FOCUS), 'Report nao’s message')
   await browser.press('Tab')
   assert.equal(await browser.evaluate(FOCUS), 'Sign in to post')
+  await browser.press('Tab', true)
+  assert.equal(await browser.evaluate(FOCUS), 'Report nao’s message')
   await browser.press('Tab', true)
   assert.deepEqual(await browser.evaluate(at), page)
   await browser.press('Tab', true)

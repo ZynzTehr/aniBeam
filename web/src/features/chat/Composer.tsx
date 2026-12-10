@@ -39,7 +39,7 @@ export function Composer({
   const [doings] = useState(() => composer(send, setPosting))
   useEffect(() => doings.stop, [doings])
   useLayoutEffect(() => doings.out(out), [doings, out])
-  const { text, sending, said, wait, out: held } = posting
+  const { text, spoiler, sending, said, wait, out: held } = posting
 
   // The text box's height: its one line while empty, however long the hint, else its text's, up
   // to LINES lines.
@@ -60,6 +60,7 @@ export function Composer({
 
   const count = lengthOf(text)
   const waiting = sending || held || wait > 0 || count === 0 || count > MOST
+  const paused = sending || held
   return (
     <form
       className="ab-chat-composer"
@@ -92,9 +93,10 @@ export function Composer({
         id="ab-chat-say"
         rows={1}
         value={text}
-        placeholder={WORDS.sayAbout(name)}
+        placeholder={spoiler ? WORDS.spoilerAbout(name) : WORDS.sayAbout(name)}
+        data-spoiler={spoiler || undefined}
         enterKeyHint="send"
-        readOnly={sending || held}
+        readOnly={paused}
         aria-disabled={held || undefined}
         aria-describedby={count >= COUNT_FROM ? 'ab-chat-count' : undefined}
         onChange={(event) => doings.type(event.target.value)}
@@ -111,6 +113,22 @@ export function Composer({
           {WORDS.count(count)}
         </span>
       )}
+      {/* Spoiler toggle (user pick 2026-12-10: inline beside Post on wide/landscape and keyboard-up,
+          and up in the foot bar beside Sign out on narrow portrait at rest). Keeps focus in the
+          text box on tap (WebKit bug 229895), just like Post. */}
+      <button
+        type="button"
+        className="ab-chat-spoiler-toggle"
+        aria-pressed={spoiler}
+        aria-disabled={paused || undefined}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => doings.spoiler(!spoiler)}
+      >
+        <span className="ab-chat-spoiler-chip">
+          <span className="ab-chat-spoiler-dot" aria-hidden="true" />
+          {WORDS.spoiler}
+        </span>
+      </button>
       {/* A press on Post leaves focus in the text box: Safari focuses no button it taps, so the box
           lost focus and the keyboard closed after every post (WebKit bug 229895). Tab still
           reaches Post, and Enter or Space on it posts. */}

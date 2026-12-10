@@ -253,6 +253,12 @@ export function ChatScene({
   // focus goes to the line that says who is signed in, as a finished sign-in removes the button
   // that opened it (fixed choice 39).
   const [sheet, setSheet] = useState(false)
+  const sheetFrom = useRef<HTMLElement | null>(null)
+  const openSheet = useCallback(() => {
+    sheetFrom.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setSheet(true)
+  }, [])
   const [toWho, setToWho] = useState(0)
   useEffect(() => {
     if (toWho) who.current?.focus({ preventScroll: true })
@@ -383,7 +389,12 @@ export function ChatScene({
             name={roomName(room)}
             session={session}
             own={me?.handle ?? null}
+            canReport={Boolean(account && me?.handle && !me.banned)}
+            banned={Boolean(me?.banned)}
+            needsHandle={Boolean(account && me && !me.handle && !me.banned)}
             onFirst={() => signIn.current?.focus({ preventScroll: true })}
+            onSignIn={openSheet}
+            onReport={(id, reason) => session.report(id, reason)}
             onHeard={hear}
           />
         )}
@@ -444,7 +455,7 @@ export function ChatScene({
               type="button"
               className="ab-chat-sign-in"
               aria-haspopup="dialog"
-              onClick={() => setSheet(true)}
+              onClick={openSheet}
             >
               {me ? WORDS.pickHandle : WORDS.signIn}
             </button>
@@ -462,7 +473,12 @@ export function ChatScene({
         <SignInSheet
           onClose={(found) => {
             setSheet(false)
-            if (!found) return signIn.current?.focus({ preventScroll: true })
+            if (!found) {
+              const back = sheetFrom.current
+              sheetFrom.current = null
+              return (back?.isConnected ? back : signIn.current)?.focus({ preventScroll: true })
+            }
+            sheetFrom.current = null
             remember(true)
             setAccount(found.account)
             if (found.me) setMe(found.me)
