@@ -720,8 +720,9 @@ export function startShatter(covered: boolean): Shatter {
             if (q.x < t.x + 4 || q.x > t.x + t.w - 4 || q.y < t.y + 4 || q.y > t.y + t.h - 4) break
             over = v
           }
-          const k = Math.max(0.84, over * ARRIVE)
-          const slam = (u: number) => (u < k ? (0.84 * u) / k : 0.84 + (0.16 * (u - k)) / (1 - k))
+          const slamFrom = Math.max(0.84, over * ARRIVE)
+          const slam = (u: number) =>
+            u < slamFrom ? (0.84 * u) / slamFrom : 0.84 + (0.16 * (u - slamFrom)) / (1 - slamFrom)
           add(el, g.ox, g.oy, (s) => {
             if (s <= 0.5) return null
             if (s < B) return broken(s)

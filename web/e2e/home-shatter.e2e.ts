@@ -996,6 +996,15 @@ test('the covers the shards turn into load only once the page scrolls, and a pan
   ).body.data
   const late: string[] = trending.media.slice(4, 9).map((one: Media) => String(one.id))
   const held: string[] = trending.media.slice(4, 9).map((one: Media) => one.coverImage.extraLarge)
+  // And the first row's panel no card owns, whose cover isn't held but comes cold, Chrome's
+  // cache skipped: it too never shows short of where it lands before its shard has waited.
+  const cold = await browser.evaluate<string>(`(() => {
+    const cards = [...document.querySelectorAll('.ab-intro-cover')].map((card) => card.dataset.id)
+    const panels = [...${GRID}.children]
+    const bottom = panels[0].offsetTop + panels[0].offsetHeight
+    return panels.filter((li) => li.offsetTop < bottom && !cards.includes(li.dataset.id)).at(-1).dataset.id
+  })()`)
+  const watched = [...late, cold]
   await browser.send('Network.setCacheDisabled', { cacheDisabled: true })
   await browser.holdRequests(
     new RegExp(`^(${held.map((url) => url.replace(/[.?/]/g, '\\$&')).join('|')})$`),
@@ -1010,14 +1019,14 @@ test('the covers the shards turn into load only once the page scrolls, and a pan
     top = await browser.evaluate<boolean>(
       `[...document.querySelectorAll('.ab-shatter [data-dst] img')].every((img) => !img.getAttribute('src'))`,
     )
-    const last = Math.max(...late.map((id) => landing.get(id)!)) - 3
+    const last = Math.max(...watched.map((id) => landing.get(id)!)) - 3
     for (let y = 0; y <= last; y += 47) {
       await scrollTo(y)
       const { now, shown } = await browser.evaluate<{ now: number; shown: string[] }>(`({
         now: performance.now(),
-        shown: ${JSON.stringify(late)}.filter((id) => { const li = ${GRID}.querySelector('[data-id="' + id + '"]'); return Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete }),
+        shown: ${JSON.stringify(watched)}.filter((id) => { const li = ${GRID}.querySelector('[data-id="' + id + '"]'); return Number(getComputedStyle(li).opacity) > 0 && !li.querySelector('img').complete }),
       })`)
-      for (const id of late) if (y >= shows.get(id)! && !reached.has(id)) reached.set(id, now)
+      for (const id of watched) if (y >= shows.get(id)! && !reached.has(id)) reached.set(id, now)
       // Short of where it lands, a panel whose cover hasn't come shows only once its shard has
       // waited about a second (see the check of a cover that never comes): here, half a second
       // after the page first came to where it shows at the least. Past where it lands, it lands
@@ -1039,8 +1048,8 @@ test('the covers the shards turn into load only once the page scrolls, and a pan
     20_000,
   )
   assert.deepEqual(
-    { top, empty, landed, reached: late.filter((id) => reached.has(id)) },
-    { top: true, empty: [], landed: true, reached: late },
+    { top, empty, landed, reached: watched.filter((id) => reached.has(id)) },
+    { top: true, empty: [], landed: true, reached: watched },
   )
 })
 
@@ -1713,9 +1722,22 @@ test('planned again while a shard waits for its cover, it waits out the same sec
   let held: { waiting: unknown; replanned: boolean; landed: boolean; waited: number }
   try {
     await loadShattered(DESKTOP, false)
-    // Just short of where it lands, its shard waits over it, the panel unseen.
-    await scrollTo(landing.get(id)! - 3)
-    const since = Date.now()
+    // Just short of where it lands, its shard waits over it, the panel unseen. Timed by the
+    // page's own clock, frame by frame: from the frame that scroll draws, in which the shard
+    // begins to wait, to the first in which the panel shows whole.
+    await browser.evaluate(`new Promise((resolve) => {
+      const li = ${GRID}.querySelector('[data-id="${id}"]')
+      scrollTo(0, ${landing.get(id)! - 3})
+      requestAnimationFrame(() => {
+        window.__waitFrom = performance.now()
+        const watch = () => {
+          if (getComputedStyle(li).opacity === '1') window.__landedAt = performance.now()
+          else requestAnimationFrame(watch)
+        }
+        requestAnimationFrame(watch)
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))
+      })
+    })`)
     const waiting = await browser.evaluate(
       `({ shard: ${shard}.style.visibility, panel: getComputedStyle(${GRID}.querySelector('[data-id="${id}"]')).opacity })`,
     )
@@ -1729,11 +1751,13 @@ test('planned again while a shard waits for its cover, it waits out the same sec
       mobile: false,
     })
     const replanned = await browser.waitFor(`!(${shard}.dataset.old === '')`, 3_000)
-    const landed = await browser.waitFor(
-      `getComputedStyle(${GRID}.querySelector('[data-id="${id}"]')).opacity === '1'`,
-      5_000,
-    )
-    held = { waiting, replanned, landed, waited: Date.now() - since }
+    const landed = await browser.waitFor('window.__landedAt', 5_000)
+    held = {
+      waiting,
+      replanned,
+      landed,
+      waited: Math.round(await browser.evaluate<number>('window.__landedAt - window.__waitFrom')),
+    }
   } finally {
     await browser.holdRequests(null)
     await browser.send('Network.setCacheDisabled', { cacheDisabled: false })
@@ -1742,9 +1766,10 @@ test('planned again while a shard waits for its cover, it waits out the same sec
     { waiting: held.waiting, replanned: held.replanned, landed: held.landed },
     { waiting: { shard: 'visible', panel: '0' }, replanned: true, landed: true },
   )
+  // A second, the timer's 20 ms past it, and a frame or two.
   assert.ok(
-    held.waited > 800 && held.waited < 1_400,
-    `the shard waited ${held.waited} ms in all, planned again half a second in`,
+    held.waited > 950 && held.waited < 1_250,
+    `the shard waited ${held.waited} ms in all by the page's clock, planned again half a second in`,
   )
 })
 
