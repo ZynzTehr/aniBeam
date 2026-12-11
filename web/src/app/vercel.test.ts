@@ -103,7 +103,7 @@ test('Vercel gives the app only the addresses it knows, /admin to admin.html, an
       `unexpected destination ${destination}`,
     )
   for (const address of KNOWN) assert.ok(reachesApp(address), `${address} should reach the app`)
-  for (const address of ['/admin', '/admin/'])
+  for (const address of ['/admin', '/admin/', '/admin?tab=users'])
     assert.ok(reachesAdmin(address), `${address} should reach /admin.html`)
   for (const address of UNKNOWN)
     assert.equal(destinationOf(address), null, `${address} should get the page not found`)

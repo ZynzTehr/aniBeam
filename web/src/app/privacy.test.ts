@@ -181,6 +181,8 @@ const DEVELOPMENT_ONLY = {
     'anibeam:chat:dev',
     '127.0.0.1:3001',
     'Dev sign-in',
+    'Local test account name',
+    'ab-adm-dev-name',
     'the crash screen’s check',
   ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
@@ -1017,8 +1019,13 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // Then Phase 7.5 PR 2 (the user's mockup sign-off of 2026-12-10, approving a dedicated budget line
 // for the separate /admin entry built via vite.admin.config.ts while keeping normal visitors'
 // every-visit JS and site CSS untouched at +0 B): the admin page (admin.html + admin-*.js with
-// Firebase auth bundled for zero waterfall) is 33,168 B, so 33,200 B; the admin page's CSS is
-// 1,970 B, so 2,000 B. All 10 existing site budgets and SITE_CSS SHA-256 are completely unchanged.
+// Firebase auth bundled for zero waterfall, plus Round 1-3 audit fixes: persistent status/alert
+// live regions, full authSeq/tabSeq/historySeq guards, entity-scoped busy keys, getToken network
+// classification, 429 Retry-After parsing, WCAG 2.5.3 Label in Name, landmark/aria-describedby
+// semantics, and full focus recovery after moderation actions) is 34,563 B, so 34,600 B; the
+// admin page's CSS (adding 320px/390px overflow wrapping, disabled hover guards, and complete
+// forced-colors rules) is 2,108 B, so 2,150 B. All 10 existing site budgets and SITE_CSS SHA-256
+// are completely unchanged.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -1030,8 +1037,8 @@ const BUDGET = {
   'the chat’s CSS': 4_050,
   'the sign-in': 24_750,
   'the shatter': 6_050,
-  'the admin page': 33_200,
-  'the admin page’s CSS': 2_000,
+  'the admin page': 34_600,
+  'the admin page’s CSS': 2_150,
   'every other file': 500,
 }
 
@@ -1333,7 +1340,7 @@ test('built with no chat address there is no chat file nor sign-in file and the 
   })
 })
 
-test('the separate /admin build has no Google Fonts, e2e/, or dev code, no Firebase when chat is off, and valid noindex/noscript', () => {
+test('the separate /admin build has no Google Fonts, e2e/, or dev code, no Firebase when chat is off, and valid noindex/noscript', async () => {
   for (const [label, built] of [
     ['chat on', adminOutput],
     ['chat off', adminOff],
@@ -1362,32 +1369,76 @@ test('the separate /admin build has no Google Fonts, e2e/, or dev code, no Fireb
   assert.deepEqual(signInChunks(adminOff), [], 'admin chat-off build must hold zero Firebase code')
   assert.equal(signInChunks(adminOutput).length, 1, 'admin chat-on build should bundle firebase.ts')
 
-  // Normal visitors' index.html build holds zero src/admin/ modules.
-  const mainAdminModules = output.flatMap((file) =>
-    (file.type === 'chunk' ? file.moduleIds : file.originalFileNames)
-      .map(fromWeb)
-      .filter((s) => s.startsWith('src/admin/') || s === 'admin.html'),
-  )
-  assert.deepEqual(mainAdminModules, [], 'main site build must hold zero admin modules')
+  // Normal visitors' index.html builds (chat on AND chat off) hold zero src/admin/ modules.
+  for (const [label, built] of [
+    ['main chat on', output],
+    ['main chat off', chatOff],
+  ] as const) {
+    const mainAdminModules = built.flatMap((file) =>
+      (file.type === 'chunk' ? file.moduleIds : file.originalFileNames)
+        .map(fromWeb)
+        .filter((s) => s.startsWith('src/admin/') || s === 'admin.html'),
+    )
+    assert.deepEqual(mainAdminModules, [], `${label} build must hold zero admin modules`)
+  }
 
-  // admin.html declares noindex, nofollow and its <noscript> classes exist in admin.css.
-  const page = adminOutput.find((file) => file.fileName === 'admin.html')
-  const html = page?.type === 'asset' ? Buffer.from(page.source).toString('utf8') : ''
-  assert.match(html, /<meta name="robots" content="noindex, nofollow"/)
-  const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? ''
-  assert.match(noscript, /AniBeam Mod Desk needs JavaScript\./)
-  const adminCssAsset = adminOutput.find(
-    (file) => file.type === 'asset' && file.fileName.endsWith('.css'),
+  // vite.admin.config.ts must keep emptyOutDir: false so building /admin never wipes dist/index.html.
+  const { default: adminViteConfig } = (await import('../../vite.admin.config.ts')) as {
+    default: { build?: { emptyOutDir?: boolean; copyPublicDir?: boolean } }
+  }
+  assert.equal(
+    adminViteConfig.build?.emptyOutDir,
+    false,
+    'vite.admin.config.ts must set build.emptyOutDir: false',
   )
-  const adminCss =
-    adminCssAsset?.type === 'asset' ? Buffer.from(adminCssAsset.source).toString('utf8') : ''
-  const ruled = classesIn(adminCss)
-  const usedInNoscript = [...noscript.matchAll(/\sclass="([^"]*)"/g)].flatMap(([, names]) =>
-    names.split(/\s+/).filter(Boolean),
+  assert.equal(
+    adminViteConfig.build?.copyPublicDir,
+    false,
+    'vite.admin.config.ts must set build.copyPublicDir: false',
   )
-  assert.deepEqual(
-    usedInNoscript.filter((name) => !ruled.has(name)),
-    [],
-    'admin.html <noscript> uses classes absent from admin.css',
-  )
+
+  // Both chat-on and chat-off admin.html declare noindex, nofollow, link their admin-*.css via
+  // <link rel="stylesheet">, and only use <noscript> classes defined in admin.css.
+  for (const [label, built] of [
+    ['chat on', adminOutput],
+    ['chat off', adminOff],
+  ] as const) {
+    const page = built.find((file) => file.fileName === 'admin.html')
+    const html = page?.type === 'asset' ? Buffer.from(page.source).toString('utf8') : ''
+    assert.match(
+      html,
+      /<meta name="robots" content="noindex, nofollow"/,
+      `${label}: noindex missing`,
+    )
+    const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? ''
+    assert.match(noscript, /AniBeam Mod Desk needs JavaScript\./, `${label}: noscript text missing`)
+    const adminCssAsset = built.find(
+      (file) => file.type === 'asset' && file.fileName.endsWith('.css'),
+    )
+    assert.ok(adminCssAsset, `${label}: admin build emitted no stylesheet`)
+    const linkedStylesheets = [...html.matchAll(/<link\b[^>]*>/g)]
+      .map(([tag]) => tag)
+      .filter((tag) => /\srel="stylesheet"/.test(tag))
+      .map((tag) => /\shref="([^"]*)"/.exec(tag)?.[1] ?? '')
+    assert.deepEqual(
+      linkedStylesheets,
+      [`/${adminCssAsset.fileName}`],
+      `${label}: admin.html stylesheet link mismatch`,
+    )
+    const adminCss =
+      adminCssAsset.type === 'asset' ? Buffer.from(adminCssAsset.source).toString('utf8') : ''
+    const ruled = classesIn(adminCss)
+    const usedInNoscript = [...noscript.matchAll(/\sclass="([^"]*)"/g)].flatMap(([, names]) =>
+      names.split(/\s+/).filter(Boolean),
+    )
+    assert.ok(
+      usedInNoscript.length > 0,
+      `${label}: admin.html <noscript> should carry styled classes`,
+    )
+    assert.deepEqual(
+      usedInNoscript.filter((name) => !ruled.has(name)),
+      [],
+      `${label}: admin.html <noscript> uses classes absent from admin.css`,
+    )
+  }
 })

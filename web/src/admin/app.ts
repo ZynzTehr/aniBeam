@@ -1,6 +1,6 @@
 // Option A (Tabbed Manga Ledger) Mod Desk controller for /admin.
 // All user-provided strings (handles, message bodies, reasons, room keys) render strictly via
-// textContent / createTextNode through dom.ts — never innerHTML.
+// textContent / createTextNode through dom.ts, never innerHTML.
 import type { Account, Failure } from '../features/signin/account.ts'
 import {
   createAdminApi,
@@ -35,13 +35,23 @@ type Gate =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; me: AdminMe }
 
-const SIGN_IN_ERRORS: Record<Failure, string> = {
-  blocked: 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.',
-  closed: 'Google’s window closed before you signed in. Try again when you’re ready.',
-  offline: 'Sign-in needs a connection. Check yours and try again.',
-  'in-app': 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.',
-  'dev-name': 'Use 1 to 20 letters, numbers, or _ (for example: admin).',
-  other: 'Sign-in didn’t work. Try again.',
+function signInErrorText(failure: Failure): string {
+  switch (failure) {
+    case 'blocked':
+      return 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.'
+    case 'closed':
+      return 'Google’s window closed before you signed in. Try again when you’re ready.'
+    case 'offline':
+      return 'Sign-in needs a connection. Check yours and try again.'
+    case 'in-app':
+      return 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.'
+    case 'dev-name':
+      return import.meta.env.DEV
+        ? 'Use 1 to 20 letters, numbers, or _ (for example: admin).'
+        : 'Sign-in didn’t work. Try again.'
+    default:
+      return 'Sign-in didn’t work. Try again.'
+  }
 }
 
 const BAN_DURATIONS: ReadonlyArray<{ label: string; hours: number | null }> = [
@@ -67,6 +77,8 @@ function actionBadge(action: AdminActionEntry['action']): { label: string; cls: 
       return { label: 'GRANT ADMIN', cls: 'ab-adm-badge' }
     case 'revoke_admin':
       return { label: 'REVOKE ADMIN', cls: 'ab-adm-badge ab-adm-badge-muted' }
+    default:
+      return { label: String(action).toUpperCase(), cls: 'ab-adm-badge ab-adm-badge-muted' }
   }
 }
 
@@ -77,16 +89,42 @@ export function mountAdminApp(
     loadAccount: (() => Promise<Account>) | null
   },
 ) {
+  let disposed = false
   let account: Account | null = null
   let api: AdminApi | null = null
   let unwatchAccount: (() => void) | null = null
   let wakeTimer: ReturnType<typeof setTimeout> | null = null
   let searchTimer: ReturnType<typeof setTimeout> | null = null
+  let announceTimer: ReturnType<typeof setTimeout> | null = null
   let tabAbort: AbortController | null = null
   let userHistoryAbort: AbortController | null = null
   let devNameInput = ''
+  let signingIn = false
+  let authSeq = 0
+  let tabSeq = 0
+  let historySeq = 0
 
-  let gate: Gate = opts.serverUrl ? { kind: 'loading', waking: false } : { kind: 'chat-off' }
+  // Keep polite status and assertive alert live regions persistently mounted inside a footer
+  // landmark so screen readers always hear updates and repeat announcements never coalesce away.
+  const viewHost = h('div', null)
+  const liveHost = h('div', {
+    role: 'status',
+    'aria-live': 'polite',
+    'aria-atomic': 'true',
+  })
+  const alertHost = h('div', {
+    role: 'alert',
+    'aria-live': 'assertive',
+    'aria-atomic': 'true',
+  })
+  const liveFooter = h('footer', { className: 'ab-adm-sr' }, liveHost, alertHost)
+  replace(root, viewHost, liveFooter)
+
+  let gate: Gate = !opts.serverUrl
+    ? { kind: 'chat-off' }
+    : !opts.loadAccount
+      ? { kind: 'error', message: 'Sign-in is not configured on this build.' }
+      : { kind: 'loading', waking: false }
 
   let activeTab: TabId = 'reports'
   let notice: { text: string; error: boolean } | null = null
@@ -133,7 +171,7 @@ export function mountAdminApp(
     reason: string
     durationHours: number | null
     error: string | null
-    openerSelector: string
+    openerKey: string
   } | null = null
 
   function clearWakeTimer() {
@@ -143,20 +181,70 @@ export function mountAdminApp(
     }
   }
 
-  function resetData() {
-    tabAbort?.abort()
-    tabAbort = null
+  function clearSearchTimer() {
+    if (searchTimer !== null) {
+      clearTimeout(searchTimer)
+      searchTimer = null
+    }
+  }
+
+  function clearAnnounceTimer() {
+    if (announceTimer !== null) {
+      clearTimeout(announceTimer)
+      announceTimer = null
+    }
+  }
+
+  function announce(text: string, assertive = false) {
+    clearAnnounceTimer()
+    liveHost.textContent = ''
+    alertHost.textContent = ''
+    if (!text) return
+    const target = assertive ? alertHost : liveHost
+    // Schedule text insertion on a macrotask so identical consecutive messages still announce.
+    announceTimer = setTimeout(() => {
+      announceTimer = null
+      if (!disposed) target.textContent = text
+    }, 40)
+  }
+
+  function cancelUserHistory(clearState: boolean) {
+    historySeq++
     userHistoryAbort?.abort()
     userHistoryAbort = null
+    inspectedLoading = false
+    if (clearState) {
+      inspectedHandle = null
+      inspectedMessages = []
+      inspectedNextBefore = null
+    }
+  }
+
+  function resetData() {
+    tabSeq++
+    clearSearchTimer()
+    clearAnnounceTimer()
+    tabAbort?.abort()
+    tabAbort = null
+    cancelUserHistory(true)
+    busyKeys.clear()
+    activeTab = 'reports'
+    reportStatus = 'open'
+    reportLoading = false
+    usersLoading = false
+    roomLoading = false
+    auditLoading = false
     reportItems = []
     reportNextBefore = null
     reportError = null
+    userQuery = ''
+    userFilter = 'all'
     usersList = []
     usersNextBefore = null
     usersError = null
-    inspectedHandle = null
-    inspectedMessages = []
-    inspectedNextBefore = null
+    roomInput = ''
+    activeRoomKey = null
+    roomInputError = null
     roomMessages = []
     roomNextBefore = null
     roomError = null
@@ -165,10 +253,13 @@ export function mountAdminApp(
     auditError = null
     banDrawer = null
     notice = null
+    liveHost.textContent = ''
+    alertHost.textContent = ''
   }
 
   function setNotice(text: string, error = false) {
     notice = { text, error }
+    announce(text, error)
     render()
   }
 
@@ -192,11 +283,15 @@ export function mountAdminApp(
     return true
   }
 
-  async function handleAuthFailure(status: number, error: string): Promise<boolean> {
+  async function handleAuthFailure(status: number, error: string, seq: number): Promise<boolean> {
+    if (disposed || seq !== authSeq) return true
     if (
       status === 401 &&
       (error === 'sign-in-required' || error === 'bad-token' || error === 'token-expired')
     ) {
+      authSeq++
+      signingIn = false
+      clearWakeTimer()
       resetData()
       gate = {
         kind: 'signed-out',
@@ -208,28 +303,60 @@ export function mountAdminApp(
     }
     if (status === 403 && api) {
       const check = await api.getMe()
+      if (disposed || seq !== authSeq) return true
       if (!check.ok && check.status === 403) {
+        authSeq++
+        signingIn = false
+        clearWakeTimer()
         resetData()
         gate = { kind: 'forbidden' }
         render()
         return true
       }
+      if (!check.ok && check.status === 401) {
+        return handleAuthFailure(check.status, check.error, seq)
+      }
     }
     return false
   }
 
-  async function refreshMe(): Promise<boolean> {
-    if (!api) return false
+  function doSignOut() {
+    if (!account) return
+    const seq = ++authSeq
+    signingIn = false
+    devNameInput = ''
+    clearWakeTimer()
+    resetData()
+    // Keep the sign-in button disabled until account.signOut() completes so a quick click cannot
+    // race signInWithPopup against Firebase's async signOut(auth).
+    gate = { kind: 'signed-out', ready: false, error: null }
+    render()
+    void account
+      .signOut()
+      .catch(() => {})
+      .finally(() => {
+        if (disposed || seq !== authSeq) return
+        gate = { kind: 'signed-out', ready: true, error: null }
+        render()
+      })
+  }
+
+  async function refreshMe(seq: number): Promise<boolean> {
+    if (!api || disposed || seq !== authSeq) return false
     const res = await api.getMe()
+    if (disposed || seq !== authSeq) return false
     if (!res.ok) {
       if (res.status === 403) {
+        authSeq++
+        signingIn = false
+        clearWakeTimer()
         resetData()
         gate = { kind: 'forbidden' }
         render()
         return false
       }
       if (res.status === 401) {
-        await handleAuthFailure(res.status, res.error)
+        await handleAuthFailure(res.status, res.error, seq)
         return false
       }
       return false
@@ -239,24 +366,31 @@ export function mountAdminApp(
   }
 
   async function bootstrapMe() {
-    if (!api) return
+    if (!api || disposed) return
+    const seq = ++authSeq
     clearWakeTimer()
     gate = { kind: 'loading', waking: false }
     render()
     wakeTimer = setTimeout(() => {
-      if (gate.kind === 'loading') {
+      if (!disposed && seq === authSeq && gate.kind === 'loading') {
         gate = { kind: 'loading', waking: true }
+        announce('Waking up the chat server. This can take up to a minute.')
         render()
       }
     }, 3000)
 
     const res = await api.getMe()
+    if (disposed || seq !== authSeq) return
     clearWakeTimer()
     if (!res.ok) {
       if (res.status === 403) {
         gate = { kind: 'forbidden' }
       } else if (res.status === 401) {
-        gate = { kind: 'signed-out', ready: account !== null, error: null }
+        gate = {
+          kind: 'signed-out',
+          ready: account !== null,
+          error: res.error === 'sign-in-required' ? null : adminErrorText(res.error),
+        }
       } else {
         gate = { kind: 'error', message: adminErrorText(res.error, res.retryAfterMs) }
       }
@@ -268,26 +402,44 @@ export function mountAdminApp(
     void loadActiveTab(false)
   }
 
-  async function loadActiveTab(append: boolean) {
-    if (!api || gate.kind !== 'ready') return
+  async function loadActiveTab(append: boolean, focusTarget?: string) {
+    if (!api || gate.kind !== 'ready' || disposed) return
+    if (append) {
+      if (activeTab === 'reports' && reportLoading) return
+      if (activeTab === 'users' && usersLoading) return
+      if (activeTab === 'rooms' && roomLoading) return
+      if (activeTab === 'audit' && auditLoading) return
+    }
+    const aSeq = authSeq
+    const seq = append ? tabSeq : ++tabSeq
     if (!append) {
       tabAbort?.abort()
       tabAbort = new AbortController()
+      reportLoading = false
+      usersLoading = false
+      roomLoading = false
+      auditLoading = false
     }
     const signal = tabAbort?.signal
 
     if (activeTab === 'reports') {
       reportLoading = true
       reportError = null
-      render()
+      render(focusTarget)
       const res = await api.getReports(
         { status: reportStatus, before: append ? (reportNextBefore ?? undefined) : undefined },
         signal,
       )
+      if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
       reportLoading = false
       if (!res.ok) {
         if (res.error === 'aborted') return
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, aSeq)) return
+        if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
+        if (append) {
+          setNotice(adminErrorText(res.error, res.retryAfterMs), true)
+          return
+        }
         reportError = adminErrorText(res.error, res.retryAfterMs)
       } else {
         reportItems = append ? [...reportItems, ...res.data.items] : res.data.items
@@ -300,7 +452,7 @@ export function mountAdminApp(
     if (activeTab === 'users') {
       usersLoading = true
       usersError = null
-      render()
+      render(focusTarget)
       const res = await api.getUsers(
         {
           q: userQuery.trim() || undefined,
@@ -309,10 +461,16 @@ export function mountAdminApp(
         },
         signal,
       )
+      if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
       usersLoading = false
       if (!res.ok) {
         if (res.error === 'aborted') return
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, aSeq)) return
+        if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
+        if (append) {
+          setNotice(adminErrorText(res.error, res.retryAfterMs), true)
+          return
+        }
         usersError = adminErrorText(res.error, res.retryAfterMs)
       } else {
         usersList = append ? [...usersList, ...res.data.users] : res.data.users
@@ -324,21 +482,27 @@ export function mountAdminApp(
 
     if (activeTab === 'rooms') {
       if (!activeRoomKey) {
-        render()
+        render(focusTarget)
         return
       }
       roomLoading = true
       roomError = null
-      render()
+      render(focusTarget)
       const res = await api.getRoomMessages(
         activeRoomKey,
         append ? (roomNextBefore ?? undefined) : undefined,
         signal,
       )
+      if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
       roomLoading = false
       if (!res.ok) {
         if (res.error === 'aborted') return
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, aSeq)) return
+        if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
+        if (append) {
+          setNotice(adminErrorText(res.error, res.retryAfterMs), true)
+          return
+        }
         roomError = adminErrorText(res.error, res.retryAfterMs)
       } else {
         roomMessages = append ? [...roomMessages, ...res.data.messages] : res.data.messages
@@ -351,12 +515,18 @@ export function mountAdminApp(
     if (activeTab === 'audit') {
       auditLoading = true
       auditError = null
-      render()
+      render(focusTarget)
       const res = await api.getActions(append ? (auditNextBefore ?? undefined) : undefined, signal)
+      if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
       auditLoading = false
       if (!res.ok) {
         if (res.error === 'aborted') return
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, aSeq)) return
+        if (disposed || aSeq !== authSeq || seq !== tabSeq || signal?.aborted) return
+        if (append) {
+          setNotice(adminErrorText(res.error, res.retryAfterMs), true)
+          return
+        }
         auditError = adminErrorText(res.error, res.retryAfterMs)
       } else {
         auditEntries = append ? [...auditEntries, ...res.data.actions] : res.data.actions
@@ -367,25 +537,37 @@ export function mountAdminApp(
   }
 
   async function loadUserHistory(handle: string, append: boolean) {
-    if (!api) return
+    if (!api || disposed) return
+    if (append && inspectedLoading) return
+    const aSeq = authSeq
+    const seq = append ? historySeq : ++historySeq
+    const sameHandle = inspectedHandle?.toLowerCase() === handle.toLowerCase()
     if (!append) {
       userHistoryAbort?.abort()
       userHistoryAbort = new AbortController()
       inspectedHandle = handle
-      inspectedMessages = []
-      inspectedNextBefore = null
+      if (!sameHandle) {
+        inspectedMessages = []
+        inspectedNextBefore = null
+      }
+    } else {
+      userHistoryAbort ??= new AbortController()
     }
+    const signal = userHistoryAbort?.signal
     inspectedLoading = true
     render()
     const res = await api.getUserMessages(
       handle,
       append ? (inspectedNextBefore ?? undefined) : undefined,
-      userHistoryAbort?.signal,
+      signal,
     )
+    if (disposed || aSeq !== authSeq || seq !== historySeq || signal?.aborted) return
     inspectedLoading = false
     if (!res.ok) {
       if (res.error === 'aborted') return
-      if (await handleAuthFailure(res.status, res.error)) return
+      if (await handleAuthFailure(res.status, res.error, aSeq)) return
+      if (disposed || aSeq !== authSeq || seq !== historySeq || signal?.aborted) return
+      if (!append && !sameHandle) inspectedHandle = null
       setNotice(adminErrorText(res.error, res.retryAfterMs), true)
       return
     }
@@ -395,24 +577,29 @@ export function mountAdminApp(
     render()
   }
 
-  async function runAction(key: string, fn: () => Promise<void>) {
-    if (busyKeys.has(key)) return
-    busyKeys.add(key)
+  async function runAction(entityKey: string, fn: (seq: number) => Promise<void>) {
+    if (busyKeys.has(entityKey) || disposed) return
+    const seq = authSeq
+    busyKeys.add(entityKey)
     render()
     try {
-      await fn()
+      await fn(seq)
     } finally {
-      busyKeys.delete(key)
-      render()
+      if (seq === authSeq) {
+        busyKeys.delete(entityKey)
+        if (!disposed) render()
+      }
     }
   }
 
   async function onHideMessage(id: number) {
     if (!api) return
-    await runAction(`hide:${id}`, async () => {
+    await runAction(`msg:${id}`, async (seq) => {
       const res = await api!.hideMessage(id)
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
         setNotice(adminErrorText(res.error, res.retryAfterMs), true)
         return
       }
@@ -428,39 +615,53 @@ export function mountAdminApp(
             : `Message #${id} was already hidden.`
           : `Hid message #${id} live${cleared}.`,
       )
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
-      if (activeTab === 'users' && inspectedHandle) await loadUserHistory(inspectedHandle, false)
+      if (!disposed && seq === authSeq && activeTab === 'users' && inspectedHandle) {
+        await loadUserHistory(inspectedHandle, false)
+      }
     })
   }
 
   async function onUnhideMessage(id: number) {
     if (!api) return
-    await runAction(`unhide:${id}`, async () => {
+    await runAction(`msg:${id}`, async (seq) => {
       const res = await api!.unhideMessage(id)
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
         setNotice(adminErrorText(res.error, res.retryAfterMs), true)
         return
       }
       const { alreadyVisible, dismissedReports } = res.data
+      const cleared =
+        dismissedReports > 0
+          ? ` and dismissed ${dismissedReports} ${dismissedReports === 1 ? 'report' : 'reports'}`
+          : ''
       setNotice(
         alreadyVisible
           ? `Message #${id} is already visible.`
-          : `Restored message #${id} and dismissed ${dismissedReports} ${dismissedReports === 1 ? 'report' : 'reports'}.`,
+          : `Restored message #${id}${cleared}.`,
       )
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
-      if (activeTab === 'users' && inspectedHandle) await loadUserHistory(inspectedHandle, false)
+      if (!disposed && seq === authSeq && activeTab === 'users' && inspectedHandle) {
+        await loadUserHistory(inspectedHandle, false)
+      }
     })
   }
 
   async function onDismissReports(id: number) {
     if (!api) return
-    await runAction(`dismiss:${id}`, async () => {
+    await runAction(`msg:${id}`, async (seq) => {
       const res = await api!.dismissReports(id)
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
         setNotice(adminErrorText(res.error, res.retryAfterMs), true)
         return
       }
@@ -469,7 +670,8 @@ export function mountAdminApp(
           ? `Dismissed ${res.data.dismissedReports} ${res.data.dismissedReports === 1 ? 'report' : 'reports'} on message #${id}.`
           : `No open reports left on message #${id}.`,
       )
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
     })
   }
@@ -480,18 +682,24 @@ export function mountAdminApp(
     const checked = normalizeBanReason(current.reason)
     if (!checked.ok) {
       banDrawer = { ...current, error: checked.message }
-      render()
+      render('#ab-adm-ban-reason')
       return
     }
-    await runAction(`ban:${current.handle}`, async () => {
+    await runAction(`user:${current.handle.toLowerCase()}`, async (seq) => {
       const res = await api!.banUser(current.handle, {
         reason: checked.reason,
         durationHours: current.durationHours,
       })
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
-        banDrawer = { ...current, error: adminErrorText(res.error, res.retryAfterMs) }
-        render()
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
+        if (banDrawer?.key === current.key) {
+          // Leave rendering to runAction's finally block so role="alert" mounts once.
+          banDrawer = { ...banDrawer, error: adminErrorText(res.error, res.retryAfterMs) }
+        } else {
+          setNotice(adminErrorText(res.error, res.retryAfterMs), true)
+        }
         return
       }
       const span =
@@ -500,34 +708,40 @@ export function mountAdminApp(
           : current.durationHours >= 72
             ? `for ${current.durationHours / 24} d`
             : `for ${current.durationHours} h`
-      banDrawer = null
+      if (banDrawer?.handle.toLowerCase() === current.handle.toLowerCase()) banDrawer = null
       setNotice(`Banned @${res.data.user.handle} ${span}.`)
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
     })
   }
 
   async function onUnbanUser(handle: string) {
     if (!api) return
-    await runAction(`unban:${handle}`, async () => {
+    await runAction(`user:${handle.toLowerCase()}`, async (seq) => {
       const res = await api!.unbanUser(handle)
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
         setNotice(adminErrorText(res.error, res.retryAfterMs), true)
         return
       }
       setNotice(`Unbanned @${res.data.user.handle}.`)
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
     })
   }
 
   async function onSetRole(handle: string, nextRole: 'admin' | 'user') {
     if (!api) return
-    await runAction(`role:${handle}`, async () => {
+    await runAction(`user:${handle.toLowerCase()}`, async (seq) => {
       const res = await api!.setRole(handle, nextRole)
+      if (disposed || seq !== authSeq) return
       if (!res.ok) {
-        if (await handleAuthFailure(res.status, res.error)) return
+        if (await handleAuthFailure(res.status, res.error, seq)) return
+        if (disposed || seq !== authSeq) return
         setNotice(adminErrorText(res.error, res.retryAfterMs), true)
         return
       }
@@ -536,56 +750,69 @@ export function mountAdminApp(
           ? `Promoted @${res.data.user.handle} to admin.`
           : `Revoked admin role from @${res.data.user.handle}.`,
       )
-      await refreshMe()
+      await refreshMe(seq)
+      if (disposed || seq !== authSeq) return
       await loadActiveTab(false)
     })
   }
 
   function openRoom(roomKey: string) {
+    clearSearchTimer()
+    cancelUserHistory(true)
     activeTab = 'rooms'
     roomInput = roomKey
     activeRoomKey = roomKey
     roomInputError = null
+    roomMessages = []
+    roomNextBefore = null
     banDrawer = null
-    render()
-    void loadActiveTab(false)
+    void loadActiveTab(false, '#ab-adm-room-key')
   }
 
   function openUserHistory(handle: string) {
+    clearSearchTimer()
     activeTab = 'users'
     userQuery = handle
     userFilter = 'all'
+    usersList = []
+    usersNextBefore = null
     banDrawer = null
-    render()
-    void loadActiveTab(false)
+    void loadActiveTab(false, '#ab-adm-user-search')
     void loadUserHistory(handle, false)
   }
 
   function switchTab(next: TabId, focusTab = false) {
     if (activeTab === next) return
+    clearSearchTimer()
+    cancelUserHistory(true)
     activeTab = next
     banDrawer = null
-    render()
-    void loadActiveTab(false)
-    if (focusTab) {
-      root.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
+    void loadActiveTab(false, focusTab ? `[data-tab="${next}"]` : undefined)
+  }
+
+  function focusByKey(focusKey: string): boolean {
+    for (const el of viewHost.querySelectorAll<HTMLElement>('[data-focus-key]')) {
+      if (el.dataset.focusKey === focusKey) {
+        el.focus()
+        return true
+      }
     }
+    return false
   }
 
   function closeBanDrawer(restoreFocus = false) {
-    const sel = banDrawer?.openerSelector
+    if (!banDrawer) return
+    const key = banDrawer.openerKey
     banDrawer = null
     render()
-    if (restoreFocus && sel) {
-      root.querySelector<HTMLElement>(sel)?.focus()
-    }
+    if (restoreFocus && key) focusByKey(key)
   }
 
   function renderBanDrawer(): HTMLElement | null {
     if (!banDrawer) return null
     const d = banDrawer
     const count = reasonLength(d.reason.trim())
-    const busy = busyKeys.has(`ban:${d.handle}`)
+    const busy = busyKeys.has(`user:${d.handle.toLowerCase()}`)
     const confirmLabel =
       d.durationHours === null
         ? 'Confirm permanent ban'
@@ -593,6 +820,7 @@ export function mountAdminApp(
           ? `Confirm ${d.durationHours / 24} d ban`
           : `Confirm ${d.durationHours} h ban`
 
+    const describedBy = d.error ? 'ab-adm-ban-count ab-adm-ban-error' : 'ab-adm-ban-count'
     const input = h('input', {
       id: 'ab-adm-ban-reason',
       className: 'ab-adm-input ab-adm-input-grow',
@@ -600,18 +828,18 @@ export function mountAdminApp(
       placeholder: 'Optional reason shown in audit log (max 200 chars)',
       value: d.reason,
       'aria-invalid': d.error ? 'true' : undefined,
+      'aria-describedby': describedBy,
       onInput: (e: Event) => {
         if (!banDrawer) return
+        const hadError = banDrawer.error !== null
         banDrawer.reason = (e.target as HTMLInputElement).value
         banDrawer.error = null
-        const counter = root.querySelector('#ab-adm-ban-count')
-        if (counter) counter.textContent = `${reasonLength(banDrawer.reason.trim())} / 200`
-      },
-      onKeydown: (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          closeBanDrawer(true)
+        if (hadError) {
+          render()
+          return
         }
+        const counter = viewHost.querySelector('#ab-adm-ban-count')
+        if (counter) counter.textContent = `${reasonLength(banDrawer.reason.trim())} / 200`
       },
     })
 
@@ -651,6 +879,7 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-pill',
+                'data-focus-key': `ban-dur:${opt.hours ?? 'perm'}`,
                 'aria-pressed': String(d.durationHours === opt.hours),
                 onClick: () => {
                   if (!banDrawer) return
@@ -663,7 +892,9 @@ export function mountAdminApp(
           ),
         ),
       ),
-      d.error ? h('p', { className: 'ab-adm-error', role: 'alert' }, d.error) : null,
+      d.error
+        ? h('p', { id: 'ab-adm-ban-error', className: 'ab-adm-error', role: 'alert' }, d.error)
+        : null,
       h(
         'div',
         { className: 'ab-adm-drawer-row' },
@@ -672,6 +903,7 @@ export function mountAdminApp(
           {
             type: 'button',
             className: 'ab-adm-btn ab-adm-btn-danger',
+            'data-focus-key': `ban-confirm:${d.key}`,
             'aria-disabled': busy ? 'true' : undefined,
             onClick: () => void onConfirmBan(),
           },
@@ -703,10 +935,13 @@ export function mountAdminApp(
           {
             type: 'button',
             className: 'ab-adm-pill',
+            'data-focus-key': 'report-status:open',
             'aria-pressed': String(reportStatus === 'open'),
             onClick: () => {
               if (reportStatus === 'open') return
               reportStatus = 'open'
+              reportItems = []
+              reportNextBefore = null
               banDrawer = null
               void loadActiveTab(false)
             },
@@ -718,10 +953,13 @@ export function mountAdminApp(
           {
             type: 'button',
             className: 'ab-adm-pill',
+            'data-focus-key': 'report-status:resolved',
             'aria-pressed': String(reportStatus === 'resolved'),
             onClick: () => {
               if (reportStatus === 'resolved') return
               reportStatus = 'resolved'
+              reportItems = []
+              reportNextBefore = null
               banDrawer = null
               void loadActiveTab(false)
             },
@@ -734,9 +972,18 @@ export function mountAdminApp(
         {
           type: 'button',
           className: 'ab-adm-btn',
+          'data-focus-key': 'refresh:reports',
           'aria-disabled': reportLoading ? 'true' : undefined,
           onClick: () => {
-            void refreshMe().then(() => loadActiveTab(false))
+            if (reportLoading) return
+            const seq = authSeq
+            reportLoading = true
+            render()
+            void refreshMe(seq).finally(() => {
+              if (!disposed && seq === authSeq && activeTab === 'reports') {
+                void loadActiveTab(false)
+              }
+            })
           },
         },
         reportLoading ? 'Loading…' : 'Refresh',
@@ -761,16 +1008,15 @@ export function mountAdminApp(
         const activeReports = item.reports.filter((r) => !r.dismissedAt && !r.reporterBanned)
         const isHidden = item.hiddenAt !== null
         const drawerKey = `report:${item.id}`
-        const banBtnId = `ban-btn-report-${item.id}`
-        const hideBusy = busyKeys.has(`hide:${item.id}`)
-        const unhideBusy = busyKeys.has(`unhide:${item.id}`)
-        const dismissBusy = busyKeys.has(`dismiss:${item.id}`)
+        const openerKey = `ban-open:${drawerKey}`
+        const msgBusy = busyKeys.has(`msg:${item.id}`)
+        const reportNoun = activeReports.length === 1 ? 'REPORT' : 'REPORTS'
 
         const topBadgeText =
           isHidden && activeReports.length > 0
-            ? `${activeReports.length} REPORTS · AUTO-HIDDEN`
+            ? `${activeReports.length} ${reportNoun} · AUTO-HIDDEN`
             : activeReports.length > 0
-              ? `${activeReports.length} ${activeReports.length === 1 ? 'REPORT' : 'REPORTS'}`
+              ? `${activeReports.length} ${reportNoun}`
               : isHidden
                 ? 'HIDDEN'
                 : `${item.reports.length} RESOLVED`
@@ -790,10 +1036,12 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-ink',
-                'aria-disabled': hideBusy ? 'true' : undefined,
+                'data-focus-key': `report-vis:${item.id}`,
+                'aria-label': `Hide message live: #${item.id} by @${item.handle}`,
+                'aria-disabled': msgBusy ? 'true' : undefined,
                 onClick: () => void onHideMessage(item.id),
               },
-              hideBusy ? 'Hiding…' : 'Hide message live',
+              msgBusy ? 'Working…' : 'Hide message live',
             ),
           )
           if (activeReports.length > 0) {
@@ -803,10 +1051,12 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
-                  'aria-disabled': dismissBusy ? 'true' : undefined,
+                  'data-focus-key': `dismiss:${item.id}`,
+                  'aria-label': `Dismiss reports: #${item.id} by @${item.handle}`,
+                  'aria-disabled': msgBusy ? 'true' : undefined,
                   onClick: () => void onDismissReports(item.id),
                 },
-                dismissBusy ? 'Dismissing…' : 'Dismiss reports',
+                msgBusy ? 'Working…' : 'Dismiss reports',
               ),
             )
           }
@@ -817,10 +1067,12 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-sun',
-                'aria-disabled': unhideBusy ? 'true' : undefined,
+                'data-focus-key': `report-vis:${item.id}`,
+                'aria-label': `Restore message & dismiss reports: #${item.id} by @${item.handle}`,
+                'aria-disabled': msgBusy ? 'true' : undefined,
                 onClick: () => void onUnhideMessage(item.id),
               },
-              unhideBusy ? 'Restoring…' : 'Restore message & dismiss reports',
+              msgBusy ? 'Working…' : 'Restore message & dismiss reports',
             ),
           )
           if (activeReports.length > 0) {
@@ -830,37 +1082,41 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
-                  'aria-disabled': hideBusy ? 'true' : undefined,
+                  'data-focus-key': `confirm-hide:${item.id}`,
+                  'aria-label': `Confirm hide & clear reports: #${item.id} by @${item.handle}`,
+                  'aria-disabled': msgBusy ? 'true' : undefined,
                   onClick: () => void onHideMessage(item.id),
                 },
-                hideBusy ? 'Confirming…' : 'Confirm hide & clear reports',
+                msgBusy ? 'Working…' : 'Confirm hide & clear reports',
               ),
             )
           }
         }
 
         if (!item.authorBanned && canBanTarget(me, item.handle, item.authorRole)) {
+          const isOpen = banDrawer?.key === drawerKey
           actions.push(
             h(
               'button',
               {
-                id: banBtnId,
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-danger',
+                'data-focus-key': openerKey,
+                'aria-expanded': String(isOpen),
                 onClick: () => {
-                  banDrawer =
-                    banDrawer?.key === drawerKey
-                      ? null
-                      : {
-                          key: drawerKey,
-                          handle: item.handle,
-                          reason: '',
-                          durationHours: 24,
-                          error: null,
-                          openerSelector: `#${banBtnId}`,
-                        }
-                  render()
-                  if (banDrawer) root.querySelector<HTMLInputElement>('#ab-adm-ban-reason')?.focus()
+                  if (isOpen) {
+                    closeBanDrawer(true)
+                    return
+                  }
+                  banDrawer = {
+                    key: drawerKey,
+                    handle: item.handle,
+                    reason: '',
+                    durationHours: 24,
+                    error: null,
+                    openerKey,
+                  }
+                  render('#ab-adm-ban-reason')
                 },
               },
               `Ban @${item.handle}…`,
@@ -883,6 +1139,7 @@ export function mountAdminApp(
             {
               type: 'button',
               className: 'ab-adm-btn',
+              'aria-label': `Inspect room ${item.roomKey}`,
               onClick: () => openRoom(item.roomKey),
             },
             'Inspect room',
@@ -894,6 +1151,7 @@ export function mountAdminApp(
           {
             className: isHidden ? 'ab-adm-card is-hidden' : 'ab-adm-card',
             'data-message-id': String(item.id),
+            'aria-label': `Message #${item.id} by @${item.handle} in ${item.roomKey}`,
           },
           h(
             'div',
@@ -924,6 +1182,7 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-room-btn',
+                  'aria-label': `Inspect room ${item.roomKey}`,
                   onClick: () => openRoom(item.roomKey),
                 },
                 item.roomKey,
@@ -989,6 +1248,7 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
+                  'data-focus-key': 'more:reports',
                   'aria-disabled': reportLoading ? 'true' : undefined,
                   onClick: () => void loadActiveTab(true),
                 },
@@ -1011,14 +1271,14 @@ export function mountAdminApp(
     const searchInput = h('input', {
       id: 'ab-adm-user-search',
       className: 'ab-adm-input ab-adm-input-grow',
-      type: 'search',
+      type: 'text',
+      inputmode: 'search',
       placeholder: 'Search handle (e.g. aki)…',
-      'aria-label': 'Search users by handle',
       value: userQuery,
       maxlength: '40',
       onInput: (e: Event) => {
         userQuery = (e.target as HTMLInputElement).value
-        if (searchTimer !== null) clearTimeout(searchTimer)
+        clearSearchTimer()
         searchTimer = setTimeout(() => {
           searchTimer = null
           void loadActiveTab(false)
@@ -1027,10 +1287,7 @@ export function mountAdminApp(
       onKeydown: (e: KeyboardEvent) => {
         if (e.key === 'Enter') {
           e.preventDefault()
-          if (searchTimer !== null) {
-            clearTimeout(searchTimer)
-            searchTimer = null
-          }
+          clearSearchTimer()
           void loadActiveTab(false)
         }
       },
@@ -1042,6 +1299,7 @@ export function mountAdminApp(
       h(
         'div',
         { className: 'ab-adm-toolbar-group' },
+        h('label', { className: 'ab-adm-sr', for: 'ab-adm-user-search' }, 'Search users by handle'),
         searchInput,
         userQuery
           ? h(
@@ -1050,8 +1308,11 @@ export function mountAdminApp(
                 type: 'button',
                 className: 'ab-adm-btn',
                 onClick: () => {
+                  clearSearchTimer()
                   userQuery = ''
-                  void loadActiveTab(false)
+                  usersList = []
+                  usersNextBefore = null
+                  void loadActiveTab(false, '#ab-adm-user-search')
                 },
               },
               'Clear',
@@ -1073,10 +1334,14 @@ export function mountAdminApp(
             {
               type: 'button',
               className: 'ab-adm-pill',
+              'data-focus-key': `user-filter:${val}`,
               'aria-pressed': String(userFilter === val),
               onClick: () => {
                 if (userFilter === val) return
+                clearSearchTimer()
                 userFilter = val
+                usersList = []
+                usersNextBefore = null
                 banDrawer = null
                 void loadActiveTab(false)
               },
@@ -1097,10 +1362,9 @@ export function mountAdminApp(
     } else {
       const cards = usersList.map((u) => {
         const drawerKey = `user:${u.handle}`
-        const banBtnId = `ban-btn-user-${u.id}`
+        const openerKey = `user-ban:${u.handle}`
         const isInspected = inspectedHandle?.toLowerCase() === u.handle.toLowerCase()
-        const roleBusy = busyKeys.has(`role:${u.handle}`)
-        const unbanBusy = busyKeys.has(`unban:${u.handle}`)
+        const userBusy = busyKeys.has(`user:${u.handle.toLowerCase()}`)
 
         const roleBadge =
           u.role === 'owner'
@@ -1115,12 +1379,14 @@ export function mountAdminApp(
             {
               type: 'button',
               className: 'ab-adm-btn',
+              'data-focus-key': `user-history:${u.handle}`,
               'aria-expanded': String(isInspected),
+              'aria-label': isInspected
+                ? `Hide messages: @${u.handle}`
+                : `View messages: @${u.handle}`,
               onClick: () => {
                 if (isInspected) {
-                  inspectedHandle = null
-                  inspectedMessages = []
-                  inspectedNextBefore = null
+                  cancelUserHistory(true)
                   render()
                 } else {
                   void loadUserHistory(u.handle, false)
@@ -1139,10 +1405,12 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
-                  'aria-disabled': roleBusy ? 'true' : undefined,
+                  'data-focus-key': `role:${u.handle}`,
+                  'aria-label': `Revoke admin: @${u.handle}`,
+                  'aria-disabled': userBusy ? 'true' : undefined,
                   onClick: () => void onSetRole(u.handle, 'user'),
                 },
-                roleBusy ? 'Updating…' : 'Revoke admin',
+                userBusy ? 'Updating…' : 'Revoke admin',
               ),
             )
           } else if (!u.banned) {
@@ -1152,10 +1420,12 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
-                  'aria-disabled': roleBusy ? 'true' : undefined,
+                  'data-focus-key': `role:${u.handle}`,
+                  'aria-label': `Make admin: @${u.handle}`,
+                  'aria-disabled': userBusy ? 'true' : undefined,
                   onClick: () => void onSetRole(u.handle, 'admin'),
                 },
-                roleBusy ? 'Updating…' : 'Make admin',
+                userBusy ? 'Updating…' : 'Make admin',
               ),
             )
           }
@@ -1169,35 +1439,40 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn ab-adm-btn-sun',
-                  'aria-disabled': unbanBusy ? 'true' : undefined,
+                  'data-focus-key': `user-ban:${u.handle}`,
+                  'aria-label': `Unban @${u.handle}`,
+                  'aria-disabled': userBusy ? 'true' : undefined,
                   onClick: () => void onUnbanUser(u.handle),
                 },
-                unbanBusy ? 'Unbanning…' : 'Unban',
+                userBusy ? 'Unbanning…' : 'Unban',
               ),
             )
           }
         } else if (canBanTarget(me, u.handle, u.role)) {
+          const isOpen = banDrawer?.key === drawerKey
           actions.push(
             h(
               'button',
               {
-                id: banBtnId,
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-danger',
+                'data-focus-key': openerKey,
+                'aria-expanded': String(isOpen),
+                'aria-label': `Ban @${u.handle}`,
                 onClick: () => {
-                  banDrawer =
-                    banDrawer?.key === drawerKey
-                      ? null
-                      : {
-                          key: drawerKey,
-                          handle: u.handle,
-                          reason: '',
-                          durationHours: 24,
-                          error: null,
-                          openerSelector: `#${banBtnId}`,
-                        }
-                  render()
-                  if (banDrawer) root.querySelector<HTMLInputElement>('#ab-adm-ban-reason')?.focus()
+                  if (isOpen) {
+                    closeBanDrawer(true)
+                    return
+                  }
+                  banDrawer = {
+                    key: drawerKey,
+                    handle: u.handle,
+                    reason: '',
+                    durationHours: 24,
+                    error: null,
+                    openerKey,
+                  }
+                  render('#ab-adm-ban-reason')
                 },
               },
               'Ban…',
@@ -1218,8 +1493,7 @@ export function mountAdminApp(
                       { className: 'ab-adm-list' },
                       ...inspectedMessages.map((m) => {
                         const hidden = m.hiddenAt !== null
-                        const hBusy = busyKeys.has(`hide:${m.id}`)
-                        const uBusy = busyKeys.has(`unhide:${m.id}`)
+                        const mBusy = busyKeys.has(`msg:${m.id}`)
                         return h(
                           'div',
                           { className: hidden ? 'ab-adm-card is-hidden' : 'ab-adm-card' },
@@ -1234,6 +1508,7 @@ export function mountAdminApp(
                                 {
                                   type: 'button',
                                   className: 'ab-adm-room-btn',
+                                  'aria-label': `Inspect room ${m.roomKey}`,
                                   onClick: () => openRoom(m.roomKey),
                                 },
                                 m.roomKey,
@@ -1270,20 +1545,24 @@ export function mountAdminApp(
                                   {
                                     type: 'button',
                                     className: 'ab-adm-btn ab-adm-btn-sun',
-                                    'aria-disabled': uBusy ? 'true' : undefined,
+                                    'data-focus-key': `hist-vis:${m.id}`,
+                                    'aria-label': `Restore message: #${m.id} by @${u.handle}`,
+                                    'aria-disabled': mBusy ? 'true' : undefined,
                                     onClick: () => void onUnhideMessage(m.id),
                                   },
-                                  uBusy ? 'Restoring…' : 'Restore message',
+                                  mBusy ? 'Working…' : 'Restore message',
                                 )
                               : h(
                                   'button',
                                   {
                                     type: 'button',
                                     className: 'ab-adm-btn ab-adm-btn-ink',
-                                    'aria-disabled': hBusy ? 'true' : undefined,
+                                    'data-focus-key': `hist-vis:${m.id}`,
+                                    'aria-label': `Hide message live: #${m.id} by @${u.handle}`,
+                                    'aria-disabled': mBusy ? 'true' : undefined,
                                     onClick: () => void onHideMessage(m.id),
                                   },
-                                  hBusy ? 'Hiding…' : 'Hide message live',
+                                  mBusy ? 'Working…' : 'Hide message live',
                                 ),
                           ),
                         )
@@ -1297,6 +1576,7 @@ export function mountAdminApp(
                               {
                                 type: 'button',
                                 className: 'ab-adm-btn',
+                                'data-focus-key': `more:user-history:${u.handle}`,
                                 'aria-disabled': inspectedLoading ? 'true' : undefined,
                                 onClick: () => void loadUserHistory(u.handle, true),
                               },
@@ -1310,7 +1590,11 @@ export function mountAdminApp(
 
         return h(
           'article',
-          { className: 'ab-adm-card', 'data-user-handle': u.handle },
+          {
+            className: 'ab-adm-card',
+            'data-user-handle': u.handle,
+            'aria-label': `User @${u.handle} (${u.role})`,
+          },
           h(
             'div',
             { className: 'ab-adm-card-top' },
@@ -1355,6 +1639,7 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
+                  'data-focus-key': 'more:users',
                   'aria-disabled': usersLoading ? 'true' : undefined,
                   onClick: () => void loadActiveTab(true),
                 },
@@ -1383,10 +1668,14 @@ export function mountAdminApp(
           const trimmed = roomInput.trim()
           if (!isValidRoomKey(trimmed)) {
             roomInputError = 'Enter a room key like anime:154587:ep:5 or anime:154587:all.'
-            render()
+            render('#ab-adm-room-key')
             return
           }
           roomInputError = null
+          if (activeRoomKey !== trimmed) {
+            roomMessages = []
+            roomNextBefore = null
+          }
           activeRoomKey = trimmed
           void loadActiveTab(false)
         },
@@ -1402,12 +1691,19 @@ export function mountAdminApp(
           placeholder: 'Room key (e.g. anime:154587:ep:5 or anime:154587:all)',
           value: roomInput,
           'aria-invalid': roomInputError ? 'true' : undefined,
+          'aria-describedby': roomInputError ? 'ab-adm-room-error' : undefined,
           onInput: (e: Event) => {
+            const hadError = roomInputError !== null
             roomInput = (e.target as HTMLInputElement).value
             roomInputError = null
+            if (hadError) render()
           },
         }),
-        h('button', { type: 'submit', className: 'ab-adm-btn ab-adm-btn-ink' }, 'Load room'),
+        h(
+          'button',
+          { type: 'submit', className: 'ab-adm-btn ab-adm-btn-ink', 'data-focus-key': 'room:load' },
+          'Load room',
+        ),
       ),
       activeRoomKey
         ? h(
@@ -1415,8 +1711,14 @@ export function mountAdminApp(
             {
               type: 'button',
               className: 'ab-adm-btn',
+              'data-focus-key': 'refresh:rooms',
               'aria-disabled': roomLoading ? 'true' : undefined,
-              onClick: () => void loadActiveTab(false),
+              onClick: () => {
+                if (roomLoading) return
+                roomInputError = null
+                if (activeRoomKey) roomInput = activeRoomKey
+                void loadActiveTab(false)
+              },
             },
             roomLoading ? 'Loading…' : 'Refresh',
           )
@@ -1425,7 +1727,11 @@ export function mountAdminApp(
 
     let content: Child
     if (roomInputError) {
-      content = h('p', { className: 'ab-adm-error', role: 'alert' }, roomInputError)
+      content = h(
+        'p',
+        { id: 'ab-adm-room-error', className: 'ab-adm-error', role: 'alert' },
+        roomInputError,
+      )
     } else if (!activeRoomKey) {
       content = h(
         'div',
@@ -1441,17 +1747,17 @@ export function mountAdminApp(
     } else {
       const cards = roomMessages.map((m) => {
         const hidden = m.hiddenAt !== null
-        const hBusy = busyKeys.has(`hide:${m.id}`)
-        const uBusy = busyKeys.has(`unhide:${m.id}`)
-        const dBusy = busyKeys.has(`dismiss:${m.id}`)
+        const mBusy = busyKeys.has(`msg:${m.id}`)
         const drawerKey = `room:${m.id}`
-        const banBtnId = `ban-btn-room-${m.id}`
+        const openerKey = `ban-open:${drawerKey}`
+        const isOpen = banDrawer?.key === drawerKey
 
         return h(
           'article',
           {
             className: hidden ? 'ab-adm-card is-hidden' : 'ab-adm-card',
             'data-message-id': String(m.id),
+            'aria-label': `Message #${m.id} by @${m.handle}`,
           },
           h(
             'div',
@@ -1503,62 +1809,81 @@ export function mountAdminApp(
                   {
                     type: 'button',
                     className: 'ab-adm-btn ab-adm-btn-sun',
-                    'aria-disabled': uBusy ? 'true' : undefined,
+                    'data-focus-key': `room-vis:${m.id}`,
+                    'aria-label': `Restore message: #${m.id} by @${m.handle}`,
+                    'aria-disabled': mBusy ? 'true' : undefined,
                     onClick: () => void onUnhideMessage(m.id),
                   },
-                  uBusy ? 'Restoring…' : 'Restore message',
+                  mBusy ? 'Working…' : 'Restore message',
                 )
               : h(
                   'button',
                   {
                     type: 'button',
                     className: 'ab-adm-btn ab-adm-btn-ink',
-                    'aria-disabled': hBusy ? 'true' : undefined,
+                    'data-focus-key': `room-vis:${m.id}`,
+                    'aria-label': `Hide message live: #${m.id} by @${m.handle}`,
+                    'aria-disabled': mBusy ? 'true' : undefined,
                     onClick: () => void onHideMessage(m.id),
                   },
-                  hBusy ? 'Hiding…' : 'Hide message live',
+                  mBusy ? 'Working…' : 'Hide message live',
                 ),
             m.openReports > 0
-              ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'ab-adm-btn',
-                    'aria-disabled': dBusy ? 'true' : undefined,
-                    onClick: () => void onDismissReports(m.id),
-                  },
-                  dBusy ? 'Dismissing…' : 'Dismiss reports',
-                )
+              ? hidden
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'ab-adm-btn',
+                      'data-focus-key': `room-confirm-hide:${m.id}`,
+                      'aria-label': `Confirm hide & clear reports: #${m.id} by @${m.handle}`,
+                      'aria-disabled': mBusy ? 'true' : undefined,
+                      onClick: () => void onHideMessage(m.id),
+                    },
+                    mBusy ? 'Working…' : 'Confirm hide & clear reports',
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'ab-adm-btn',
+                      'data-focus-key': `room-dismiss:${m.id}`,
+                      'aria-label': `Dismiss reports: #${m.id} by @${m.handle}`,
+                      'aria-disabled': mBusy ? 'true' : undefined,
+                      onClick: () => void onDismissReports(m.id),
+                    },
+                    mBusy ? 'Working…' : 'Dismiss reports',
+                  )
               : null,
             !m.authorBanned && canBanTarget(me, m.handle, m.authorRole)
               ? h(
                   'button',
                   {
-                    id: banBtnId,
                     type: 'button',
                     className: 'ab-adm-btn ab-adm-btn-danger',
+                    'data-focus-key': openerKey,
+                    'aria-expanded': String(isOpen),
                     onClick: () => {
-                      banDrawer =
-                        banDrawer?.key === drawerKey
-                          ? null
-                          : {
-                              key: drawerKey,
-                              handle: m.handle,
-                              reason: '',
-                              durationHours: 24,
-                              error: null,
-                              openerSelector: `#${banBtnId}`,
-                            }
-                      render()
-                      if (banDrawer)
-                        root.querySelector<HTMLInputElement>('#ab-adm-ban-reason')?.focus()
+                      if (isOpen) {
+                        closeBanDrawer(true)
+                        return
+                      }
+                      banDrawer = {
+                        key: drawerKey,
+                        handle: m.handle,
+                        reason: '',
+                        durationHours: 24,
+                        error: null,
+                        openerKey,
+                      }
+                      render('#ab-adm-ban-reason')
                     },
                   },
                   `Ban @${m.handle}…`,
                 )
               : null,
           ),
-          banDrawer?.key === drawerKey ? renderBanDrawer() : null,
+          isOpen ? renderBanDrawer() : null,
         )
       })
 
@@ -1575,6 +1900,7 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
+                  'data-focus-key': 'more:rooms',
                   'aria-disabled': roomLoading ? 'true' : undefined,
                   onClick: () => void loadActiveTab(true),
                 },
@@ -1607,8 +1933,12 @@ export function mountAdminApp(
         {
           type: 'button',
           className: 'ab-adm-btn',
+          'data-focus-key': 'refresh:audit',
           'aria-disabled': auditLoading ? 'true' : undefined,
-          onClick: () => void loadActiveTab(false),
+          onClick: () => {
+            if (auditLoading) return
+            void loadActiveTab(false)
+          },
         },
         auditLoading ? 'Loading…' : 'Refresh',
       ),
@@ -1649,6 +1979,7 @@ export function mountAdminApp(
                 {
                   type: 'button',
                   className: 'ab-adm-btn',
+                  'data-focus-key': 'more:audit',
                   'aria-disabled': auditLoading ? 'true' : undefined,
                   onClick: () => void loadActiveTab(true),
                 },
@@ -1693,7 +2024,7 @@ export function mountAdminApp(
         { className: 'ab-adm-wrap' },
         h(
           'div',
-          { className: 'ab-adm-gate', role: 'status', 'aria-live': 'polite' },
+          { className: 'ab-adm-gate' },
           h('span', { className: 'ab-adm-badge' }, 'MOD DESK'),
           h('h1', null, 'Loading Mod Desk…'),
           h(
@@ -1711,22 +2042,36 @@ export function mountAdminApp(
       const ready = gate.ready
       const errorText = gate.error
       const submitSignIn = () => {
-        if (!account || !ready) return
-        // Call account.signIn synchronously inside the user gesture so Safari permits the Google popup.
-        void account
-          .signIn(
-            import.meta.env.DEV && import.meta.env.MODE !== 'firebase'
-              ? devNameInput.trim()
-              : undefined,
-          )
-          .then((failure) => {
+        if (!account || !ready || signingIn) return
+        signingIn = true
+        const seq = ++authSeq
+        // Clear any prior sign-in error before calling render() so role="alert" never re-fires on retry.
+        gate = { kind: 'signed-out', ready: true, error: null }
+        // Call account.signIn synchronously before any DOM change so Safari preserves the user gesture.
+        const pending = account.signIn(
+          import.meta.env.DEV && import.meta.env.MODE !== 'firebase'
+            ? devNameInput.trim()
+            : undefined,
+        )
+        render()
+        void pending.then(
+          (failure) => {
+            if (disposed || seq !== authSeq) return
+            signingIn = false
             if (failure) {
-              gate = { kind: 'signed-out', ready: true, error: SIGN_IN_ERRORS[failure] }
+              gate = { kind: 'signed-out', ready: true, error: signInErrorText(failure) }
               render()
               return
             }
             void bootstrapMe()
-          })
+          },
+          () => {
+            if (disposed || seq !== authSeq) return
+            signingIn = false
+            gate = { kind: 'signed-out', ready: true, error: signInErrorText('other') }
+            render()
+          },
+        )
       }
 
       const devField =
@@ -1744,8 +2089,14 @@ export function mountAdminApp(
                 spellcheck: 'false',
                 placeholder: 'admin (default owner) or aki',
                 value: devNameInput,
+                'aria-invalid': errorText ? 'true' : undefined,
+                'aria-describedby': errorText ? 'ab-adm-signin-error' : undefined,
                 onInput: (e: Event) => {
                   devNameInput = (e.target as HTMLInputElement).value
+                  if (gate.kind === 'signed-out' && gate.error) {
+                    gate = { ...gate, error: null }
+                    render()
+                  }
                 },
                 onKeydown: (e: KeyboardEvent) => {
                   if (e.key === 'Enter') {
@@ -1771,7 +2122,13 @@ export function mountAdminApp(
             'Sign in with an admin Google account to review reports and moderate chat rooms.',
           ),
           devField,
-          errorText ? h('p', { className: 'ab-adm-error', role: 'alert' }, errorText) : null,
+          errorText
+            ? h(
+                'p',
+                { id: 'ab-adm-signin-error', className: 'ab-adm-error', role: 'alert' },
+                errorText,
+              )
+            : null,
           h(
             'div',
             { className: 'ab-adm-actions' },
@@ -1780,10 +2137,10 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-ink',
-                'aria-disabled': !ready ? 'true' : undefined,
+                'aria-disabled': !ready || signingIn ? 'true' : undefined,
                 onClick: submitSignIn,
               },
-              ready ? 'Continue with Google' : 'Getting sign-in ready…',
+              signingIn ? 'Signing in…' : ready ? 'Continue with Google' : 'Getting sign-in ready…',
             ),
             h('a', { href: '/', className: 'ab-adm-btn' }, 'Back to AniBeam'),
           ),
@@ -1813,14 +2170,7 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-btn',
-                onClick: () => {
-                  if (!account) return
-                  void account.signOut().then(() => {
-                    resetData()
-                    gate = { kind: 'signed-out', ready: true, error: null }
-                    render()
-                  })
-                },
+                onClick: doSignOut,
               },
               'Sign out',
             ),
@@ -1831,27 +2181,33 @@ export function mountAdminApp(
     }
 
     const errMsg = gate.kind === 'error' ? gate.message : 'Could not load Mod Desk.'
+    const badgeLabel = /offline/i.test(errMsg) ? 'OFFLINE' : 'UNAVAILABLE'
     return h(
       'main',
       { className: 'ab-adm-wrap' },
       h(
         'div',
-        { className: 'ab-adm-gate', role: 'alert' },
-        h('span', { className: 'ab-adm-badge ab-adm-badge-danger' }, 'OFFLINE'),
+        { className: 'ab-adm-gate' },
+        h('span', { className: 'ab-adm-badge ab-adm-badge-danger' }, badgeLabel),
         h('h1', null, 'Mod Desk couldn’t load'),
-        h('p', null, errMsg),
+        h('p', { role: 'alert' }, errMsg),
         h(
           'div',
           { className: 'ab-adm-actions' },
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'ab-adm-btn ab-adm-btn-ink',
-              onClick: () => void bootstrapMe(),
-            },
-            'Try again',
-          ),
+          api || opts.loadAccount
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'ab-adm-btn ab-adm-btn-ink',
+                  onClick: () => {
+                    if (api) void bootstrapMe()
+                    else initAccount()
+                  },
+                },
+                'Try again',
+              )
+            : null,
           h('a', { href: '/', className: 'ab-adm-btn' }, 'Back to AniBeam'),
         ),
       ),
@@ -1898,14 +2254,7 @@ export function mountAdminApp(
           {
             type: 'button',
             className: 'ab-adm-btn',
-            onClick: () => {
-              if (!account) return
-              void account.signOut().then(() => {
-                resetData()
-                gate = { kind: 'signed-out', ready: true, error: null }
-                render()
-              })
-            },
+            onClick: doSignOut,
           },
           'Sign out',
         ),
@@ -1950,7 +2299,7 @@ export function mountAdminApp(
     )
 
     const tabBar = h(
-      'nav',
+      'div',
       { className: 'ab-adm-tabs', role: 'tablist', 'aria-label': 'Moderation sections' },
       ...tabs.map((t) => {
         const selected = activeTab === t.id
@@ -1963,9 +2312,9 @@ export function mountAdminApp(
             role: 'tab',
             'data-tab': t.id,
             'aria-selected': String(selected),
-            'aria-controls': `panel-${t.id}`,
+            'aria-controls': selected ? `panel-${t.id}` : undefined,
             tabindex: selected ? '0' : '-1',
-            onClick: () => switchTab(t.id),
+            onClick: () => switchTab(t.id, true),
             onKeydown: (e: KeyboardEvent) => {
               const i = tabOrder.indexOf(t.id)
               if (e.key === 'ArrowRight') {
@@ -1984,8 +2333,14 @@ export function mountAdminApp(
             },
           },
           t.label,
+          t.count !== undefined && t.count > 0 ? ' ' : null,
           t.count !== undefined && t.count > 0
-            ? h('span', { className: 'ab-adm-tab-count' }, t.count)
+            ? h(
+                'span',
+                { className: 'ab-adm-tab-count' },
+                t.count,
+                h('span', { className: 'ab-adm-sr' }, ' open'),
+              )
             : null,
         )
       }),
@@ -1993,7 +2348,7 @@ export function mountAdminApp(
 
     const statusBar = h(
       'div',
-      { className: 'ab-adm-status', role: 'status', 'aria-live': 'polite' },
+      { className: 'ab-adm-status', 'aria-hidden': notice ? undefined : 'true' },
       notice
         ? h(
             'div',
@@ -2012,51 +2367,99 @@ export function mountAdminApp(
             ? renderRoomsTab(me)
             : renderAuditTab()
 
-    return h('main', { className: 'ab-adm-wrap' }, header, statusBar, kpis, tabBar, panel)
+    // Keep <header> as a sibling of <main> so it preserves its implicit banner landmark role.
+    return h(
+      'div',
+      { className: 'ab-adm-wrap' },
+      header,
+      h('main', null, statusBar, kpis, tabBar, panel),
+    )
   }
 
-  function render() {
-    // Preserve focus inside search/room inputs across debounced or status renders.
-    const focused = document.activeElement as HTMLInputElement | null
+  function render(explicitFocus?: string) {
+    if (disposed) return
+    const focused =
+      !explicitFocus &&
+      document.activeElement instanceof HTMLElement &&
+      viewHost.contains(document.activeElement)
+        ? document.activeElement
+        : null
     const focusId =
       focused &&
       (focused.id === 'ab-adm-user-search' ||
         focused.id === 'ab-adm-room-key' ||
         focused.id === 'ab-adm-ban-reason' ||
-        focused.id === 'ab-adm-dev-name')
+        (import.meta.env.DEV && focused.id === 'ab-adm-dev-name'))
         ? focused.id
         : null
-    const selStart = focusId ? focused?.selectionStart : null
-    const selEnd = focusId ? focused?.selectionEnd : null
+    const focusKey = !focusId ? (focused?.dataset.focusKey ?? null) : null
+    const focusTab = !focusId && !focusKey ? (focused?.dataset.tab ?? null) : null
+    const selStart = focusId && focused instanceof HTMLInputElement ? focused.selectionStart : null
+    const selEnd = focusId && focused instanceof HTMLInputElement ? focused.selectionEnd : null
 
-    replace(root, gate.kind === 'ready' ? renderDashboard(gate.me) : renderGate())
+    replace(viewHost, gate.kind === 'ready' ? renderDashboard(gate.me) : renderGate())
 
+    if (explicitFocus) {
+      viewHost.querySelector<HTMLElement>(explicitFocus)?.focus()
+      return
+    }
     if (focusId) {
-      const next = root.querySelector<HTMLInputElement>(`#${focusId}`)
+      const next = viewHost.querySelector<HTMLInputElement>(`#${focusId}`)
       if (next) {
         next.focus()
         if (typeof selStart === 'number' && typeof selEnd === 'number') {
           try {
             next.setSelectionRange(selStart, selEnd)
           } catch {
-            // Input type="search" in some browsers may ignore selection range.
+            // Some browsers ignore setSelectionRange on certain input types.
           }
         }
       }
+    } else if (focusKey) {
+      if (!focusByKey(focusKey) && gate.kind === 'ready') {
+        let recovered = false
+        if (focusKey.startsWith('ban-confirm:')) {
+          const rest = focusKey.slice('ban-confirm:'.length)
+          if (rest.startsWith('user:')) {
+            const handle = rest.slice('user:'.length)
+            recovered = focusByKey(`user-ban:${handle}`) || focusByKey(`user-history:${handle}`)
+          } else if (rest.startsWith('report:')) {
+            recovered = focusByKey(`report-vis:${rest.slice('report:'.length)}`)
+          } else if (rest.startsWith('room:')) {
+            recovered = focusByKey(`room-vis:${rest.slice('room:'.length)}`)
+          }
+        }
+        if (!recovered) {
+          ;(
+            viewHost.querySelector<HTMLElement>(
+              `#panel-${activeTab} article button[data-focus-key]`,
+            ) ?? viewHost.querySelector<HTMLElement>(`[data-tab="${activeTab}"]`)
+          )?.focus()
+        }
+      }
+    } else if (focusTab && focusTab === activeTab) {
+      viewHost.querySelector<HTMLElement>(`[data-tab="${focusTab}"]`)?.focus()
     }
   }
 
-  render()
-
-  if (opts.serverUrl && opts.loadAccount) {
+  function initAccount() {
+    if (!opts.serverUrl || !opts.loadAccount || disposed) return
+    const seq = ++authSeq
     gate = { kind: 'signed-out', ready: false, error: null }
     render()
     void opts.loadAccount().then(
       (loaded) => {
+        if (disposed || seq !== authSeq) return
         account = loaded
         api = createAdminApi(opts.serverUrl, (fresh) => loaded.token(fresh))
+        unwatchAccount?.()
         unwatchAccount = loaded.onChange((signedIn) => {
-          if (!signedIn) {
+          if (disposed) return
+          if (!signedIn && gate.kind !== 'signed-out') {
+            authSeq++
+            signingIn = false
+            devNameInput = ''
+            clearWakeTimer()
             resetData()
             gate = { kind: 'signed-out', ready: true, error: null }
             render()
@@ -2070,15 +2473,24 @@ export function mountAdminApp(
         }
       },
       () => {
+        if (disposed || seq !== authSeq) return
         gate = { kind: 'error', message: 'Sign-in could not load. Reload and try again.' }
         render()
       },
     )
   }
 
+  render()
+  if (opts.serverUrl && opts.loadAccount) {
+    initAccount()
+  }
+
   return () => {
+    disposed = true
+    authSeq++
     clearWakeTimer()
-    if (searchTimer !== null) clearTimeout(searchTimer)
+    clearSearchTimer()
+    clearAnnounceTimer()
     unwatchAccount?.()
     resetData()
   }

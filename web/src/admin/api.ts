@@ -109,20 +109,71 @@ export function createAdminApi(
 ) {
   const origin = baseUrl.replace(/\/+$/, '')
 
+  const parseRetryAfter = (raw: string | null): number | undefined => {
+    if (!raw) return undefined
+    const trimmed = raw.trim()
+    if (/^\d+$/.test(trimmed)) return Math.max(0, Number(trimmed) * 1000)
+    const dateMs = Date.parse(trimmed)
+    return Number.isNaN(dateMs) ? undefined : Math.max(0, dateMs - Date.now())
+  }
+  const isOffline = () =>
+    typeof navigator !== 'undefined' && (navigator as { onLine?: boolean }).onLine === false
+
   async function request<T>(
     method: 'GET' | 'POST',
     path: string,
     opts: { body?: unknown; signal?: AbortSignal } = {},
   ): Promise<ApiResult<T>> {
-    const run = async (fresh: boolean): Promise<ApiResult<T>> => {
+    type RunOutcome = { result: ApiResult<T>; retryToken: boolean }
+    const run = async (fresh: boolean): Promise<RunOutcome> => {
+      if (opts.signal?.aborted) {
+        return {
+          result: { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined },
+          retryToken: false,
+        }
+      }
       let token: string | null
       try {
         token = await getToken(fresh)
-      } catch {
-        return { ok: false, status: 401, error: 'bad-token', retryAfterMs: undefined }
+      } catch (err) {
+        if (opts.signal?.aborted) {
+          return {
+            result: { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined },
+            retryToken: false,
+          }
+        }
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : ''
+        if (isOffline()) {
+          return {
+            result: { ok: false, status: 0, error: 'offline', retryAfterMs: undefined },
+            retryToken: false,
+          }
+        }
+        if (code === 'auth/network-request-failed' || err instanceof TypeError || !code) {
+          return {
+            result: { ok: false, status: 0, error: 'unreachable', retryAfterMs: undefined },
+            retryToken: false,
+          }
+        }
+        return {
+          result: { ok: false, status: 401, error: 'bad-token', retryAfterMs: undefined },
+          retryToken: false,
+        }
+      }
+      if (opts.signal?.aborted) {
+        return {
+          result: { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined },
+          retryToken: false,
+        }
       }
       if (!token) {
-        return { ok: false, status: 401, error: 'sign-in-required', retryAfterMs: undefined }
+        return {
+          result: { ok: false, status: 401, error: 'sign-in-required', retryAfterMs: undefined },
+          retryToken: false,
+        }
       }
       const headers: Record<string, string> = { authorization: `Bearer ${token}` }
       const init: RequestInit = { method, headers, signal: opts.signal }
@@ -134,37 +185,63 @@ export function createAdminApi(
       try {
         res = await fetcher(`${origin}${path}`, init)
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined }
+        if (opts.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return {
+            result: { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined },
+            retryToken: false,
+          }
         }
-        const offline = typeof navigator !== 'undefined' && navigator.onLine === false
         return {
-          ok: false,
-          status: 0,
-          error: offline ? 'offline' : 'unreachable',
-          retryAfterMs: undefined,
+          result: {
+            ok: false,
+            status: 0,
+            error: isOffline() ? 'offline' : 'unreachable',
+            retryAfterMs: undefined,
+          },
+          retryToken: false,
         }
       }
-      let parsed: Record<string, unknown> | null = null
+      let parsed: unknown = null
       try {
-        parsed = (await res.json()) as Record<string, unknown>
-      } catch {
+        parsed = await res.json()
+      } catch (err) {
+        if (opts.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return {
+            result: { ok: false, status: 0, error: 'aborted', retryAfterMs: undefined },
+            retryToken: false,
+          }
+        }
         parsed = null
       }
-      if (res.ok && parsed !== null) {
-        return { ok: true, data: parsed as T }
+      const isObj = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      if (res.ok && isObj) {
+        return { result: { ok: true, data: parsed as T }, retryToken: false }
       }
-      const errCode = typeof parsed?.error === 'string' ? parsed.error : 'server-error'
+      const obj = isObj ? (parsed as Record<string, unknown>) : null
+      const errCode =
+        typeof obj?.error === 'string'
+          ? obj.error
+          : res.status === 429
+            ? 'rate-limited'
+            : 'server-error'
       const retryAfterMs =
-        typeof parsed?.retryAfterMs === 'number' ? parsed.retryAfterMs : undefined
-      return { ok: false, status: res.status, error: errCode, retryAfterMs }
+        typeof obj?.retryAfterMs === 'number'
+          ? obj.retryAfterMs
+          : res.status === 429
+            ? parseRetryAfter(res.headers.get('retry-after'))
+            : undefined
+      return {
+        result: { ok: false, status: res.status, error: errCode, retryAfterMs },
+        retryToken: res.status === 401 && errCode === 'bad-token',
+      }
     }
 
     const first = await run(false)
-    if (!first.ok && first.status === 401 && first.error === 'bad-token') {
-      return run(true)
+    // Retry once with a fresh token only when the server returned 401 bad-token.
+    if (first.retryToken && !opts.signal?.aborted) {
+      return (await run(true)).result
     }
-    return first
+    return first.result
   }
 
   return {

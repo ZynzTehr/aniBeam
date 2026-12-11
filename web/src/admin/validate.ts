@@ -1,7 +1,7 @@
 // Client-side validators and plain-English formatters for the /admin Mod Desk.
 import type { AdminActionEntry } from './api.ts'
 
-const ROOM_KEY = /^anime:[1-9]\d{0,8}:(?:all|ep:[1-9]\d{0,4})$/
+const ROOM_KEY = /^anime:[1-9]\d{0,9}:(?:all|ep:[1-9]\d{0,4})$/
 const VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Z}\u2800]/u
 const FORBIDDEN_CHARS = /[\0\p{Cs}]/u
 
@@ -46,7 +46,8 @@ export function formatBanRemaining(bannedUntil: string | null, now = Date.now())
   if (bannedUntil === null) return 'Permanent'
   const ms = Date.parse(bannedUntil)
   if (Number.isNaN(ms)) return 'Timed'
-  const diffMin = Math.max(1, Math.ceil((ms - now) / 60_000))
+  if (ms <= now) return 'Expired'
+  const diffMin = Math.ceil((ms - now) / 60_000)
   if (diffMin < 60) return `${diffMin} min left`
   const diffHr = Math.ceil(diffMin / 60)
   if (diffHr <= 48) return `${diffHr} h left`
@@ -116,7 +117,7 @@ export function describeAction(entry: AdminActionEntry): string {
 /** Maps a server refusal code to plain English for Mod Desk status messages. */
 export function adminErrorText(error: string, retryAfterMs?: number): string {
   if (error === 'rate-limited') {
-    const secs = retryAfterMs ? Math.max(1, Math.ceil(retryAfterMs / 1000)) : 5
+    const secs = retryAfterMs !== undefined ? Math.max(1, Math.ceil(retryAfterMs / 1000)) : 5
     return `Slow down: try again in ${secs} s.`
   }
   switch (error) {
