@@ -27,7 +27,13 @@ const packageOf = (specifier: string) =>
 test('every package web/ imports is in web/package.json, so a web-only install builds', () => {
   const manifest = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'))
   const declared = new Set(Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }))
-  const files = ['vite.config.ts', ...sources('src'), ...sources('scripts'), ...sources('e2e')]
+  const files = [
+    'vite.config.ts',
+    'vite.admin.config.ts',
+    ...sources('src'),
+    ...sources('scripts'),
+    ...sources('e2e'),
+  ]
   assert.ok(files.length > 40, `only ${files.length} files found`)
   const missing: string[] = []
   for (const file of files) {
