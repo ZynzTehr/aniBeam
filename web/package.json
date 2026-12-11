@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --config vite.admin.config.ts",
     "typecheck": "tsc -b",
     "lint": "oxlint",
     "test": "node --import ./scripts/blocking-test-output.ts --test --test-timeout=10000 --test-force-exit --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/every-test-reported.ts --test-reporter-destination=stderr",

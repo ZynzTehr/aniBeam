@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 // Web's own copy of the room rules, which never imports this package (the Phase 7 plan's fixed
 // choice 23): it imports nothing itself, so it is read here as it is.
+import { isValidRoomKey, normalizeBanReason } from '../../web/src/admin/validate.ts'
 import { roomKey, roomsOf, type Aired, type Room } from '../../web/src/features/chat/rooms.ts'
+import { adminBanSchema } from './admin.ts'
 import { roomKeySchema } from './room-key.ts'
 
 /** Every room web's rules give `title`: its General one and each aired episode's. */
@@ -39,4 +41,74 @@ test('every room key web’s rules make is one the server takes', () => {
   )
   assert.equal(roomKey(154587, 5), 'anime:154587:ep:5')
   assert.equal(roomKey(154587, 'all'), 'anime:154587:all')
+})
+
+test('admin room key validator agrees with shared roomKeySchema on every valid and edge input', () => {
+  const cases = [
+    'anime:1:all',
+    'anime:154587:all',
+    'anime:154587:ep:5',
+    'anime:999999999:ep:99999',
+    'anime:9999999999:all',
+    'anime:9999999999:ep:99999',
+    'anime:10000000000:all',
+    'anime:1:ep:100000',
+    'anime:0:all',
+    'anime:1:ep:0',
+    'anime:01:all',
+    'anime:1:ep:05',
+    'ANIME:1:all',
+    'anime:1:ALL',
+    'anime:1:EP:5',
+    'anime:1:ep:',
+    'anime:1:all:x',
+    'anime:1:ep:5x',
+    'xanime:1:all',
+    'anime:1:ep:5 ',
+    ' anime:1:all',
+    'anime:1:all\n',
+    'anime:1:ep:5:extra',
+    'anime:1',
+    'movie:1:all',
+    '',
+  ]
+  for (const input of cases) {
+    assert.equal(
+      isValidRoomKey(input),
+      roomKeySchema.safeParse(input).success,
+      `parity mismatch for ${JSON.stringify(input)}`,
+    )
+  }
+})
+
+test('admin ban reason validator agrees with shared adminBanSchema on valid and edge reasons', () => {
+  const cases = [
+    '',
+    '   ',
+    'Repeated untagged spoilers',
+    '  trimmed reason  ',
+    '😀'.repeat(200),
+    '😀'.repeat(201),
+    '\u200B',
+    '\u2800',
+    '\u0007',
+    'bad\0nul',
+    'lone\uD800high',
+    'lone\uDC00low',
+  ]
+  for (const raw of cases) {
+    const webRes = normalizeBanReason(raw)
+    const serverRes = adminBanSchema.safeParse({
+      reason: raw.trim() === '' ? null : raw,
+      durationHours: 24,
+    })
+    assert.equal(
+      webRes.ok,
+      serverRes.success,
+      `ban reason parity mismatch for ${JSON.stringify(raw)}`,
+    )
+    if (webRes.ok && serverRes.success) {
+      assert.equal(webRes.reason, serverRes.data.reason)
+    }
+  }
 })

@@ -39,7 +39,7 @@ The `.env.example` files list every variable with a comment explaining it. Real 
 
 ## Deploying
 
-The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed to keep chat off: the card keeps "Chat about it Soon" until `VITE_CHAT_API_URL`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID` are set there (see [Chat in the web app](#chat-in-the-web-app)). `web/vercel.json` sends only the addresses the app knows to `index.html`: a title's own address, such as `/anime/154587`, `/list` and `/mood`, each also with a last slash (see Title addresses); `/` is `index.html` itself. Vercel answers any other address that is no file with the page not found, `web/public/404.html`, and a real 404 status (see Error screens). Case matters, so `/LIST` gets the page not found too, as the live site showed after the merge (2026-12-06). Addresses under `/api` get Vercel's own plain "NOT_FOUND" page instead of ours, still with a 404 status. `npm run dev` and `vite preview` send every address to the app, which turns one it doesn't know into `/`, so only a unit check (`web/src/app/vercel.test.ts`) can catch a rule that is missing or too wide: it holds the rewrites to the addresses `web/src/lib/route.ts` reads, over some 2,000 made-up paths, each rewrite to a source and a destination alone (a `has` or a `missing` would apply it to some requests only), and the file to its rewrites alone.
+The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed to keep chat off: the card keeps "Chat about it Soon" until `VITE_CHAT_API_URL`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID` are set there (see [Chat in the web app](#chat-in-the-web-app)). `web/vercel.json` sends only the addresses the app knows to `index.html`: a title's own address, such as `/anime/154587`, `/list` and `/mood`, each also with a last slash (see Title addresses); `/` is `index.html` itself. It also rewrites `/admin` and `/admin/` to `admin.html`, the separate moderation desk page built via `web/vite.admin.config.ts` so normal visitors download zero bytes of admin code. Vercel answers any other address that is no file with the page not found, `web/public/404.html`, and a real 404 status (see Error screens). Case matters, so `/LIST` gets the page not found too, as the live site showed after the merge (2026-12-06). Addresses under `/api` get Vercel's own plain "NOT_FOUND" page instead of ours, still with a 404 status. `npm run dev` and `vite preview` rewrite `/admin` and `/admin/` to `admin.html` (`web/scripts/admin-vite.ts`) and send every other unknown address to the app, which turns one it doesn't know into `/`, so only a unit check (`web/src/app/vercel.test.ts`) can catch a rule that is missing or too wide: it holds the rewrites to `/admin`, `/admin/`, and the addresses `web/src/lib/route.ts` reads, over some 2,000 made-up paths, each rewrite to a source and a destination alone (a `has` or a `missing` would apply it to some requests only), and the file to its rewrites alone.
 
 After that, every pull request gets a preview link, and merging into `main` updates the live site. The chat server runs elsewhere, on a host that keeps WebSocket connections open (see below).
 
@@ -105,11 +105,13 @@ This repo is an [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces
 ```
 AniBeam/
 ├── web/                     # Frontend: React + Vite + TypeScript + Tailwind CSS v4
+│   ├── admin.html           # Separate entry page for the /admin Mod Desk (+0 B on normal visits)
 │   ├── e2e/                 # Browser checks (*.e2e.ts) and the Chrome driver they share
 │   │   └── anilist/         # AniList's answers, recorded for the browser checks
 │   ├── public/              # Static files served as-is, including the fonts
-│   ├── scripts/             # Maintenance scripts, such as the sample titles' refresh
+│   ├── scripts/             # Maintenance scripts and Vite plugins (chat-env, admin-vite)
 │   └── src/
+│       ├── admin/           # Standalone Mod Desk UI (/admin): API client, validators, CSS, ledger
 │       ├── app/             # App shell: root component and providers; the address says which title is open
 │       ├── pages/           # Not made yet: Discover is drawn in app/, My List's page in features/list/
 │       ├── features/        # Feature modules: logic + UI that pages are built from
@@ -392,6 +394,8 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The chat's CSS, a file of its own            | 4,040 of 4,050 B   |
 | The sign-in, a file of its own               | 24,720 of 24,750 B |
 | The home page's shatter, a file of its own   | 6,009 of 6,050 B   |
+| The admin page, a page of its own (/admin)   | 34,563 of 34,600 B |
+| The admin page's CSS, a file of its own      | 2,108 of 2,150 B   |
 | Every other file                             | 450 of 500 B       |
 
 ## Notes
@@ -711,6 +715,21 @@ curl -X POST 'http://127.0.0.1:3001/demo/test/drop?how=transport'
 ```
 
 Ctrl-C in the first terminal stops the server and deletes its Postgres, messages and all. Without `npm run demo:chat`, a room says chat can't be reached.
+
+### Admin moderation desk (/admin)
+
+Phase 7.5 adds a standalone moderation dashboard at `/admin` (`web/admin.html` and `web/src/admin/*`), built by `web/vite.admin.config.ts` into the same `web/dist` folder as the main app without sharing any static chunks with `index.html`. Normal visitors load +0 B of admin JS and +0 B of admin CSS (`web/src/app/privacy.test.ts` checks both builds and keeps `SITE_CSS` byte-identical). `web/admin.html` carries `<meta name="robots" content="noindex, nofollow">` and is rewritten strictly at `/admin` and `/admin/` by `web/vercel.json` (`web/src/app/vercel.test.ts` checks).
+
+**Access gates.** When chat is off in a production build, `/admin` renders a static "Mod Desk unavailable" card and ships zero Firebase code. When chat is on, signed-out visitors see a Google sign-in gate (in `npm run dev`, a local test name box where typing `admin` signs in as the default owner); signed-in non-admins or banned admins receive a `403 FORBIDDEN` gate with Sign out and Back to AniBeam. Signing out in another tab clears all in-memory moderation state immediately.
+
+**Tabbed Manga Ledger.** Signed-in admins and owners see four live summary counts (Open reports, Hidden messages, Active bans, Admins) and four keyboard-navigable tabs (ArrowLeft/ArrowRight/Home/End):
+
+- **Reports:** Open queue and Hidden / Resolved views with per-report reasons, reporter handles, timestamps, live `Hide message live` (broadcasts `message:hidden` to the room immediately), `Restore message & dismiss reports`, `Confirm hide & clear reports` for 3-report auto-hidden messages, `Dismiss reports`, an inline timed/permanent Ban drawer (`1 h`, `24 h`, `7 d`, or `Permanent` + optional 200-char reason, Esc closes), and jumps to user history or room context.
+- **Users & Bans:** Handle search and `All` / `Banned` / `Admins` filters, inline user message history with hide/restore, timed/permanent ban drawer, Unban, and owner-only `Make admin` / `Revoke admin` controls.
+- **Rooms:** Inspect any room key (`anime:<id>:all` or `anime:<id>:ep:<N>`) showing both visible and hidden messages with direct hide, restore, dismiss, and ban controls.
+- **Audit Log:** Newest-first append-only moderation history showing actor handles, action badges, plain-English descriptions, and keyset pagination (`Load earlier actions`).
+
+**Trying it on your Mac.** Run `npm run demo:chat` and `npm run dev`, open http://localhost:5173/admin, type `admin` in the local test account name box, and press Continue with Google. `web/e2e/admin.e2e.ts` checks signed-out, 403 Forbidden, and error/Try again gates, live two-window message hiding and restoring, auto-hidden reports, room-chip jumps, Room inspector pagination, Audit Log, Users & Bans (search, Clear, All/Banned/Admins filters, timed and permanent bans, Esc focus restore, and live 403 ejection when a role is revoked), XSS text safety, roving tab keyboard navigation, cross-tab sign-out, phone 390px and 320px fit across tabs with long unbroken ban reasons, reduced motion, forced-colors, and built chat-on and chat-off previews.
 
 ### Chat server
 

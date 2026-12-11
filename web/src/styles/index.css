@@ -13,6 +13,7 @@
 @source not '../gallery';
 @source not '../features/chat';
 @source not '../features/signin';
+@source not '../admin';
 @import '../components/components.css' layer(components);
 
 /*

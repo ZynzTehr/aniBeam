@@ -38,11 +38,17 @@ function sourceToRegExp(source: string) {
 
 const rewrites: { source: string; destination: string }[] = config.rewrites
 const sources = rewrites.map(({ source }) => sourceToRegExp(source))
-/** Whether Vercel gives an address the app: / as the file index.html, the rest by a rewrite. */
-const reachesApp = (address: string) => {
+/** Which destination Vercel rewrites `address` to, or null when 404.html answers it. */
+const destinationOf = (address: string) => {
   const { pathname } = new URL(address, 'https://ani-beam.vercel.app')
-  return pathname === '/' || sources.some((source) => source.test(pathname))
+  if (pathname === '/') return '/index.html'
+  const index = sources.findIndex((source) => source.test(pathname))
+  return index >= 0 ? rewrites[index].destination : null
 }
+/** Whether Vercel gives an address the main app: / as index.html, or a rewrite to /index.html. */
+const reachesApp = (address: string) => destinationOf(address) === '/index.html'
+/** Whether Vercel gives an address the separate admin desk entry (/admin.html). */
+const reachesAdmin = (address: string) => destinationOf(address) === '/admin.html'
 
 // The addresses a visitor can type or be sent: a title's, with or without a last slash and with a
 // chat room's ?ep=, My List's with its tab, and /mood, the spec's address for the mood sliders,
@@ -76,10 +82,12 @@ const UNKNOWN = [
   '/list/x',
   '/lists',
   '/mood/x',
+  '/admin/x',
+  '/admins',
   '/index.htm',
 ]
 
-test('Vercel gives the app only the addresses it knows, and answers the rest with 404.html', () => {
+test('Vercel gives the app only the addresses it knows, /admin to admin.html, and the rest to 404.html', () => {
   // A rewrite with has or missing applies only to some requests (with a header, a cookie, a query
   // or a host), so its address would get the page not found on the rest, which this check can't
   // see: so each rewrite is a source and a destination, nothing more.
@@ -89,34 +97,66 @@ test('Vercel gives the app only the addresses it knows, and answers the rest wit
       ['destination', 'source'],
       `${rewrite.source}: a rewrite should have a source and a destination alone`,
     )
-  for (const { destination } of rewrites) assert.equal(destination, '/index.html')
+  for (const { destination } of rewrites)
+    assert.ok(
+      destination === '/index.html' || destination === '/admin.html',
+      `unexpected destination ${destination}`,
+    )
   for (const address of KNOWN) assert.ok(reachesApp(address), `${address} should reach the app`)
+  for (const address of ['/admin', '/admin/', '/admin?tab=users'])
+    assert.ok(reachesAdmin(address), `${address} should reach /admin.html`)
   for (const address of UNKNOWN)
-    assert.ok(!reachesApp(address), `${address} should get the page not found, not the app`)
+    assert.equal(destinationOf(address), null, `${address} should get the page not found`)
   // Case matters, as on the live site (see sourceToRegExp).
-  for (const address of ['/LIST', '/List/', '/MOOD', '/Anime/154587', '/ANIME/154587/'])
-    assert.ok(!reachesApp(address), `${address} should get the page not found, as on the live site`)
+  for (const address of [
+    '/LIST',
+    '/List/',
+    '/MOOD',
+    '/ADMIN',
+    '/Admin/',
+    '/Anime/154587',
+    '/ANIME/154587/',
+  ])
+    assert.equal(
+      destinationOf(address),
+      null,
+      `${address} should get the page not found, as on the live site`,
+    )
   assert.ok(existsSync(`${web}index.html`), 'the rewrites need web/index.html, the app’s page')
+  assert.ok(existsSync(`${web}admin.html`), 'the rewrites need web/admin.html, the admin desk page')
 })
 
-// The app knows /, /list, /mood and a title's address (route.ts), and turns any other into /
-// (App). Over every path made of these words, one to three deep, with and without a last slash,
-// Vercel must give the app the same ones: a rewrite too wide sends an address the app doesn't
-// know to it, which turns it into / with a 200; one too narrow, a link the app makes to a 404.
-const WORDS = ['anime', 'list', 'mood', 'x', '0', '1', '01', '154587', '999999999', '1000000000']
+// The app knows /, /list, /mood and a title's address (route.ts), and /admin reaches admin.html.
+// Over every path made of these words, one to three deep, with and without a last slash,
+// Vercel must match exactly: a rewrite too wide sends an unknown address to an app page with 200.
+const WORDS = [
+  'anime',
+  'list',
+  'mood',
+  'admin',
+  'x',
+  '0',
+  '1',
+  '01',
+  '154587',
+  '999999999',
+  '1000000000',
+]
 
-test('the addresses Vercel gives the app are the ones the app knows', () => {
+test('the addresses Vercel gives the app and admin desk are the exact ones they know', () => {
   let paths = ['']
   const all = new Set(['/'])
   for (let depth = 1; depth <= 3; depth++) {
     paths = paths.flatMap((path) => WORDS.map((word) => `${path}/${word}`))
     for (const path of paths) all.add(path).add(`${path}/`)
   }
-  const disagree = [...all].filter(
-    (path) =>
-      reachesApp(path) !==
-      (path === '/' || isListPath(path) || isMoodPath(path) || titleIdFrom(path) !== null),
-  )
+  const expectedDestination = (path: string) =>
+    path === '/' || isListPath(path) || isMoodPath(path) || titleIdFrom(path) !== null
+      ? '/index.html'
+      : path === '/admin' || path === '/admin/'
+        ? '/admin.html'
+        : null
+  const disagree = [...all].filter((path) => destinationOf(path) !== expectedDestination(path))
   assert.ok(all.size > 2000, `only ${all.size} paths`)
   assert.deepEqual(
     disagree.slice(0, 12),

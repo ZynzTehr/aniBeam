@@ -37,6 +37,8 @@ const CHAT_ON = {
 // whatever a developer keeps there.
 let output: Rolldown.RolldownOutput['output']
 let chatOff: Rolldown.RolldownOutput['output']
+let adminOutput: Rolldown.RolldownOutput['output']
+let adminOff: Rolldown.RolldownOutput['output']
 const settings: string[] = []
 before(async () => {
   // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
@@ -46,7 +48,7 @@ before(async () => {
   process.env.NODE_ENV = 'production'
   for (const name of Object.keys(process.env))
     if (name.startsWith('VITE_')) delete process.env[name]
-  const builtWith = async (chat: Record<string, string>) => {
+  const builtWith = async (chat: Record<string, string>, configFile?: string) => {
     const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
     settings.push(folder)
     writeFileSync(
@@ -57,6 +59,7 @@ before(async () => {
     )
     const built = (await build({
       root: web,
+      ...(configFile && { configFile }),
       envDir: folder,
       logLevel: 'silent',
       build: {
@@ -71,8 +74,11 @@ before(async () => {
     })) as Rolldown.RolldownOutput
     return built.output
   }
+  const adminConfig = join(web, 'vite.admin.config.ts')
   output = await builtWith(CHAT_ON)
   chatOff = await builtWith({})
+  adminOutput = await builtWith(CHAT_ON, adminConfig)
+  adminOff = await builtWith({}, adminConfig)
 })
 after(() => {
   for (const folder of settings) rmSync(folder, { recursive: true, force: true })
@@ -175,6 +181,8 @@ const DEVELOPMENT_ONLY = {
     'anibeam:chat:dev',
     '127.0.0.1:3001',
     'Dev sign-in',
+    'Local test account name',
+    'ab-adm-dev-name',
     'the crash screen’s check',
   ],
   addresses: /gallery|(?<![\w-])variant(?![\w-])/gi,
@@ -281,6 +289,7 @@ const CANARIES = {
   'line-through': 'scripts/refresh-samples.ts',
   grayscale: 'src/features/chat/ChatScene.tsx',
   'subpixel-antialiased': 'src/features/signin/firebase.ts',
+  'diagonal-fractions': 'src/admin/main.ts',
 }
 
 // The production stylesheet, as text: the site's own, which every visit loads, without the chat's,
@@ -1007,6 +1016,16 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // transition-only hide focus recovery, stale reporting guard, :where() forced-colors cascade fix,
 // and 320px keyboard-up fit with count): the chat 24,973 B (257 B more, so 25,000 B) and the
 // chat's CSS 4,040 B (82 B more, so 4,050 B). The JS every visit loads and site CSS are unchanged.
+// Then Phase 7.5 PR 2 (the user's mockup sign-off of 2026-12-10, approving a dedicated budget line
+// for the separate /admin entry built via vite.admin.config.ts while keeping normal visitors'
+// every-visit JS and site CSS untouched at +0 B): the admin page (admin.html + admin-*.js with
+// Firebase auth bundled for zero waterfall, plus Round 1-3 audit fixes: persistent status/alert
+// live regions, full authSeq/tabSeq/historySeq guards, entity-scoped busy keys, getToken network
+// classification, 429 Retry-After parsing, WCAG 2.5.3 Label in Name, landmark/aria-describedby
+// semantics, and full focus recovery after moderation actions) is 34,563 B, so 34,600 B; the
+// admin page's CSS (adding 320px/390px overflow wrapping, disabled hover guards, and complete
+// forced-colors rules) is 2,108 B, so 2,150 B. All 10 existing site budgets and SITE_CSS SHA-256
+// are completely unchanged.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -1018,6 +1037,8 @@ const BUDGET = {
   'the chat’s CSS': 4_050,
   'the sign-in': 24_750,
   'the shatter': 6_050,
+  'the admin page': 34_600,
+  'the admin page’s CSS': 2_150,
   'every other file': 500,
 }
 
@@ -1083,6 +1104,8 @@ test('the production bundle stays within its byte budget', () => {
     'the chat’s CSS': 0,
     'the sign-in': 0,
     'the shatter': 0,
+    'the admin page': 0,
+    'the admin page’s CSS': 0,
     'every other file': 0,
   }
   // My List's page is loaded only when needed, or once the browser is idle after the list holds a
@@ -1205,8 +1228,17 @@ test('the production bundle stays within its byte budget', () => {
             : 'every other file'
       ] += brotli(file.source)
   }
+  for (const file of adminOutput) {
+    if (file.type === 'chunk') {
+      sizes['the admin page'] += brotli(namesAlike(file.code, adminOutput))
+    } else if (file.fileName.endsWith('.css')) {
+      sizes['the admin page’s CSS'] += brotli(file.source)
+    } else {
+      sizes['the admin page'] += brotli(file.source)
+    }
+  }
   // So that a reading that misses can't pass, it must find the app's code, its stylesheet and its
-  // page, and the chat's code and stylesheet.
+  // page, the chat's code and stylesheet, and the separate admin entry's code and stylesheet.
   assert.ok(
     sizes['the JS every visit loads'] > 50_000 &&
       sizes['the CSS'] > 5_000 &&
@@ -1214,7 +1246,9 @@ test('the production bundle stays within its byte budget', () => {
       sizes['the chat'] > 200 &&
       sizes['the chat’s CSS'] > 200 &&
       sizes['the sign-in'] > 20_000 &&
-      sizes['the shatter'] > 1_000,
+      sizes['the shatter'] > 1_000 &&
+      sizes['the admin page'] > 20_000 &&
+      sizes['the admin page’s CSS'] > 500,
     `this reading misses part of the build: ${JSON.stringify(sizes)}`,
   )
   // And the names it writes alike must be found: the code every visit loads names the chat's file
@@ -1304,4 +1338,107 @@ test('built with no chat address there is no chat file nor sign-in file and the 
     'Chat about it Soon': false,
     'Coming soon: chat': false,
   })
+})
+
+test('the separate /admin build has no Google Fonts, e2e/, or dev code, no Firebase when chat is off, and valid noindex/noscript', async () => {
+  for (const [label, built] of [
+    ['chat on', adminOutput],
+    ['chat off', adminOff],
+  ] as const) {
+    assert.ok(
+      built.some((file) => file.fileName === 'admin.html'),
+      `${label}: admin.html missing`,
+    )
+    for (const file of built) {
+      const text = file.type === 'chunk' ? file.code : Buffer.from(file.source).toString('utf8')
+      assert.doesNotMatch(text, /fonts\.(googleapis|gstatic)\.com/, `${label} ${file.fileName}`)
+      const sources = (file.type === 'chunk' ? file.moduleIds : file.originalFileNames).map(fromWeb)
+      assert.deepEqual(sources.filter(inE2e), [], `${label} ${file.fileName} contains e2e/`)
+      assert.deepEqual(
+        sources.filter((s) => DEVELOPMENT_ONLY.folders.test(s)),
+        [],
+        `${label} ${file.fileName} contains dev-only modules`,
+      )
+      for (const marker of DEVELOPMENT_ONLY.markers) {
+        assert.ok(!text.includes(marker), `${label} ${file.fileName} leaks "${marker}"`)
+      }
+    }
+  }
+
+  // With chat off, /admin ships zero Firebase modules; with chat on, it bundles firebase.ts.
+  assert.deepEqual(signInChunks(adminOff), [], 'admin chat-off build must hold zero Firebase code')
+  assert.equal(signInChunks(adminOutput).length, 1, 'admin chat-on build should bundle firebase.ts')
+
+  // Normal visitors' index.html builds (chat on AND chat off) hold zero src/admin/ modules.
+  for (const [label, built] of [
+    ['main chat on', output],
+    ['main chat off', chatOff],
+  ] as const) {
+    const mainAdminModules = built.flatMap((file) =>
+      (file.type === 'chunk' ? file.moduleIds : file.originalFileNames)
+        .map(fromWeb)
+        .filter((s) => s.startsWith('src/admin/') || s === 'admin.html'),
+    )
+    assert.deepEqual(mainAdminModules, [], `${label} build must hold zero admin modules`)
+  }
+
+  // vite.admin.config.ts must keep emptyOutDir: false so building /admin never wipes dist/index.html.
+  const { default: adminViteConfig } = (await import('../../vite.admin.config.ts')) as {
+    default: { build?: { emptyOutDir?: boolean; copyPublicDir?: boolean } }
+  }
+  assert.equal(
+    adminViteConfig.build?.emptyOutDir,
+    false,
+    'vite.admin.config.ts must set build.emptyOutDir: false',
+  )
+  assert.equal(
+    adminViteConfig.build?.copyPublicDir,
+    false,
+    'vite.admin.config.ts must set build.copyPublicDir: false',
+  )
+
+  // Both chat-on and chat-off admin.html declare noindex, nofollow, link their admin-*.css via
+  // <link rel="stylesheet">, and only use <noscript> classes defined in admin.css.
+  for (const [label, built] of [
+    ['chat on', adminOutput],
+    ['chat off', adminOff],
+  ] as const) {
+    const page = built.find((file) => file.fileName === 'admin.html')
+    const html = page?.type === 'asset' ? Buffer.from(page.source).toString('utf8') : ''
+    assert.match(
+      html,
+      /<meta name="robots" content="noindex, nofollow"/,
+      `${label}: noindex missing`,
+    )
+    const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? ''
+    assert.match(noscript, /AniBeam Mod Desk needs JavaScript\./, `${label}: noscript text missing`)
+    const adminCssAsset = built.find(
+      (file) => file.type === 'asset' && file.fileName.endsWith('.css'),
+    )
+    assert.ok(adminCssAsset, `${label}: admin build emitted no stylesheet`)
+    const linkedStylesheets = [...html.matchAll(/<link\b[^>]*>/g)]
+      .map(([tag]) => tag)
+      .filter((tag) => /\srel="stylesheet"/.test(tag))
+      .map((tag) => /\shref="([^"]*)"/.exec(tag)?.[1] ?? '')
+    assert.deepEqual(
+      linkedStylesheets,
+      [`/${adminCssAsset.fileName}`],
+      `${label}: admin.html stylesheet link mismatch`,
+    )
+    const adminCss =
+      adminCssAsset.type === 'asset' ? Buffer.from(adminCssAsset.source).toString('utf8') : ''
+    const ruled = classesIn(adminCss)
+    const usedInNoscript = [...noscript.matchAll(/\sclass="([^"]*)"/g)].flatMap(([, names]) =>
+      names.split(/\s+/).filter(Boolean),
+    )
+    assert.ok(
+      usedInNoscript.length > 0,
+      `${label}: admin.html <noscript> should carry styled classes`,
+    )
+    assert.deepEqual(
+      usedInNoscript.filter((name) => !ruled.has(name)),
+      [],
+      `${label}: admin.html <noscript> uses classes absent from admin.css`,
+    )
+  }
 })
