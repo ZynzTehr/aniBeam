@@ -37,3 +37,11 @@ create table admin_actions (
   meta jsonb,
   created_at timestamptz not null default now()
 );
+
+create index admin_actions_target_user_id_idx
+  on admin_actions (target_user_id)
+  where target_user_id is not null;
+
+create index admin_actions_target_message_id_idx
+  on admin_actions (target_message_id)
+  where target_message_id is not null;

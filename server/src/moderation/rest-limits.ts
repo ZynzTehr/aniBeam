@@ -27,6 +27,8 @@ export interface RestLimits {
   me: Window
   /** GET /rooms/:roomKey/messages, per IP address: a class of 30 switching episodes fits. */
   history: Window
+  /** /admin/* moderation routes, per signed-in user. */
+  admin: Window
 }
 
 /** D18's limits, a minute each. */
@@ -35,6 +37,7 @@ export const REST_LIMITS: RestLimits = {
   handlePerIp: { limit: 60, windowMs: 60_000 },
   me: { limit: 60, windowMs: 60_000 },
   history: { limit: 300, windowMs: 60_000 },
+  admin: { limit: 120, windowMs: 60_000 },
 }
 
 type Hook = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
@@ -88,6 +91,7 @@ export function restLimits(
     history: [limit(windows.history, address)],
     me: [limit(windows.me, user)],
     handle: [limit(windows.handle, user), limit(windows.handlePerIp, address)],
+    admin: [limit(windows.admin, user)],
   }
 }
 

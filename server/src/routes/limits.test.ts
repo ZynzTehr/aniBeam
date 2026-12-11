@@ -28,6 +28,7 @@ after(() => db?.close())
 function server(
   t: TestContext,
   options: {
+    adminOwnerUids?: string[]
     clientIpHeader?: ClientIpHeader
     restLimits?: Partial<RestLimits>
     trustProxy?: TrustProxy
@@ -96,12 +97,17 @@ test('the 61st handle request in a minute from one address is refused, whoever s
 })
 
 test('a request with no token, or a bad one, is answered 401 and counts toward no limit', async (t) => {
-  const { app } = server(t)
-  for (let i = 0; i < 70; i++) {
+  const { app } = server(t, { adminOwnerUids: ['uid-kiri'] })
+  for (let i = 0; i < 125; i++) {
     assert.equal((await pick(app, undefined, 'x')).statusCode, 401)
     assert.equal((await pick(app, 'nobody', 'x')).statusCode, 401)
     assert.equal(
       (await get(app, '/me', undefined, { authorization: 'Bearer nobody' })).statusCode,
+      401,
+    )
+    assert.equal((await get(app, '/admin/me')).statusCode, 401)
+    assert.equal(
+      (await get(app, '/admin/me', undefined, { authorization: 'Bearer nobody' })).statusCode,
       401,
     )
   }
@@ -110,6 +116,39 @@ test('a request with no token, or a bad one, is answered 401 and counts toward n
     (await get(app, '/me', undefined, { authorization: 'Bearer token-kiri' })).statusCode,
     200,
   )
+  assert.equal(
+    (await get(app, '/admin/me', undefined, { authorization: 'Bearer token-kiri' })).statusCode,
+    200,
+  )
+})
+
+test('the 121st /admin/* request in a minute from one user is refused with sliding window recovery, and another user is not', async (t) => {
+  const { app, clock } = server(t, { adminOwnerUids: ['uid-boss1', 'uid-boss2'] })
+  const adminMe = (token: string) =>
+    get(app, '/admin/me', undefined, { authorization: `Bearer ${token}` })
+  for (let i = 0; i < 120; i++) {
+    clock.now = 10_000 + i * 50
+    assert.equal((await adminMe('token-boss1')).statusCode, 200, String(i))
+  }
+  // At 16,000 ms, the oldest of the 120 (at 10,000 ms) leaves the window at 70,000 ms -> 54,000 ms wait.
+  clock.now = 16_000
+  const refused = await adminMe('token-boss1')
+  assert.equal(refused.statusCode, 429)
+  assert.deepEqual(refused.json(), { error: 'rate-limited', retryAfterMs: 54_000 })
+  assert.equal(refused.headers['retry-after'], '54')
+  // An ownerOnly route shares the same per-user limits.admin bucket.
+  const refusedOwnerOnly = await app.inject({
+    method: 'POST',
+    url: '/admin/users/nobody_here/role',
+    headers: { origin: ORIGIN, authorization: 'Bearer token-boss1' },
+    payload: { role: 'admin' },
+  })
+  assert.equal(refusedOwnerOnly.statusCode, 429)
+  // Another admin on the same IP is unaffected.
+  assert.equal((await adminMe('token-boss2')).statusCode, 200)
+  // Once the oldest request leaves the 60 s window, boss1 can call again.
+  clock.now = 70_000
+  assert.equal((await adminMe('token-boss1')).statusCode, 200)
 })
 
 test('the 61st GET /me in a minute from one user is refused, and another user is not', async (t) => {
@@ -142,12 +181,16 @@ test('the 301st history request in a minute from one address is refused, and ano
 
 test('a 429 carries Access-Control-Allow-Origin and exposes Retry-After for an allowed origin, so its page can read both', async (t) => {
   const one = { limit: 1, windowMs: 60_000 }
-  const { app } = server(t, { restLimits: { history: one, handle: one, me: one } })
+  const { app } = server(t, {
+    adminOwnerUids: ['uid-nao'],
+    restLimits: { history: one, handle: one, me: one, admin: one },
+  })
   const refusals = []
   for (const ask of [
     () => get(app, HISTORY),
     () => get(app, '/me', undefined, { authorization: 'Bearer token-nao' }),
     () => pick(app, 'token-nao', 'nao_limits'),
+    () => get(app, '/admin/me', undefined, { authorization: 'Bearer token-nao' }),
   ]) {
     assert.notEqual((await ask()).statusCode, 429)
     refusals.push(await ask())

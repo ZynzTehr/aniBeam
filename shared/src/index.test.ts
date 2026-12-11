@@ -5,8 +5,11 @@ import * as shared from '@anibeam/shared'
 
 test('the package exports the room, message and report schemas and the error codes', () => {
   assert.deepEqual(Object.keys(shared).sort(), [
+    'ADMIN_ACTIONS',
     'ERROR_CODES',
     'REPORT_REASONS',
+    'adminBanSchema',
+    'adminRoleSchema',
     'messageReportSchema',
     'messageSendSchema',
     'roomKeySchema',

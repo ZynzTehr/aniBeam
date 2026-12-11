@@ -116,5 +116,11 @@ export const adminActions = pgTable(
       'admin_actions_reason_check',
       sql`${t.reason} is null or char_length(${t.reason}) between 1 and 200`,
     ),
+    index('admin_actions_target_user_id_idx')
+      .on(t.targetUserId)
+      .where(sql`${t.targetUserId} is not null`),
+    index('admin_actions_target_message_id_idx')
+      .on(t.targetMessageId)
+      .where(sql`${t.targetMessageId} is not null`),
   ],
 )

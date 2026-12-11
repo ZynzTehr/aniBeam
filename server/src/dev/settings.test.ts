@@ -97,13 +97,20 @@ test('every bad setting is named at once, one per line', () => {
         DEMO_MAX_CONNECTIONS: '0',
         DEMO_TRANSPORTS: 'websocket',
         DEMO_FIREBASE_PROJECT_ID: 'No Such Project',
+        DEMO_ADMIN_OWNER_UIDS: 'bad uid',
       }),
     (err: Error) => {
       const lines = err.message.split('\n')
       assert.equal(lines[0], "The dev entry can't start:")
       assert.deepEqual(
         lines.slice(1).map((line) => line.split(' ')[1]),
-        ['DEMO_WEB_ORIGIN', 'DEMO_MAX_CONNECTIONS', 'DEMO_TRANSPORTS', 'DEMO_FIREBASE_PROJECT_ID'],
+        [
+          'DEMO_WEB_ORIGIN',
+          'DEMO_MAX_CONNECTIONS',
+          'DEMO_TRANSPORTS',
+          'DEMO_FIREBASE_PROJECT_ID',
+          'DEMO_ADMIN_OWNER_UIDS',
+        ],
       )
       return true
     },
@@ -111,7 +118,7 @@ test('every bad setting is named at once, one per line', () => {
 })
 
 test("the dev entry's REST limits are D18's 100 times over, over the same windows", () => {
-  for (const name of ['handle', 'handlePerIp', 'me', 'history'] as const)
+  for (const name of ['handle', 'handlePerIp', 'me', 'history', 'admin'] as const)
     assert.deepEqual(DEMO_REST_LIMITS[name], {
       limit: REST_LIMITS[name].limit * 100,
       windowMs: REST_LIMITS[name].windowMs,

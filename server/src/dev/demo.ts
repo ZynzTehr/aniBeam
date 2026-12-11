@@ -5,7 +5,7 @@
 // DATABASE_URL's if one is given; either way it runs the migrations first. It serves the two-tab
 // demo's page at /demo (page.ts), and the web app's browser checks' routes under /demo/test/
 // (test-routes.ts), and takes its own settings, DEMO_WEB_ORIGIN, DEMO_MAX_CONNECTIONS,
-// DEMO_TRANSPORTS and DEMO_FIREBASE_PROJECT_ID (settings.ts). Since anyone can sign in as anyone
+// DEMO_TRANSPORTS, DEMO_FIREBASE_PROJECT_ID and DEMO_ADMIN_OWNER_UIDS (settings.ts). Since anyone can sign in as anyone
 // with the dev sign-in, it listens on 127.0.0.1 only, which no other computer reaches, refuses
 // NODE_ENV=production, and is left out of dist/. Ctrl-C (SIGINT), SIGTERM or closing its terminal
 // (SIGHUP) stops it.

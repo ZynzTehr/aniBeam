@@ -9,6 +9,7 @@ import { cors } from './cors.ts'
 import { logFailure } from './failure.ts'
 import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connections.ts'
 import { REST_LIMITS, restLimits, type RestLimits } from './moderation/rest-limits.ts'
+import { adminRoutes } from './routes/admin.ts'
 import { historyRoutes } from './routes/history.ts'
 import { meRoutes } from './routes/me.ts'
 import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
@@ -182,7 +183,10 @@ export function buildApp(
       onRefused && (() => onRefused('rate-limited')),
     )
     historyRoutes(app, db, limits)
-    if (options.verify) meRoutes(app, db, options.verify, limits)
+    if (options.verify) {
+      meRoutes(app, db, options.verify, limits)
+      adminRoutes(app, options.pool!, db, options.verify, limits, options.adminOwnerUids ?? [])
+    }
   }
 
   return app
