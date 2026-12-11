@@ -200,3 +200,49 @@ test('a delete Postgres refuses deletes nothing, and says why', async (t) => {
   assert.doesNotMatch(out, /Deleted/)
   assert.deepEqual(await rows(db), SEEDED)
 })
+
+test('with --yes, delete-user succeeds when admin_actions references the user and their messages, nulling FKs and keeping audit history', async (t) => {
+  const db = await seeded(t)
+  const { rows: akiRows } = await db.pool.query<{ id: string }>(
+    `select id from users where handle = 'aki'`,
+  )
+  const { rows: msgRows } = await db.pool.query<{ id: string }>(
+    `select id from messages where body = 'aki one'`,
+  )
+  await db.pool.query(
+    `insert into admin_actions (actor_uid, actor_handle, action, target_user_id, target_handle, target_message_id, room_key, reason)
+     values
+       ('uid-owner', 'boss', 'hide_message', $1, 'aki', $2, 'anime:1:ep:5', null),
+       ('uid-owner', 'boss', 'ban_user', $1, 'aki', null, null, 'test ban')`,
+    [akiRows[0].id, msgRows[0].id],
+  )
+  const { code, err } = await deleteUser(t, db.url, ['aki', '--yes'])
+  assert.equal(code, 0, err)
+  assert.deepEqual((await rows(db)).users, ['mio', 'nao'])
+  const { rows: audit } = await db.pool.query<{
+    action: string
+    target_user_id: string | null
+    target_message_id: string | null
+    target_handle: string | null
+    reason: string | null
+  }>(
+    `select action, target_user_id, target_message_id, target_handle, reason
+     from admin_actions order by id asc`,
+  )
+  assert.deepEqual(audit, [
+    {
+      action: 'hide_message',
+      target_user_id: null,
+      target_message_id: null,
+      target_handle: 'aki',
+      reason: null,
+    },
+    {
+      action: 'ban_user',
+      target_user_id: null,
+      target_message_id: null,
+      target_handle: 'aki',
+      reason: 'test ban',
+    },
+  ])
+})

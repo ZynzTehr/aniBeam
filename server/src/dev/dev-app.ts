@@ -40,6 +40,7 @@ export function devApp({
   const origins = [...own, settings.webOrigin]
   const refusals: Refusals = { connections: 0, requests: 0 }
   const app = buildApp({
+    adminOwnerUids: settings.adminOwnerUids,
     corsOrigins: origins,
     logger,
     maxConnectionsPerIp: settings.maxConnectionsPerIp,

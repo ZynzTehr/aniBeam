@@ -76,12 +76,21 @@ async function tables(database: TestDatabase) {
   return rows.map((row) => row.name)
 }
 
-test('npm run migrate runs 0001_init.sql on the database the file names, then says none needed', async (t) => {
+test('npm run migrate runs the migrations on the database the file names, then says none needed', async (t) => {
   const first = await migrateWith(t, `MIGRATE_DATABASE_URL=${db.url}\n`, { npm: true })
   assert.equal(first.code, 0, first.err)
   const { hostname, password, pathname } = new URL(db.url)
-  assert.equal(first.out, `Database ${pathname.slice(1)} at ${hostname}\nRan 0001_init.sql\n`)
-  assert.deepEqual(await tables(db), ['messages', 'reports', 'schema_migrations', 'users'])
+  assert.equal(
+    first.out,
+    `Database ${pathname.slice(1)} at ${hostname}\nRan 0001_init.sql\nRan 0002_admin.sql\n`,
+  )
+  assert.deepEqual(await tables(db), [
+    'admin_actions',
+    'messages',
+    'reports',
+    'schema_migrations',
+    'users',
+  ])
   const second = await migrateWith(t, `MIGRATE_DATABASE_URL=${db.url}\n`, { npm: true })
   assert.equal(second.code, 0, second.err)
   assert.match(second.out, /^Migrations: none needed/m)

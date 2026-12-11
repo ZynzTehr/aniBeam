@@ -37,12 +37,18 @@ async function tables(client: pg.ClientBase) {
 
 test('the migrations make the tables, and a second run skips the file already applied', async (t) => {
   const client = await emptyDatabase(t)
-  assert.deepEqual(await migrate(client), ['0001_init.sql'])
-  assert.deepEqual(await tables(client), ['messages', 'reports', 'schema_migrations', 'users'])
-  // Running 0001_init.sql again would fail on "relation already exists".
+  assert.deepEqual(await migrate(client), ['0001_init.sql', '0002_admin.sql'])
+  assert.deepEqual(await tables(client), [
+    'admin_actions',
+    'messages',
+    'reports',
+    'schema_migrations',
+    'users',
+  ])
+  // Running migrations again would fail if already-applied files were not skipped.
   assert.deepEqual(await migrate(client), [])
-  const { rows } = await client.query('select name from schema_migrations')
-  assert.deepEqual(rows, [{ name: '0001_init.sql' }])
+  const { rows } = await client.query('select name from schema_migrations order by name')
+  assert.deepEqual(rows, [{ name: '0001_init.sql' }, { name: '0002_admin.sql' }])
 })
 
 test('files run in name order, and only the new ones run', async (t) => {

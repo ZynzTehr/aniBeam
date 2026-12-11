@@ -149,6 +149,7 @@ export const REFUSALS = {
   banned: 'This account can’t post. You can still read.',
   'cannot-report-own': 'You can’t report your own message.',
   'token-expired': 'Your sign-in ended. Sign in again to post.',
+  forbidden: 'Only chat admins can do that.',
   'server-error': WORDS.serverError(8),
 }
 

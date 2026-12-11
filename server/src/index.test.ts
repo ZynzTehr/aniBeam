@@ -132,6 +132,15 @@ test('a MAX_CONNECTIONS_PER_IP that is not 1 to 1,000 stops the start, naming it
   assert.match(output, /MAX_CONNECTIONS_PER_IP has "0", which isn't a whole number from 1 to 1,000/)
 })
 
+test('an invalid ADMIN_OWNER_UIDS stops the start, naming it', async (t) => {
+  const output = await refusedStart(t, {
+    ...process.env,
+    PORT: '0',
+    ADMIN_OWNER_UIDS: 'bad uid',
+  })
+  assert.match(output, /ADMIN_OWNER_UIDS has "bad uid", which isn't a valid uid/)
+})
+
 test('when Postgres drops an idle connection, the server logs it and goes on answering', async (t) => {
   const { server, address, exited, output } = await start(t, { DATABASE_URL: db.url })
   const history = `${address}/rooms/anime:1:all/messages`

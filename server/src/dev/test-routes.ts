@@ -90,7 +90,7 @@ export function testRoutes(
     const { handle } = fields(request.body) ?? {}
     if (typeof handle !== 'string' || !HANDLE.test(handle)) return reply.code(400).send(invalid)
     const { rowCount } = await pool.query(
-      'update users set banned_at = now() where lower(handle) = lower($1)',
+      'update users set banned_at = now(), banned_until = null where lower(handle) = lower($1)',
       [handle],
     )
     return { banned: rowCount ?? 0 }

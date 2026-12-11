@@ -8,6 +8,7 @@ import {
   check,
   foreignKey,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -23,8 +24,18 @@ export const users = pgTable(
     handle: text('handle').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     bannedAt: timestamp('banned_at', { withTimezone: true }),
+    role: text('role').notNull().default('user'),
+    bannedReason: text('banned_reason'),
+    bannedUntil: timestamp('banned_until', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('users_handle_lower_key').on(sql`lower(${t.handle})`)],
+  (t) => [
+    check('users_role_check', sql`${t.role} in ('user', 'admin')`),
+    check(
+      'users_banned_reason_check',
+      sql`${t.bannedReason} is null or char_length(${t.bannedReason}) between 1 and 200`,
+    ),
+    uniqueIndex('users_handle_lower_key').on(sql`lower(${t.handle})`),
+  ],
 )
 
 export const messages = pgTable(
@@ -53,6 +64,7 @@ export const reports = pgTable(
     reporterId: bigint('reporter_id', { mode: 'number' }).notNull(),
     reason: text('reason').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -67,5 +79,48 @@ export const reports = pgTable(
     }),
     check('reports_reason_check', sql`${t.reason} in ('spoiler', 'abuse', 'spam', 'other')`),
     unique('reports_message_id_reporter_id_key').on(t.messageId, t.reporterId),
+  ],
+)
+
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    actorUid: text('actor_uid').notNull(),
+    actorHandle: text('actor_handle'),
+    action: text('action').notNull(),
+    targetUserId: bigint('target_user_id', { mode: 'number' }),
+    targetHandle: text('target_handle'),
+    targetMessageId: bigint('target_message_id', { mode: 'number' }),
+    roomKey: text('room_key'),
+    reason: text('reason'),
+    meta: jsonb('meta'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'admin_actions_target_user_id_fkey',
+      columns: [t.targetUserId],
+      foreignColumns: [users.id],
+    }).onDelete('set null'),
+    foreignKey({
+      name: 'admin_actions_target_message_id_fkey',
+      columns: [t.targetMessageId],
+      foreignColumns: [messages.id],
+    }).onDelete('set null'),
+    check(
+      'admin_actions_action_check',
+      sql`${t.action} in ('hide_message', 'unhide_message', 'dismiss_reports', 'ban_user', 'unban_user', 'grant_admin', 'revoke_admin')`,
+    ),
+    check(
+      'admin_actions_reason_check',
+      sql`${t.reason} is null or char_length(${t.reason}) between 1 and 200`,
+    ),
+    index('admin_actions_target_user_id_idx')
+      .on(t.targetUserId)
+      .where(sql`${t.targetUserId} is not null`),
+    index('admin_actions_target_message_id_idx')
+      .on(t.targetMessageId)
+      .where(sql`${t.targetMessageId} is not null`),
   ],
 )

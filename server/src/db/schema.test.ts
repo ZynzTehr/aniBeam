@@ -11,7 +11,7 @@ import * as schema from './schema.ts'
 // Postgres writes both out. That covers each column's type, null rule, identity and default, and
 // each constraint and index whole: its columns or expression, order, check and actions.
 
-const tables: PgTable[] = [schema.users, schema.messages, schema.reports]
+const tables: PgTable[] = [schema.users, schema.messages, schema.reports, schema.adminActions]
 
 /** The tables the migrations made. */
 let real: TestDatabase
@@ -42,6 +42,7 @@ function render(value: SQL) {
 function value(given: unknown) {
   if (is(given, SQL)) return render(given)
   if (typeof given === 'boolean' || typeof given === 'number') return String(given)
+  if (typeof given === 'string') return `'${given.replaceAll("'", "''")}'`
   throw new Error(`schema.test.ts can't write the default ${JSON.stringify(given)} yet`)
 }
 

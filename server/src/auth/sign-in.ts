@@ -20,10 +20,10 @@ const BEARER = /^Bearer +(\S+)$/i
  * before the body is read, so a request with no good token is refused without reading it: 401
  * sign-in-required with no Authorization header, and 401 bad-token with one that isn't a Bearer
  * token or whose token the verifier refuses. Any other failure of the verifier, such as Google's
- * keys not loading, is the server's, and answers 500. Call it once for an app.
+ * keys not loading, is the server's, and answers 500. Safe to call from multiple route modules.
  */
 export function signIn(app: FastifyInstance, verify: Verify) {
-  app.decorateRequest('uid', '')
+  if (!app.hasRequestDecorator('uid')) app.decorateRequest('uid', '')
   const refuse = (reply: FastifyReply, error: ErrorCode) =>
     reply.code(401).header('www-authenticate', 'Bearer').send({ error })
   return async (request: FastifyRequest, reply: FastifyReply) => {

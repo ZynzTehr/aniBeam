@@ -14,6 +14,11 @@ export const MOST_CONNECTIONS_PER_IP = 1000
 
 export interface Config {
   /**
+   * Comma-separated Firebase uids granted permanent owner (super admin) access on every admin
+   * route (ADMIN_OWNER_UIDS). Empty when unset.
+   */
+  adminOwnerUids: string[]
+  /**
    * The header an edge in front of the server writes each client's IP address in
    * (CLIENT_IP_HEADER, client-ip.ts), if one is set.
    */
@@ -134,9 +139,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       `MAX_CONNECTIONS_PER_IP has ${JSON.stringify(max)}, which isn't a whole number from 1 to 1,000: set it to the most connections one IP address may have open at once, such as 40 for a class on one Wi-Fi, or leave it unset for ${MAX_CONNECTIONS_PER_IP}.`,
     )
 
+  const adminOwnerUids = parseOwnerUids(env.ADMIN_OWNER_UIDS, 'ADMIN_OWNER_UIDS', problems) ?? []
+
   if (problems.length > 0)
     throw new Error(`The chat server can't start:\n${problems.map((p) => `- ${p}`).join('\n')}`)
   return {
+    adminOwnerUids,
     corsOrigins,
     databaseUrl,
     firebaseProjectId,
@@ -144,6 +152,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxConnectionsPerIp,
     trustProxy,
   }
+}
+
+/**
+ * Parses a comma-separated list of owner uids (`ADMIN_OWNER_UIDS` or `DEMO_ADMIN_OWNER_UIDS`):
+ * undefined when unset or blank; each entry must be 1 to 128 non-whitespace characters with no
+ * empty slots (such as a trailing comma). Deduplicates preserving order.
+ */
+export function parseOwnerUids(
+  raw: string | undefined,
+  name: string,
+  problems: string[],
+): string[] | undefined {
+  const trimmed = raw?.trim()
+  if (!trimmed) return undefined
+  const seen = new Set<string>()
+  const uids: string[] = []
+  for (const part of trimmed.split(',')) {
+    const entry = part.trim()
+    if (!entry || entry.length > 128 || /\s/.test(entry)) {
+      problems.push(
+        `${name} has ${JSON.stringify(entry)}, which isn't a valid uid: list non-empty uids with no spaces, comma-separated, or leave it unset.`,
+      )
+      return []
+    }
+    if (!seen.has(entry)) {
+      seen.add(entry)
+      uids.push(entry)
+    }
+  }
+  return uids
 }
 
 /** This computer's host names, as URL writes them. */

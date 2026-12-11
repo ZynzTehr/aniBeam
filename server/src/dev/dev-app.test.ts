@@ -134,3 +134,50 @@ test("the real server's app has none of the routes under /demo/test/, nor any un
   assert.doesNotMatch(real.printRoutes(), /demo/)
   await real.close()
 })
+
+test('by default under dev sign-in, dev:admin is an owner on /admin/me while dev:aki gets 403', async (t) => {
+  const built = app(t)
+  const owner = await built.inject({
+    method: 'GET',
+    url: '/admin/me',
+    headers: { authorization: 'Bearer dev:admin' },
+  })
+  assert.equal(owner.statusCode, 200, owner.body)
+  assert.equal(owner.json().role, 'owner')
+
+  const regular = await built.inject({
+    method: 'GET',
+    url: '/admin/me',
+    headers: { authorization: 'Bearer dev:aki' },
+  })
+  assert.deepEqual([regular.statusCode, regular.json()], [403, { error: 'forbidden' }])
+})
+
+test('POST /demo/test/ban clears banned_until so a user with a previously expired timed ban becomes actively banned', async (t) => {
+  const built = app(t)
+  await db.pool.query(
+    `insert into users (auth_uid, handle, banned_at, banned_until)
+     values ('dev:reban', 'reban_user', now() - interval '2 hours', now() - interval '1 hour')
+     on conflict (auth_uid) do update set banned_at = excluded.banned_at, banned_until = excluded.banned_until`,
+  )
+  const beforeBan = await built.inject({
+    method: 'GET',
+    url: '/me',
+    headers: { authorization: 'Bearer dev:reban' },
+  })
+  assert.deepEqual(beforeBan.json(), { handle: 'reban_user', banned: false })
+
+  const banned = await built.inject({
+    method: 'POST',
+    url: '/demo/test/ban',
+    payload: { handle: 'reban_user' },
+  })
+  assert.deepEqual([banned.statusCode, banned.json()], [200, { banned: 1 }])
+
+  const afterBan = await built.inject({
+    method: 'GET',
+    url: '/me',
+    headers: { authorization: 'Bearer dev:reban' },
+  })
+  assert.deepEqual(afterBan.json(), { handle: 'reban_user', banned: true })
+})
