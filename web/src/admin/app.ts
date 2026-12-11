@@ -35,23 +35,26 @@ type Gate =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; me: AdminMe }
 
+const SIGN_IN_ERRORS: Record<Exclude<Failure, 'dev-name'>, string> = {
+  blocked:
+    'Your browser or an ad blocker stopped Google’s window. Allow pop-ups or pause your ad blocker for this site, then try again.',
+  blocker:
+    'An ad blocker or browser extension stopped Google’s sign-in window. Pause it for this site or try another browser, then try again.',
+  closed: 'Google’s window closed before you signed in. Try again when you’re ready.',
+  offline: 'Sign-in needs a connection. Check yours and try again.',
+  unreachable:
+    'Couldn’t reach Google sign-in. Check your connection or pause your ad blocker for this site, then try again.',
+  'in-app': 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.',
+  other: 'Sign-in didn’t work. Try again.',
+}
+
 function signInErrorText(failure: Failure): string {
-  switch (failure) {
-    case 'blocked':
-      return 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.'
-    case 'closed':
-      return 'Google’s window closed before you signed in. Try again when you’re ready.'
-    case 'offline':
-      return 'Sign-in needs a connection. Check yours and try again.'
-    case 'in-app':
-      return 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.'
-    case 'dev-name':
-      return import.meta.env.DEV
-        ? 'Use 1 to 20 letters, numbers, or _ (for example: admin).'
-        : 'Sign-in didn’t work. Try again.'
-    default:
-      return 'Sign-in didn’t work. Try again.'
+  if (failure === 'dev-name') {
+    return import.meta.env.DEV
+      ? 'Use 1 to 20 letters, numbers, or _ (for example: admin).'
+      : SIGN_IN_ERRORS.other
   }
+  return SIGN_IN_ERRORS[failure]
 }
 
 const BAN_DURATIONS: ReadonlyArray<{ label: string; hours: number | null }> = [
@@ -298,6 +301,7 @@ export function mountAdminApp(
         ready: account !== null,
         error: 'Your sign-in ended. Sign in again to continue.',
       }
+      announce('Your sign-in ended. Sign in again to continue.', true)
       render()
       return true
     }
@@ -386,11 +390,13 @@ export function mountAdminApp(
       if (res.status === 403) {
         gate = { kind: 'forbidden' }
       } else if (res.status === 401) {
+        const msg = res.error === 'sign-in-required' ? null : adminErrorText(res.error)
         gate = {
           kind: 'signed-out',
           ready: account !== null,
-          error: res.error === 'sign-in-required' ? null : adminErrorText(res.error),
+          error: msg,
         }
+        if (msg) announce(msg, true)
       } else {
         gate = { kind: 'error', message: adminErrorText(res.error, res.retryAfterMs) }
       }
@@ -2045,7 +2051,7 @@ export function mountAdminApp(
         if (!account || !ready || signingIn) return
         signingIn = true
         const seq = ++authSeq
-        // Clear any prior sign-in error before calling render() so role="alert" never re-fires on retry.
+        // Clear any prior sign-in error before calling render() so retries re-announce.
         gate = { kind: 'signed-out', ready: true, error: null }
         // Call account.signIn synchronously before any DOM change so Safari preserves the user gesture.
         const pending = account.signIn(
@@ -2053,13 +2059,16 @@ export function mountAdminApp(
             ? devNameInput.trim()
             : undefined,
         )
+        announce('', true)
         render()
         void pending.then(
           (failure) => {
             if (disposed || seq !== authSeq) return
             signingIn = false
             if (failure) {
-              gate = { kind: 'signed-out', ready: true, error: signInErrorText(failure) }
+              const msg = signInErrorText(failure)
+              gate = { kind: 'signed-out', ready: true, error: msg }
+              announce(msg, true)
               render()
               return
             }
@@ -2068,7 +2077,9 @@ export function mountAdminApp(
           () => {
             if (disposed || seq !== authSeq) return
             signingIn = false
-            gate = { kind: 'signed-out', ready: true, error: signInErrorText('other') }
+            const msg = signInErrorText('other')
+            gate = { kind: 'signed-out', ready: true, error: msg }
+            announce(msg, true)
             render()
           },
         )
@@ -2123,11 +2134,7 @@ export function mountAdminApp(
           ),
           devField,
           errorText
-            ? h(
-                'p',
-                { id: 'ab-adm-signin-error', className: 'ab-adm-error', role: 'alert' },
-                errorText,
-              )
+            ? h('p', { id: 'ab-adm-signin-error', className: 'ab-adm-error' }, errorText)
             : null,
           h(
             'div',
@@ -2137,6 +2144,7 @@ export function mountAdminApp(
               {
                 type: 'button',
                 className: 'ab-adm-btn ab-adm-btn-ink',
+                'data-focus-key': 'signin-submit',
                 'aria-disabled': !ready || signingIn ? 'true' : undefined,
                 onClick: submitSignIn,
               },

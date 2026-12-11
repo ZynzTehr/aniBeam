@@ -184,9 +184,14 @@ export const roomName = (room: Room) => (room === 'all' ? WORDS.general : `Episo
  * the dev sign-in's own line is the sheet's, in development alone.
  */
 export const SIGN_IN_FAILED: Record<Exclude<Failure, 'dev-name'>, string> = {
-  blocked: 'Your browser blocked Google’s window. Allow pop-ups for this site, then try again.',
+  blocked:
+    'Your browser or an ad blocker stopped Google’s window. Allow pop-ups or pause your ad blocker for this site, then try again.',
+  blocker:
+    'An ad blocker or browser extension stopped Google’s sign-in window. Pause it for this site or try another browser, then try again.',
   closed: 'Google’s window closed before you signed in. Try again when you’re ready.',
   offline: 'Sign-in needs a connection. Check yours and try again.',
+  unreachable:
+    'Couldn’t reach Google sign-in. Check your connection or pause your ad blocker for this site, then try again.',
   'in-app': 'Google sign-in doesn’t work inside some apps. Open this page in Safari or Chrome.',
   other: 'Sign-in didn’t work. Try again.',
 }

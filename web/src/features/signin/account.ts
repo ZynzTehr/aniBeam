@@ -6,10 +6,13 @@
 
 /**
  * Why a sign-in didn't finish, each with a line of its own in the sheet (see features/chat/words.ts):
- * the browser blocked Google's window, the window closed first, no connection, an app's built-in
+ * the browser or an ad blocker blocked Google's window, an ad blocker/extension intercepted
+ * window.open with a decoy, the window closed first, no connection, Google sign-in couldn't be
+ * reached while online (e.g. an ad blocker or filter blocked its scripts), an app's built-in
  * browser, where Google refuses sign-in, a dev sign-in's name that can't be one, or anything else.
  */
-export type Failure = 'blocked' | 'closed' | 'offline' | 'in-app' | 'dev-name' | 'other'
+export type Failure =
+  'blocked' | 'blocker' | 'closed' | 'offline' | 'unreachable' | 'in-app' | 'dev-name' | 'other'
 
 /** A sign-in, ready: Firebase loaded and started, or the dev sign-in. */
 export interface Account {

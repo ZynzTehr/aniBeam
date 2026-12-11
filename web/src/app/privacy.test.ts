@@ -1026,6 +1026,18 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // admin page's CSS (adding 320px/390px overflow wrapping, disabled hover guards, and complete
 // forced-colors rules) is 2,108 B, so 2,150 B. All 10 existing site budgets and SITE_CSS SHA-256
 // are completely unchanged.
+// Then sign-in ad-blocker detection (user-requested follow-up on 2026-12-11 after an ad-blocker
+// preventWindowOpen scriptlet returned a fake { closed: false } object and left /admin hanging on
+// "Signing in..."): guards window.open during Google popup sign-in so decoy objects/iframes,
+// noop undefined stubs, and throwing abort-on-property-read getters abort cleanly as 'blocker'
+// instead of hanging Firebase's poll loop (preserving _self/_parent/_top, descriptor flags, and
+// active-wrapper safety), classifies online auth/network-request-failed as 'unreachable' with
+// ad-blocker guidance, and updates blocked/blocker wording in both chat SignInSheet and /admin
+// (plus focus retention and persistent alert announcements on /admin): the chat 25,030 B (57 B
+// more, so 25,050 B), the sign-in 25,110 B (390 B more, so 25,150 B, still within D17 A's
+// 25,264 B ceiling), and the admin page 35,155 B (592 B more, so 35,200 B). The JS every visit
+// loads (95,790 B), site CSS (13,390 B, SITE_CSS SHA-256), chat CSS (4,040 B), and admin CSS
+// (2,108 B) are completely unchanged (+0 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
   'the JS every visit loads': 95_800,
@@ -1033,11 +1045,11 @@ const BUDGET = {
   'the JS loaded only when needed': 14_500,
   'My List’s page': 2_500,
   'the mood scoring': 1_500,
-  'the chat': 25_000,
+  'the chat': 25_050,
   'the chat’s CSS': 4_050,
-  'the sign-in': 24_750,
+  'the sign-in': 25_150,
   'the shatter': 6_050,
-  'the admin page': 34_600,
+  'the admin page': 35_200,
   'the admin page’s CSS': 2_150,
   'every other file': 500,
 }
