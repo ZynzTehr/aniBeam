@@ -17,6 +17,7 @@ try {
 // otherwise start, and answer /health, without one.
 const pool = new pg.Pool({ connectionString: config.databaseUrl })
 const app = buildApp({
+  adminOwnerUids: config.adminOwnerUids,
   clientIpHeader: config.clientIpHeader,
   corsOrigins: config.corsOrigins,
   logger: true,

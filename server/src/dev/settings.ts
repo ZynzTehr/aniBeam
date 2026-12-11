@@ -3,7 +3,7 @@
 // (fixed choices 25 and 26), and DEMO_FIREBASE_PROJECT_ID for real Google sign-ins on this
 // computer (the plan's PR 4, item 7). It reads none of server/.env. A bad one stops it before its Postgres
 // starts, with every problem named at once, as config.ts does for the real server.
-import { MOST_CONNECTIONS_PER_IP } from '../config.ts'
+import { MOST_CONNECTIONS_PER_IP, parseOwnerUids } from '../config.ts'
 import { MAX_CONNECTIONS_PER_IP } from '../moderation/connections.ts'
 import { REST_LIMITS, type RestLimits } from '../moderation/rest-limits.ts'
 import type { Transport } from '../sockets/sockets.ts'
@@ -35,6 +35,11 @@ export interface DemoSettings {
    * (DEMO_FIREBASE_PROJECT_ID), or none for the dev sign-in.
    */
   firebaseProjectId: string | undefined
+  /**
+   * Owner uids granted permanent super-admin access in the dev entry (DEMO_ADMIN_OWNER_UIDS).
+   * Defaults to ['dev:admin'] under dev sign-in, and [] when DEMO_FIREBASE_PROJECT_ID is set.
+   */
+  adminOwnerUids: string[]
 }
 
 /** This computer's host names, as URL writes them, that a page of DEMO_WEB_ORIGIN may have. */
@@ -86,9 +91,12 @@ export function demoSettings(env: NodeJS.ProcessEnv = process.env): DemoSettings
       `DEMO_FIREBASE_PROJECT_ID has ${JSON.stringify(project)}, which isn't a Firebase project's id: 6 to 30 of a to z, 0 to 9 and -, as the Firebase console's project settings show it, or leave it unset for the dev sign-in.`,
     )
 
+  const parsedOwners = parseOwnerUids(env.DEMO_ADMIN_OWNER_UIDS, 'DEMO_ADMIN_OWNER_UIDS', problems)
+  const adminOwnerUids = parsedOwners ?? (firebaseProjectId ? [] : ['dev:admin'])
+
   if (problems.length > 0)
     throw new Error(`The dev entry can't start:\n${problems.map((p) => `- ${p}`).join('\n')}`)
-  return { webOrigin, maxConnectionsPerIp, transports, firebaseProjectId }
+  return { webOrigin, maxConnectionsPerIp, transports, firebaseProjectId, adminOwnerUids }
 }
 
 /** Whether `entry` is http://localhost or http://127.0.0.1, a port if any, as browsers send it. */

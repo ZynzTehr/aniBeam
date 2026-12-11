@@ -50,7 +50,8 @@ export async function report(
     // banned when it commits, and a ban made first is seen. A row held FOR SHARE can still be
     // read, and the same user's other reports may hold it too.
     const { rows: users } = await tx.execute<{ id: string; banned: boolean }>(
-      sql`select id, banned_at is not null as banned from users where auth_uid = ${uid} for share`,
+      sql`select id, (banned_at is not null and (banned_until is null or banned_until > now())) as banned
+        from users where auth_uid = ${uid} for share`,
     )
     const [user] = users
     if (user === undefined) return 'handle-required'
@@ -67,11 +68,14 @@ export async function report(
     await tx.execute(sql`
       insert into reports (message_id, reporter_id, reason) values (${id}, ${user.id}, ${reason})
       on conflict (message_id, reporter_id) do nothing`)
-    // Only the reports of users who aren't banned count. So once a moderator bans the accounts
-    // that hid a message together, and shows it again, it stays up until others report it.
+    // Only active (non-dismissed) reports of users who aren't currently banned count. So once a
+    // moderator dismisses reports or bans the accounts that hid a message and shows it again, it
+    // stays up until enough active reports arrive.
     const { rows: counted } = await tx.execute<{ count: number }>(
       sql`select count(*)::int as count from reports join users on users.id = reports.reporter_id
-        where reports.message_id = ${id} and users.banned_at is null`,
+        where reports.message_id = ${id}
+          and reports.dismissed_at is null
+          and (users.banned_at is null or users.banned_until <= now())`,
     )
     if (counted[0].count < HIDE_AT) return { hidden: undefined }
     const { rows: hid } = await tx.execute(

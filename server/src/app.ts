@@ -57,6 +57,7 @@ declare module 'fastify' {
 // of Socket.IO's unless the dev entry keeps to polling.
 export function buildApp(
   options: {
+    adminOwnerUids?: readonly string[]
     clientIpHeader?: ClientIpHeader
     corsOrigins?: readonly string[]
     logger?: boolean | { stream: { write(line: string): void } }

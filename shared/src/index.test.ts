@@ -29,6 +29,7 @@ test('the package exports the room, message and report schemas and the error cod
     'banned',
     'cannot-report-own',
     'token-expired',
+    'forbidden',
     'server-error',
   ])
   assert.equal(shared.roomKeySchema.safeParse('anime:1:all').success, true)

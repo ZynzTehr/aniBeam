@@ -2,7 +2,7 @@
 // user is comes from the token alone (auth/sign-in.ts): a uid in the body is refused, and one in
 // a header or the address is never read.
 import type { ErrorCode } from '@anibeam/shared'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance } from 'fastify'
 import { signIn } from '../auth/sign-in.ts'
@@ -40,13 +40,16 @@ export function meRoutes(
   const signedIn = signIn(app, verify)
 
   // { handle, banned }: the handle is null until the user picks one, and a user with no row yet
-  // isn't banned.
+  // isn't banned. Timed bans whose banned_until has passed count as expired.
   app.get('/me', { onRequest: [signedIn, ...limits.me] }, async (request) => {
     const [user] = await db
-      .select({ handle: users.handle, bannedAt: users.bannedAt })
+      .select({
+        handle: users.handle,
+        banned: sql<boolean>`${users.bannedAt} is not null and (${users.bannedUntil} is null or ${users.bannedUntil} > now())`,
+      })
       .from(users)
       .where(eq(users.authUid, request.uid))
-    return { handle: user?.handle ?? null, banned: user !== undefined && user.bannedAt !== null }
+    return { handle: user?.handle ?? null, banned: user?.banned === true }
   })
 
   // { handle }: makes the user's row with it, which answers 201 and what GET /me would. A handle

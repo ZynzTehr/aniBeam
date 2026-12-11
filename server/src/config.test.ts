@@ -18,6 +18,7 @@ test('a production environment with every setting loads', () => {
   assert.deepEqual(
     loadConfig(production({ CORS_ORIGIN: 'https://anibeam.app, https://www.anibeam.app:8443' })),
     {
+      adminOwnerUids: [],
       corsOrigins: ['https://anibeam.app', 'https://www.anibeam.app:8443'],
       databaseUrl: DATABASE,
       firebaseProjectId: 'anibeam',
@@ -149,6 +150,7 @@ test('any other MAX_CONNECTIONS_PER_IP stops the start, in production or not, na
 
 test('outside production, CORS_ORIGIN means the dev server, and no project is needed', () => {
   const devServer = {
+    adminOwnerUids: [],
     corsOrigins: [DEV_ORIGIN],
     databaseUrl: undefined,
     firebaseProjectId: undefined,

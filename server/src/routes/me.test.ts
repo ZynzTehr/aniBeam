@@ -185,7 +185,16 @@ test('POST /me/handle makes the account with that handle, which GET /me then ans
   assert.deepEqual(response.json(), { handle: 'Aki_01', banned: false })
   // The row holds the uid and the handle as written, and nothing else of the user's.
   const { rows } = await db.pool.query('select * from users where auth_uid = $1', [user.uid])
-  assert.deepEqual(Object.keys(rows[0]), ['id', 'auth_uid', 'handle', 'created_at', 'banned_at'])
+  assert.deepEqual(Object.keys(rows[0]), [
+    'id',
+    'auth_uid',
+    'handle',
+    'created_at',
+    'banned_at',
+    'role',
+    'banned_reason',
+    'banned_until',
+  ])
   assert.deepEqual(rows, [{ ...rows[0], auth_uid: user.uid, handle: 'Aki_01', banned_at: null }])
   assert.deepEqual((await me({ authorization: `Bearer ${user.token}` })).json(), {
     handle: 'Aki_01',

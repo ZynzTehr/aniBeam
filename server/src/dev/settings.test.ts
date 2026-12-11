@@ -9,6 +9,7 @@ test('unset, the dev entry allows the web dev server, 10 connections per address
     maxConnectionsPerIp: 10,
     transports: undefined,
     firebaseProjectId: undefined,
+    adminOwnerUids: ['dev:admin'],
   })
   assert.deepEqual(
     demoSettings({
@@ -16,6 +17,7 @@ test('unset, the dev entry allows the web dev server, 10 connections per address
       DEMO_MAX_CONNECTIONS: '',
       DEMO_TRANSPORTS: '',
       DEMO_FIREBASE_PROJECT_ID: ' ',
+      DEMO_ADMIN_OWNER_UIDS: ' ',
     }),
     demoSettings({}),
   )

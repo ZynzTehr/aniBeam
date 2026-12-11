@@ -51,6 +51,8 @@ export const ERROR_CODES = [
   // sign-in ends, and this is for an event that comes before it does. The client connects again
   // with a new token. Nothing is saved.
   'token-expired',
+  // A signed-in user tried an admin action without admin (or owner) permission. REST answers 403.
+  'forbidden',
   // A failure of the server's own, such as the database being down, and not the request's.
   // REST answers it with 500, an ack says it for any event whose handling failed (a message that
   // failed to save among them), and a socket gets it as its connect error when its token

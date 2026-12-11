@@ -53,14 +53,17 @@ async function save(
   }>(sql`
     insert into messages (room_key, user_id, body, spoiler)
     select ${message.roomKey}, users.id, ${message.body}, ${message.spoiler}
-    from users where users.auth_uid = ${uid} and users.banned_at is null
+    from users
+    where users.auth_uid = ${uid}
+      and (users.banned_at is null or users.banned_until <= now())
     returning id, room_key, (select handle from users where users.id = messages.user_id),
       body, spoiler, created_at`)
   const [row] = rows
   if (row === undefined) {
     // Nothing was saved, and one more query says why, for the ack.
     const { rows: users } = await db.execute<{ banned: boolean }>(
-      sql`select banned_at is not null as banned from users where auth_uid = ${uid}`,
+      sql`select (banned_at is not null and (banned_until is null or banned_until > now())) as banned
+        from users where auth_uid = ${uid}`,
     )
     return users[0]?.banned ? 'banned' : 'handle-required'
   }
