@@ -334,7 +334,7 @@ test('closed signed in before GET /me answers, or after it failed, the foot keep
   )
   assert.deepEqual(await browser.evaluate(FOOT), {
     who: 'Signed in as yui',
-    buttons: ['Post', 'Sign out'],
+    buttons: ['Spoiler', 'Post', 'Sign out'],
     composer: true,
   })
 })

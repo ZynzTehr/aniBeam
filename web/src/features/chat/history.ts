@@ -8,7 +8,7 @@
 // once, in id order.
 import { WORDS } from './words.ts'
 
-/** A message as the chat server sends it. */
+/** A message as the chat server sends it, or replaced in place once hidden after reports. */
 export type Message = {
   id: number
   roomKey: string
@@ -16,6 +16,7 @@ export type Message = {
   body: string
   spoiler: boolean
   createdAt: string
+  hidden?: true
 }
 
 /** Seconds without an answer before the room says the chat may be waking up (a free host sleeps). */
@@ -175,6 +176,10 @@ export function roomStore(
   // last: only the last asked counts, as it misses nothing an earlier one has.
   let catchUps = 0
   let cameLive = new Set<number>()
+  // Ids hidden after reports while this room was open: never brought back by live or in-flight
+  // pages, and pruned cleanly on catch-up once the server omits them.
+  const hiddenIds = new Set<number>()
+  const visible = (list: Message[]) => list.filter(({ id }) => !hiddenIds.has(id))
   // The newest id the newest pages have had: the room shows every message up to it.
   let top = -Infinity
   // The wait before asking again for a newest page that failed, and how many failed in a row.
@@ -198,15 +203,16 @@ export function roomStore(
       return
     }
     failures = 0
+    const incoming = visible(page.messages)
     const from = page.nextBefore === null ? -Infinity : (page.messages[0]?.id ?? -Infinity)
     const gap = from > top
     top = page.messages.at(-1)?.id ?? top
-    const kept = new Set(page.messages.map(({ id }) => id))
+    const kept = new Set(incoming.map(({ id }) => id))
     const shown = state.messages.filter(
-      ({ id }) => (id < from && !gap) || kept.has(id) || since.has(id),
+      ({ id }) => !hiddenIds.has(id) && ((id < from && !gap) || kept.has(id) || since.has(id)),
     )
     set({
-      messages: merge(shown, page.messages),
+      messages: merge(shown, incoming),
       nextBefore: gap ? page.nextBefore : state.nextBefore,
     })
   }
@@ -231,7 +237,7 @@ export function roomStore(
       top = page.messages.at(-1)?.id ?? top
       set({
         phase: 'ready',
-        messages: merge(state.messages, page.messages),
+        messages: merge(state.messages, visible(page.messages)),
         nextBefore: page.nextBefore,
         failure: null,
       })
@@ -285,7 +291,7 @@ export function roomStore(
       else
         set({
           earlier: 'idle',
-          messages: merge(page.messages, state.messages),
+          messages: merge(visible(page.messages), state.messages),
           nextBefore: page.nextBefore,
           failure: null,
         })
@@ -297,12 +303,28 @@ export function roomStore(
      * (RoomHistory). It shows with the page, asked for again.
      */
     live(message: Message) {
-      if (message.roomKey !== key || stopped.signal.aborted) return false
+      if (message.roomKey !== key || stopped.signal.aborted || hiddenIds.has(message.id))
+        return false
       cameLive.add(message.id)
       const messages = merge(state.messages, [message])
       if (messages.length === state.messages.length) return false
       set({ messages })
       return state.phase !== 'failed'
+    },
+    /**
+     * Replaces message `id` in place with an empty hidden tombstone once reports hide it, and
+     * records the id so neither live events nor in-flight history pages bring its words back.
+     */
+    hide(id: number) {
+      if (stopped.signal.aborted) return
+      hiddenIds.add(id)
+      cameLive.delete(id)
+      if (!state.messages.some((message) => message.id === id && !message.hidden)) return
+      set({
+        messages: state.messages.map((message) =>
+          message.id === id ? { ...message, body: '', spoiler: false, hidden: true } : message,
+        ),
+      })
     },
     /** Hears that the room's join was answered (see above). */
     joined,

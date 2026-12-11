@@ -797,10 +797,10 @@ test('upright under 520 px, with the keyboard up, the bar slims: Details a round
       close: true,
       named: 'Details',
     }
-    // Tab from the composer: Post, then Sign out, which shows as focus leaves the text box and the
-    // keyboard goes.
+    // Tab from the composer: Spoiler, Post, then Sign out, which shows as focus leaves the text
+    // box and the keyboard goes.
     const tabbed: string[] = []
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       await browser.press('Tab')
       if (i === 0) await keyboardDown()
       await browser.evaluate(FRAMES)
@@ -810,8 +810,8 @@ test('upright under 520 px, with the keyboard up, the bar slims: Details a round
         ),
       )
     }
-    seen[`${where}, Tab twice`] = tabbed
-    want[`${where}, Tab twice`] = ['Post', 'Sign out']
+    seen[`${where}, Tab through composer`] = tabbed
+    want[`${where}, Tab through composer`] = ['Spoiler', 'Post', 'Sign out']
     seen[`${where}, keyboard down`] = await browser.evaluate(
       `(() => { const { shows } = ${PARTS}; return { who: shows(document.querySelector('.ab-chat-who')), signOut: shows(document.querySelector('.ab-chat-out')) } })()`,
     )
@@ -850,7 +850,7 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
         small: small(),
       }
     })()`)
-    seen[where] = { ...measured, rings: await rings(8) }
+    seen[where] = { ...measured, rings: await rings(9) }
     want[where] = {
       oneRow: true,
       closeAtItsEnd: true,
@@ -867,6 +867,7 @@ test('held sideways, at 932 × 430, 844 × 390 and 932 × 330, the bar and the s
         'Jump to an episode': true,
         'Messages in Episode 1178': true,
         Message: true,
+        Spoiler: true,
         Post: true,
         'Sign out': true,
       },

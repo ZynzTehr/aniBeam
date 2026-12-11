@@ -253,6 +253,13 @@ export function ChatScene({
   // focus goes to the line that says who is signed in, as a finished sign-in removes the button
   // that opened it (fixed choice 39).
   const [sheet, setSheet] = useState(false)
+  const sheetFrom = useRef<HTMLElement | null>(null)
+  const openSheet = useCallback((from?: HTMLElement | null) => {
+    const active = document.activeElement
+    sheetFrom.current =
+      from ?? (active instanceof HTMLElement && active !== document.body ? active : null)
+    setSheet(true)
+  }, [])
   const [toWho, setToWho] = useState(0)
   useEffect(() => {
     if (toWho) who.current?.focus({ preventScroll: true })
@@ -383,7 +390,12 @@ export function ChatScene({
             name={roomName(room)}
             session={session}
             own={me?.handle ?? null}
+            canReport={Boolean(account && me?.handle && !me.banned)}
+            banned={Boolean(me?.banned)}
+            needsHandle={Boolean(account && me && !me.handle && !me.banned)}
             onFirst={() => signIn.current?.focus({ preventScroll: true })}
+            onSignIn={openSheet}
+            onReport={(id, reason) => session.report(id, reason)}
             onHeard={hear}
           />
         )}
@@ -435,7 +447,7 @@ export function ChatScene({
             <Composer
               key={room}
               name={roomName(room)}
-              send={(body) => session.send(roomKey(media.id, room), body)}
+              send={(body, spoiler) => session.send(roomKey(media.id, room), body, spoiler)}
               out={link.line !== null}
             />
           ) : (
@@ -444,7 +456,7 @@ export function ChatScene({
               type="button"
               className="ab-chat-sign-in"
               aria-haspopup="dialog"
-              onClick={() => setSheet(true)}
+              onClick={(event) => openSheet(event.currentTarget)}
             >
               {me ? WORDS.pickHandle : WORDS.signIn}
             </button>
@@ -462,7 +474,14 @@ export function ChatScene({
         <SignInSheet
           onClose={(found) => {
             setSheet(false)
-            if (!found) return signIn.current?.focus({ preventScroll: true })
+            if (!found) {
+              const back = sheetFrom.current
+              sheetFrom.current = null
+              return (
+                back && back !== document.body && back.isConnected ? back : signIn.current
+              )?.focus({ preventScroll: true })
+            }
+            sheetFrom.current = null
             remember(true)
             setAccount(found.account)
             if (found.me) setMe(found.me)

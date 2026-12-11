@@ -730,10 +730,59 @@
   white-space: nowrap;
 }
 
+.ab-chat-composer textarea[data-spoiler] {
+  border-style: dashed;
+  background: #fffdf0;
+}
+
 .ab-chat-composer textarea:focus-visible,
+.ab-chat-spoiler-toggle:focus-visible,
 .ab-chat-post:focus-visible {
   outline: 4px solid var(--hot);
   outline-offset: 2px;
+}
+
+.ab-chat-spoiler-toggle {
+  display: inline-flex;
+  min-height: 48px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 14px var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ab-chat-spoiler-toggle[aria-pressed='true'] {
+  background: var(--sun);
+}
+
+.ab-chat-spoiler-toggle[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ab-chat-spoiler-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ab-chat-spoiler-dot {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.ab-chat-spoiler-toggle[aria-pressed='true'] .ab-chat-spoiler-dot {
+  background: var(--ink);
 }
 
 .ab-chat-count {
@@ -939,12 +988,14 @@
 }
 
 /* Each message a manga panel (the user's pick, 2026-12-05): inked, with a hard shadow as the
-   site's cards have, its sender and time on a black tag across its top edge. Its right side
-   keeps room for the ⋯ that brings Report (PR 5). */
+   site's cards have, its sender and time on a black tag across its top edge. Another user's
+   panel reserves 55px on the right for the 44px ... button plus an 11px clear gap from the
+   spoiler cover (user sign-off 2026-12-10). */
 .ab-chat-msg {
   position: relative;
+  min-height: 48px;
   margin-top: 20px;
-  padding: 16px 44px 10px 12px;
+  padding: 16px 55px 10px 12px;
   border: 2px solid var(--ink);
   border-radius: 12px;
   background: #fff;
@@ -955,7 +1006,9 @@
    again hands it focus (see RoomHistory). */
 .ab-chat-msg:focus-visible,
 .ab-chat-earlier:focus-visible,
-.ab-chat-line p:focus-visible {
+.ab-chat-line p:focus-visible,
+.ab-chat-cover:focus-visible,
+.ab-chat-reason:focus-visible {
   outline: 3px solid var(--hot);
   outline-offset: 2px;
 }
@@ -966,11 +1019,30 @@
   padding-top: 10px;
 }
 
-/* Your own messages (PR 4): red-edged, with a red tag, set in a little from the left. */
+/* Your own messages (PR 4): red-edged, with a red tag, set in a little from the left, no ... button. */
 .ab-chat-msg[data-own] {
   margin-left: 28px;
+  padding-right: 12px;
   border-color: var(--hot-deep);
   box-shadow: 2px 2px 0 var(--hot-deep);
+}
+
+/* A message hidden after 3 reports: muted dashed placeholder, no tag or buttons. */
+.ab-chat-msg[data-hidden] {
+  min-height: 0;
+  padding: 10px 12px;
+  border: 2px dashed #8a8377;
+  background: #f5f2eb;
+  box-shadow: none;
+}
+
+.ab-chat-hidden {
+  margin: 0;
+  color: #555;
+  font-size: 14px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1.4;
 }
 
 .ab-chat-tag {
@@ -1020,21 +1092,134 @@
   clip-path: inset(50%);
 }
 
-.ab-chat-text,
-.ab-chat-spoiler {
+.ab-chat-text {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 1.4;
-}
-
-/* Lines as the sender broke them, and a word too long for the panel broken inside it. */
-.ab-chat-text {
-  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.ab-chat-spoiler {
+/* Spoiler cover (user pick 2026-12-10: Option A dark screentone bar, 14:1 contrast, >= 44px tall). */
+.ab-chat-cover {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1.5px) 0 0 / 6px 6px,
+    #181818;
+  color: #fff;
+  font: 800 14px / 1.3 var(--body);
+  text-align: center;
+  cursor: pointer;
+}
+
+/* Revealed spoiler badge inline before the revealed words. */
+.ab-chat-spoiler-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  background: var(--sun);
+  color: var(--ink);
+  font: 800 11px / 1.3 var(--body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: baseline;
+}
+
+/* Three-dot Report button: 44x44 target flush right inside another user's message. */
+.ab-chat-more {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ab-chat-msg[data-same] .ab-chat-more {
+  top: 0;
+}
+
+.ab-chat-more[aria-expanded='true'] {
+  background: #efe9dc;
+}
+
+.ab-chat-more:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: -1px;
+}
+
+/* Inline Report reason row (and guest sign-in prompt) inside the message panel. */
+.ab-chat-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  margin-right: -43px;
+  padding-top: 8px;
+  border-top: 2px dashed #c8c0b2;
+  font-size: 13px;
   font-weight: 800;
+}
+
+.ab-chat-reason {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 13px var(--body);
+  cursor: pointer;
+}
+
+.ab-chat-reason-go {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-chat-reason-cancel {
+  border-style: dashed;
+}
+
+.ab-chat-reason[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ab-chat-reported {
+  margin: 6px -43px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.ab-chat-reported:empty {
+  margin: 0;
+}
+
+.ab-chat-reported[data-err] {
+  color: var(--hot-text);
 }
 
 /* "Show earlier messages", at the top of the room's list. */
@@ -1050,6 +1235,79 @@
 
 .ab-chat-earlier p {
   margin: 0;
+}
+
+/* Narrow portrait (< 460px): move Spoiler up into the foot bar beside Sign out at rest so the
+   text box keeps full width even at 320px; when the portrait keyboard is up (<= 520px while
+   typing, which hides the foot bar), switch Spoiler back inline beside Post. */
+@container (max-width: 459px) {
+  .ab-chat-spoiler-toggle {
+    position: absolute;
+    top: -13px;
+    right: 76px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+  }
+
+  .ab-chat-spoiler-chip {
+    height: 28px;
+    padding: 0 9px;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: #fff;
+    font-size: 12px;
+  }
+
+  .ab-chat-spoiler-toggle[aria-pressed='true'] {
+    background: none;
+  }
+
+  :where(.ab-chat-spoiler-toggle[aria-pressed='true']) .ab-chat-spoiler-chip {
+    background: var(--sun);
+  }
+
+  .ab-chat-foot:has(.ab-chat-spoiler-toggle) .ab-chat-who {
+    padding-right: 162px;
+  }
+}
+
+@container (max-width: 459px) and (max-height: 520px) {
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-composer {
+    gap: 5px;
+  }
+
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-toggle {
+    position: static;
+    min-height: 48px;
+    padding: 0 8px;
+    border: 3px solid var(--ink);
+    background: #fff;
+  }
+
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-toggle[aria-pressed='true'] {
+    background: var(--sun);
+  }
+
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-spoiler-chip {
+    height: auto;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 12px;
+  }
+
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-post {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  :where(.ab-chat-scene:has(#ab-chat-say:focus)) .ab-chat-count {
+    font-size: 11px;
+  }
 }
 
 /* ---------- A short card (the user's pick of 2026-12-08: the phone-chat mockup's idea A, Fold,
@@ -1299,7 +1557,27 @@
     padding-bottom: 6px;
   }
 
-  .ab-chat-composer :is(textarea, .ab-chat-post) {
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within)) .ab-chat-spoiler-toggle {
+    position: static;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 3px solid var(--ink);
+    background: #fff;
+  }
+
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within))
+    .ab-chat-spoiler-toggle[aria-pressed='true'] {
+    background: var(--sun);
+  }
+
+  :where(.ab-chat-scene:has(.ab-chat-composer:focus-within)) .ab-chat-spoiler-chip {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .ab-chat-composer :is(textarea, .ab-chat-spoiler-toggle, .ab-chat-post) {
     min-height: 44px;
   }
 
@@ -1309,5 +1587,19 @@
 
   .ab-chat-balloon {
     max-height: calc(100cqh - 20px);
+  }
+}
+
+/* Contrast-theme rules for spoilers and the responsive Spoiler toggle sit last so they beat
+   container-query borders at every card size (desktop, portrait at rest, keyboard-up, landscape). */
+@media (forced-colors: active) {
+  .ab-chat-cover {
+    border: 2px solid CanvasText;
+  }
+
+  .ab-chat-scene .ab-chat-spoiler-toggle[aria-pressed='true'],
+  .ab-chat-scene .ab-chat-spoiler-toggle[aria-pressed='true'] .ab-chat-spoiler-chip {
+    border-color: Highlight;
+    text-decoration: underline 2px;
   }
 }

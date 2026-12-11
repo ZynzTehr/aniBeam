@@ -490,3 +490,64 @@ test('a room opened with the socket connected asks for its first page once its j
   mock.timers.tick(JOIN_MS)
   assert.equal(closed.asked.length, 0, 'a closed room asked')
 })
+
+test('hide(id) replaces a shown message in place with no body or spoiler flag, prevents live or in-flight resurrection across first/earlier/catchUp, and catch-up removes it', async () => {
+  const { fetcher, answer } = answeredByHand()
+  let state: RoomState | undefined
+  const room = roomStore('http://chat.test', 'anime:1:ep:5', (now) => (state = now), fetcher)
+  // Hide id 9 while the first page is still in flight: first() must omit 9 when it lands.
+  room.hide(9)
+  await answer([message(1), { ...message(2), spoiler: true }, message(3), message(9)], 1)
+  assert.deepEqual(ids(state!.messages), [1, 2, 3])
+
+  // Hide spoiler message 2 in place: keeps its slot as hidden, clears body AND spoiler flag.
+  room.hide(2)
+  assert.deepEqual(
+    state!.messages.map(({ id, body, spoiler, hidden }) => ({
+      id,
+      body,
+      spoiler,
+      hidden: Boolean(hidden),
+    })),
+    [
+      { id: 1, body: 'message 1', spoiler: false, hidden: false },
+      { id: 2, body: '', spoiler: false, hidden: true },
+      { id: 3, body: 'message 3', spoiler: false, hidden: false },
+    ],
+  )
+  // Duplicate hide(2) is a no-op.
+  const sameRef = state!.messages
+  room.hide(2)
+  assert.equal(state!.messages, sameRef)
+
+  // A live copy of an already-hidden message (shown OR unknown) is ignored and never brings words back.
+  assert.equal(room.live(message(2)), false)
+  assert.equal(state!.messages.find(({ id }) => id === 2)?.hidden, true)
+  room.hide(99)
+  assert.equal(room.live(message(99)), false)
+  assert.equal(
+    state!.messages.some(({ id }) => id === 99),
+    false,
+  )
+
+  // An earlier() page containing an id hidden while in flight omits it.
+  const loadingEarlier = room.earlier()
+  room.hide(10)
+  await answer([message(10), message(11)], null)
+  await loadingEarlier
+  assert.deepEqual(ids(state!.messages), [1, 2, 3, 11])
+
+  // A message arriving live while catchUp() is in flight, then hidden before catchUp resolves,
+  // must NOT be kept via cameLive.
+  room.joined()
+  assert.equal(room.live(message(4)), true)
+  room.hide(4)
+  await answer([message(1), message(2), message(3), message(11)])
+  assert.deepEqual(ids(state!.messages), [1, 3, 11])
+
+  // Hiding after stop() is ignored.
+  const stoppedMessages = state!.messages
+  room.stop()
+  room.hide(1)
+  assert.equal(state!.messages, stoppedMessages)
+})

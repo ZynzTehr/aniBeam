@@ -38,6 +38,7 @@ export const sends = ({ key, shiftKey, isComposing, keyCode }: Press) =>
  */
 export type Posting = {
   text: string
+  spoiler: boolean
   sending: boolean
   said: Exclude<Sent, { message: unknown }> | null
   wait: number
@@ -45,13 +46,24 @@ export type Posting = {
 }
 
 /**
- * The composer's doings: `send` sends a message's body, and `told` hears each change of what the
- * composer shows. A refusal keeps the text, to be changed or sent again by hand; nothing is ever
- * sent again by itself, as a send with no answer may have posted (D18). A limit's refusal counts
- * its seconds down, a second at a time, and Post comes back at 0.
+ * The composer's doings: `send` sends a message's body and whether it is a spoiler, and `told`
+ * hears each change of what the composer shows. A refusal keeps the text and spoiler state, to be
+ * changed or sent again by hand; nothing is ever sent again by itself, as a send with no answer
+ * may have posted (D18). A limit's refusal counts its seconds down, a second at a time, and Post
+ * comes back at 0.
  */
-export function composer(send: (body: string) => Promise<Sent>, told: (posting: Posting) => void) {
-  let posting: Posting = { text: '', sending: false, said: null, wait: 0, out: false }
+export function composer(
+  send: (body: string, spoiler: boolean) => Promise<Sent>,
+  told: (posting: Posting) => void,
+) {
+  let posting: Posting = {
+    text: '',
+    spoiler: false,
+    sending: false,
+    said: null,
+    wait: 0,
+    out: false,
+  }
   let tick: ReturnType<typeof setTimeout> | undefined
   const tell = (next: Partial<Posting>) => {
     posting = { ...posting, ...next }
@@ -69,21 +81,26 @@ export function composer(send: (body: string) => Promise<Sent>, told: (posting: 
     type: (text: string) => {
       if (!posting.out) tell({ text })
     },
+    /** Whether the next message is marked as a spoiler: held steady while sending or out. */
+    spoiler: (spoiler: boolean) => {
+      if (!posting.sending && !posting.out && spoiler !== posting.spoiler) tell({ spoiler })
+    },
     /** Whether the socket is out, as Reconnecting shows: the composer waits until it is back. */
     out: (out: boolean) => {
       if (out !== posting.out) tell({ out })
     },
     /**
-     * Post, or Enter: sends the text, trimmed, once, unless it is empty or over MOST, a send is
-     * under way, a limit has seconds left, or the socket is out. Cleared once posted.
+     * Post, or Enter: sends the text, trimmed, with its spoiler flag, once, unless it is empty or
+     * over MOST, a send is under way, a limit has seconds left, or the socket is out. Cleared once
+     * posted.
      */
     post() {
       const length = lengthOf(posting.text)
       if (posting.sending || posting.wait > 0 || posting.out || length === 0 || length > MOST)
         return
       tell({ sending: true, said: null })
-      void send(posting.text.trim()).then((sent) => {
-        if ('message' in sent) return tell({ sending: false, text: '' })
+      void send(posting.text.trim(), posting.spoiler).then((sent) => {
+        if ('message' in sent) return tell({ sending: false, text: '', spoiler: false })
         const wait = sent.error === 'rate-limited' ? Math.ceil((sent.retryAfterMs ?? 0) / 1000) : 0
         tell({ sending: false, said: sent, wait })
         clearTimeout(tick)
