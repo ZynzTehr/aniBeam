@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Account, Failure } from '../signin/account.ts'
 import type { Me } from './me.ts'
 import { inAppBrowser, signInSheet, type Sheet } from './signInSheet.ts'
-import { refusalLine, WORDS, type Refusal } from './words.ts'
+import { refusalLine, SIGN_IN_FAILED, WORDS, type Refusal } from './words.ts'
 
 /**
  * A stand-in sign-in: signIn() notes each call as it is made, and answers with the next of
@@ -94,12 +94,12 @@ test('Continue signs in within its own call, the sign-in’s file already loaded
 })
 
 test('a finished sign-in closes the sheet with the account; one that didn’t finish says why and can be tried again', async () => {
-  const { account, calls, answer } = standIn(['blocked', 'closed', null])
+  const { account, calls, answer } = standIn(['blocked', 'blocker', 'unreachable', 'closed', null])
   const { sheet, loaded, last, said } = sheetWith(account)
   sheet.open()
   loaded()
   await settled()
-  for (const failure of ['blocked', 'closed'] as const) {
+  for (const failure of ['blocked', 'blocker', 'unreachable', 'closed'] as const) {
     sheet.signIn()
     assert.deepEqual(last.sheet, { step: 'ready', failure: null, busy: true })
     // A second press while Google's window is open does nothing.
@@ -108,11 +108,24 @@ test('a finished sign-in closes the sheet with the account; one that didn’t fi
     await settled()
     assert.deepEqual(last.sheet, { step: 'ready', failure, busy: false })
   }
+  assert.equal(
+    SIGN_IN_FAILED.blocker,
+    'An ad blocker or browser extension stopped Google’s sign-in window. Pause it for this site or try another browser, then try again.',
+  )
+  assert.equal(
+    SIGN_IN_FAILED.blocked,
+    'Your browser or an ad blocker stopped Google’s window. Allow pop-ups or pause your ad blocker for this site, then try again.',
+  )
+  assert.equal(
+    SIGN_IN_FAILED.unreachable,
+    'Couldn’t reach Google sign-in. Check your connection or pause your ad blocker for this site, then try again.',
+  )
+  assert.equal(SIGN_IN_FAILED.offline, 'Sign-in needs a connection. Check yours and try again.')
   sheet.signIn()
   answer()
   await settled()
   assert.deepEqual(last.sheet, { step: 'done', account, me: { handle: 'rei', banned: false } })
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 5)
   assert.deepEqual(said.slice(-2), ['loading', 'done'])
 })
 

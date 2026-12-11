@@ -314,14 +314,14 @@ test('access gates: signed out, invalid dev name, 403 Forbidden, error gate with
     backHref: '/',
   })
 
-  // Invalid dev name shows inline alert error without calling the server.
+  // Invalid dev name shows inline error and announces via persistent alert live region.
   await signInAdminPage(admin, 'bad name!')
   assert.ok(
     await admin.waitFor(
-      `Boolean(document.querySelector('.ab-adm-error[role="alert"]')?.textContent.includes('1 to 20'))`,
+      `Boolean(document.querySelector('#ab-adm-signin-error.ab-adm-error')?.textContent.includes('1 to 20')) && Boolean(document.querySelector('footer [role="alert"]')?.textContent.includes('1 to 20'))`,
       5000,
     ),
-    'invalid dev name did not show validation error',
+    'invalid dev name did not show and announce validation error',
   )
 
   // Non-admin user gets 403 Forbidden gate with no dashboard data.
@@ -1186,6 +1186,283 @@ test('production build of /admin: / downloads zero admin files, vite.admin.confi
       }
     }
   }
+})
+
+// Ad-blocker popup spoofing check in real Chromium: verifies real same-origin and committed
+// cross-origin WindowProxy popups pass isRealPopup (and pass through googleAccount with real
+// native window.open), while decoy objects/iframes fail; confirms /admin surfaces distinct
+// blocker, blocked, unreachable, and offline errors via its persistent alert region while keeping
+// keyboard focus on Continue with Google.
+test('an ad blocker spoofing window.open shows a clear ad-blocker error instead of hanging on Signing in', async () => {
+  await loadAdmin(admin, { ...DESKTOP, reduceMotion: true })
+  const crossOriginUrl = `${server.address}/health`
+  const res = await admin.evaluate<{
+    realBlank: boolean
+    crossCommitted: boolean
+    realCrossOrigin: boolean
+    iframeDecoy: boolean
+    plainStub: boolean
+    proxyDecoy: boolean
+    selfHost: boolean
+    nativeSignInResult: string | null
+    nativeRestored: boolean
+    restoredAfterBlock: boolean
+    buttonAfterBlocker: string
+    disabledAfterBlocker: string | null
+    focusStayedOnButton: boolean
+    errorBlocker: string
+    alertBlocker: string
+    inlineAlertRole: string | null
+    errorBlocked: string
+    errorUnreachable: string
+    errorOffline: string
+  }>(`(async () => {
+    const { googleAccount, isRealPopup } = await import('/src/features/signin/google.ts')
+    const { mountAdminApp } = await import('/src/admin/app.ts')
+
+    const waitUntil = async (fn, ms = 5000) => {
+      const deadline = Date.now() + ms
+      while (Date.now() < deadline) {
+        if (fn()) return true
+        await new Promise((r) => setTimeout(r, 15))
+      }
+      return Boolean(fn())
+    }
+
+    let realBlank = false
+    let crossCommitted = false
+    let realCrossOrigin = false
+    let iframeDecoy = true
+
+    const wBlank = window.open('', 'ab-test-blank', 'width=500,height=600')
+    try {
+      realBlank = isRealPopup(wBlank, window)
+    } finally {
+      wBlank?.close()
+    }
+
+    // Open a distinct local origin (the test chat server's /health JSON) and wait until Chromium
+    // commits cross-origin navigation (accessing wCross.document throws SecurityError and
+    // Object.getPrototypeOf(wCross) === null), proving real cross-origin WindowProxy compatibility.
+    const wCross = window.open(${JSON.stringify(crossOriginUrl)}, 'ab-test-cross', 'width=500,height=600')
+    try {
+      crossCommitted = await waitUntil(() => {
+        if (!wCross || wCross.closed) return false
+        try {
+          void wCross.document.title
+          return false
+        } catch {
+          return Object.getPrototypeOf(wCross) === null
+        }
+      })
+      realCrossOrigin = isRealPopup(wCross, window)
+    } finally {
+      wCross?.close()
+    }
+
+    const iframe = document.createElement('iframe')
+    document.body.appendChild(iframe)
+    try {
+      iframeDecoy = isRealPopup(iframe.contentWindow, window)
+    } finally {
+      iframe.remove()
+    }
+
+    const plainStub = isRealPopup({ close() {}, focus() {}, closed: false }, window)
+    const proxyDecoy = isRealPopup(
+      new Proxy(Object.create(null), { get: (_, k) => (k === 'closed' ? false : () => {}) }),
+      window,
+    )
+    const selfHost = isRealPopup(window, window)
+
+    const savedOpen = window.open
+    const origOnlineDesc = Object.getOwnPropertyDescriptor(navigator, 'onLine')
+
+    // 1. Real native window.open pass-through through googleAccount (verifies no Illegal invocation).
+    let nativeSignInResult = 'unset'
+    let nativeRestored = false
+    {
+      const fakeAuth = {
+        currentUser: null,
+        authStateReady: async () => {},
+        onAuthStateChanged: () => () => {},
+      }
+      const acc = await googleAccount({
+        start: () => fakeAuth,
+        signInWithPopup: async () => {
+          const w = window.open('', 'ab-test-native', 'width=500,height=600')
+          try {
+            if (!w) throw Object.assign(new Error('blocked'), { code: 'auth/popup-blocked' })
+          } finally {
+            w?.close()
+          }
+        },
+        getIdToken: async () => 'tok',
+        signOut: async () => {},
+      })
+      nativeSignInResult = await acc.signIn()
+      nativeRestored = window.open === savedOpen
+    }
+
+    // 2. Mount /admin inside the sole #admin-root (avoiding duplicate IDs) and verify distinct
+    //    blocker, blocked, unreachable, and offline errors + focus retention + persistent alertHost.
+    const adminRoot = document.getElementById('admin-root')
+    adminRoot.replaceChildren()
+    let unmount = null
+    try {
+      const adBlockerStub = () => ({ close() {}, focus() {}, closed: false })
+      window.open = adBlockerStub
+      let mode = 'blocker'
+      const fakeAuth = {
+        currentUser: null,
+        authStateReady: async () => {},
+        onAuthStateChanged: () => () => {},
+      }
+      const loadAccount = () =>
+        googleAccount({
+          start: () => fakeAuth,
+          signInWithPopup: async () => {
+            if (mode === 'unreachable' || mode === 'offline') {
+              throw Object.assign(new Error('net'), { code: 'auth/network-request-failed' })
+            }
+            const win = window.open('https://example.test/__/auth/handler', 'p', 'width=500')
+            if (!win) throw Object.assign(new Error('blocked'), { code: 'auth/popup-blocked' })
+            return await new Promise(() => {})
+          },
+          getIdToken: async () => 'tok',
+          signOut: async () => {},
+        })
+
+      unmount = mountAdminApp(adminRoot, { serverUrl: 'http://127.0.0.1:1', loadAccount })
+      const readyOk = await waitUntil(() => {
+        const b = adminRoot.querySelector('button[data-focus-key="signin-submit"]')
+        return Boolean(b && b.textContent === 'Continue with Google' && !b.hasAttribute('aria-disabled'))
+      })
+      if (!readyOk) throw new Error('signin button never became ready')
+
+      const clickAndWait = async (expectedSubstr) => {
+        const b = adminRoot.querySelector('button[data-focus-key="signin-submit"]')
+        b.focus()
+        b.click()
+        const ok = await waitUntil(() => {
+          const btn = adminRoot.querySelector('button[data-focus-key="signin-submit"]')
+          const err = adminRoot.querySelector('#ab-adm-signin-error')
+          const alert = adminRoot.querySelector('footer [role="alert"]')
+          return Boolean(
+            btn &&
+              btn.textContent === 'Continue with Google' &&
+              !btn.hasAttribute('aria-disabled') &&
+              err?.textContent?.includes(expectedSubstr) &&
+              alert?.textContent?.includes(expectedSubstr),
+          )
+        })
+        if (!ok) throw new Error('timed out waiting for error: ' + expectedSubstr)
+      }
+
+      // Click 1: spoofed window.open stub -> 'blocker'
+      await clickAndWait('An ad blocker or browser extension stopped')
+      const restoredAfterBlock = window.open === adBlockerStub
+      const btn1 = adminRoot.querySelector('button[data-focus-key="signin-submit"]')
+      const err1 = adminRoot.querySelector('#ab-adm-signin-error')
+      const alert1 = adminRoot.querySelector('footer [role="alert"]')
+      const buttonAfterBlocker = btn1?.textContent ?? ''
+      const disabledAfterBlocker = btn1?.getAttribute('aria-disabled') ?? null
+      const focusStayedOnButton = document.activeElement === btn1
+      const errorBlocker = err1?.textContent ?? ''
+      const alertBlocker = alert1?.textContent ?? ''
+      const inlineAlertRole = err1?.getAttribute('role') ?? null
+
+      // Click 2: native null block -> 'blocked'
+      mode = 'blocked'
+      window.open = () => null
+      await clickAndWait('Your browser or an ad blocker stopped')
+      const errorBlocked = adminRoot.querySelector('#ab-adm-signin-error')?.textContent ?? ''
+
+      // Click 3: online auth/network-request-failed -> 'unreachable'
+      mode = 'unreachable'
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+      await clickAndWait('Couldn’t reach Google sign-in')
+      const errorUnreachable = adminRoot.querySelector('#ab-adm-signin-error')?.textContent ?? ''
+
+      // Click 4: offline auth/network-request-failed -> 'offline'
+      mode = 'offline'
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+      await clickAndWait('Sign-in needs a connection')
+      const errorOffline = adminRoot.querySelector('#ab-adm-signin-error')?.textContent ?? ''
+
+      return {
+        realBlank,
+        crossCommitted,
+        realCrossOrigin,
+        iframeDecoy,
+        plainStub,
+        proxyDecoy,
+        selfHost,
+        nativeSignInResult,
+        nativeRestored,
+        restoredAfterBlock,
+        buttonAfterBlocker,
+        disabledAfterBlocker,
+        focusStayedOnButton,
+        errorBlocker,
+        alertBlocker,
+        inlineAlertRole,
+        errorBlocked,
+        errorUnreachable,
+        errorOffline,
+      }
+    } finally {
+      unmount?.()
+      window.open = savedOpen
+      if (origOnlineDesc) Object.defineProperty(navigator, 'onLine', origOnlineDesc)
+      else delete navigator.onLine
+    }
+  })()`)
+
+  assert.equal(res.realBlank, true, 'real about:blank popup should pass isRealPopup')
+  assert.equal(res.crossCommitted, true, 'cross-origin popup should commit to distinct origin')
+  assert.equal(
+    res.realCrossOrigin,
+    true,
+    'committed cross-origin WindowProxy should pass isRealPopup',
+  )
+  assert.equal(res.iframeDecoy, false, 'iframe decoy must fail isRealPopup')
+  assert.equal(res.plainStub, false, 'plain ad-blocker stub must fail isRealPopup')
+  assert.equal(res.proxyDecoy, false, 'Proxy decoy must fail isRealPopup')
+  assert.equal(res.selfHost, false, 'host window itself must fail isRealPopup')
+  assert.equal(
+    res.nativeSignInResult,
+    null,
+    'real native window.open must work through googleAccount',
+  )
+  assert.equal(res.nativeRestored, true, 'native window.open must be restored after sign-in')
+  assert.equal(res.restoredAfterBlock, true, 'window.open must be restored after sign-in fails')
+  assert.equal(res.buttonAfterBlocker, 'Continue with Google')
+  assert.equal(res.disabledAfterBlocker, null)
+  assert.equal(
+    res.focusStayedOnButton,
+    true,
+    'focus must remain on Continue with Google after failure',
+  )
+  assert.equal(
+    res.inlineAlertRole,
+    null,
+    'visual error should not duplicate role=alert over alertHost',
+  )
+  assert.equal(
+    res.errorBlocker,
+    'An ad blocker or browser extension stopped Google’s sign-in window. Pause it for this site or try another browser, then try again.',
+  )
+  assert.equal(res.alertBlocker, res.errorBlocker)
+  assert.equal(
+    res.errorBlocked,
+    'Your browser or an ad blocker stopped Google’s window. Allow pop-ups or pause your ad blocker for this site, then try again.',
+  )
+  assert.equal(
+    res.errorUnreachable,
+    'Couldn’t reach Google sign-in. Check your connection or pause your ad blocker for this site, then try again.',
+  )
+  assert.equal(res.errorOffline, 'Sign-in needs a connection. Check yours and try again.')
 })
 
 // Last: confirm our chat server never hit a connection or REST rate limit by accident.

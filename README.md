@@ -390,11 +390,11 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The JS loaded only when needed (the samples) | 14,350 of 14,500 B |
 | My List's page, a file of its own            | 2,342 of 2,500 B   |
 | The mood scoring, a file of its own          | 955 of 1,500 B     |
-| The chat, a file of its own                  | 24,973 of 25,000 B |
+| The chat, a file of its own                  | 25,030 of 25,050 B |
 | The chat's CSS, a file of its own            | 4,040 of 4,050 B   |
-| The sign-in, a file of its own               | 24,720 of 24,750 B |
+| The sign-in, a file of its own               | 25,110 of 25,150 B |
 | The home page's shatter, a file of its own   | 6,009 of 6,050 B   |
-| The admin page, a page of its own (/admin)   | 34,563 of 34,600 B |
+| The admin page, a page of its own (/admin)   | 35,155 of 35,200 B |
 | The admin page's CSS, a file of its own      | 2,108 of 2,150 B   |
 | Every other file                             | 450 of 500 B       |
 
