@@ -185,15 +185,26 @@ test("the server lets CORS_ORIGIN's pages read its answers, and outside producti
 test("the server refuses the dev entry's sign-in, dev:<name>", async (t) => {
   // No project, as outside production: no token is taken, so none needs Google's keys.
   const { address, output } = await start(t, { DATABASE_URL: db.url, FIREBASE_PROJECT_ID: '' })
-  for (const path of ['/me', '/me/handle']) {
+  for (const [method, path, body] of [
+    ['GET', '/me', undefined],
+    ['POST', '/me/handle', JSON.stringify({ handle: 'aki' })],
+    ['GET', '/me/list', undefined],
+    [
+      'POST',
+      '/me/list/sync',
+      JSON.stringify({ items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } }),
+    ],
+  ] as const) {
     const response = await fetch(`${address}${path}`, {
-      method: path === '/me' ? 'GET' : 'POST',
+      method,
       headers: { authorization: 'Bearer dev:aki', 'content-type': 'application/json' },
-      body: path === '/me' ? undefined : JSON.stringify({ handle: 'aki' }),
+      body,
     })
     assert.equal(response.status, 401, output())
     assert.deepEqual(await response.json(), { error: 'bad-token' })
   }
   const { rows } = await db.pool.query('select count(*)::int as users from users')
   assert.deepEqual(rows, [{ users: 0 }])
+  const { rows: listRows } = await db.pool.query('select count(*)::int as items from list_items')
+  assert.deepEqual(listRows, [{ items: 0 }])
 })

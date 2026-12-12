@@ -110,6 +110,22 @@ test('a request with no token, or a bad one, is answered 401 and counts toward n
       (await get(app, '/admin/me', undefined, { authorization: 'Bearer nobody' })).statusCode,
       401,
     )
+    assert.equal((await get(app, '/me/list')).statusCode, 401)
+    assert.equal(
+      (await get(app, '/me/list', undefined, { authorization: 'Bearer nobody' })).statusCode,
+      401,
+    )
+    assert.equal(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/me/list/sync',
+          headers: { origin: ORIGIN, authorization: 'Bearer nobody' },
+          payload: { items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } },
+        })
+      ).statusCode,
+      401,
+    )
   }
   assert.equal((await pick(app, 'token-kiri', 'kiri_limits')).statusCode, 201)
   assert.equal(
@@ -120,6 +136,60 @@ test('a request with no token, or a bad one, is answered 401 and counts toward n
     (await get(app, '/admin/me', undefined, { authorization: 'Bearer token-kiri' })).statusCode,
     200,
   )
+  assert.equal(
+    (await get(app, '/me/list', undefined, { authorization: 'Bearer token-kiri' })).statusCode,
+    200,
+  )
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/me/list/sync',
+        headers: { origin: ORIGIN, authorization: 'Bearer token-kiri' },
+        payload: { items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } },
+      })
+    ).statusCode,
+    200,
+  )
+})
+
+test('the 121st /me/list or /me/list/sync request in a minute from one user is refused with sliding window recovery, before body parsing, and another user is not', async (t) => {
+  const { app, clock } = server(t)
+  const getList = (token: string) =>
+    get(app, '/me/list', undefined, { authorization: `Bearer ${token}` })
+  const syncList = (token: string, rawBody?: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/me/list/sync',
+      headers: {
+        origin: ORIGIN,
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      payload:
+        rawBody ??
+        JSON.stringify({ items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } }),
+    })
+
+  // Mix 60 GET /me/list + 60 POST /me/list/sync to prove both share the 120/min limits.list bucket.
+  for (let i = 0; i < 120; i++) {
+    clock.now = 10_000 + i * 50
+    const res = i % 2 === 0 ? await getList('token-sync1') : await syncList('token-sync1')
+    assert.equal(res.statusCode, 200, String(i))
+  }
+  clock.now = 16_000
+  // 121st on POST /me/list/sync returns 429 even with an oversized >64 KB body (limit before body parse).
+  const refusedPost = await syncList('token-sync1', 'x'.repeat(70_000))
+  assert.equal(refusedPost.statusCode, 429)
+  assert.deepEqual(refusedPost.json(), { error: 'rate-limited', retryAfterMs: 54_000 })
+  assert.equal(refusedPost.headers['retry-after'], '54')
+  // Shared bucket also refuses GET /me/list for the same user.
+  assert.equal((await getList('token-sync1')).statusCode, 429)
+  // Another user on the same IP is unaffected.
+  assert.equal((await syncList('token-sync2')).statusCode, 200)
+  // Sliding window recovery once the oldest request leaves the 60 s window.
+  clock.now = 70_000
+  assert.equal((await getList('token-sync1')).statusCode, 200)
 })
 
 test('the 121st /admin/* request in a minute from one user is refused with sliding window recovery, and another user is not', async (t) => {
@@ -183,7 +253,7 @@ test('a 429 carries Access-Control-Allow-Origin and exposes Retry-After for an a
   const one = { limit: 1, windowMs: 60_000 }
   const { app } = server(t, {
     adminOwnerUids: ['uid-nao'],
-    restLimits: { history: one, handle: one, me: one, admin: one },
+    restLimits: { history: one, handle: one, me: one, admin: one, list: one },
   })
   const refusals = []
   for (const ask of [
@@ -191,6 +261,14 @@ test('a 429 carries Access-Control-Allow-Origin and exposes Retry-After for an a
     () => get(app, '/me', undefined, { authorization: 'Bearer token-nao' }),
     () => pick(app, 'token-nao', 'nao_limits'),
     () => get(app, '/admin/me', undefined, { authorization: 'Bearer token-nao' }),
+    () => get(app, '/me/list', undefined, { authorization: 'Bearer token-nao' }),
+    () =>
+      app.inject({
+        method: 'POST',
+        url: '/me/list/sync',
+        headers: { origin: ORIGIN, authorization: 'Bearer token-sync-cors' },
+        payload: { items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } },
+      }),
   ]) {
     assert.notEqual((await ask()).statusCode, 429)
     refusals.push(await ask())

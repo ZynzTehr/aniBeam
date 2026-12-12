@@ -29,6 +29,8 @@ export interface RestLimits {
   history: Window
   /** /admin/* moderation routes, per signed-in user. */
   admin: Window
+  /** /me/list and /me/list/sync routes, per signed-in user. */
+  list: Window
 }
 
 /** D18's limits, a minute each. */
@@ -38,6 +40,7 @@ export const REST_LIMITS: RestLimits = {
   me: { limit: 60, windowMs: 60_000 },
   history: { limit: 300, windowMs: 60_000 },
   admin: { limit: 120, windowMs: 60_000 },
+  list: { limit: 120, windowMs: 60_000 },
 }
 
 type Hook = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
@@ -92,6 +95,7 @@ export function restLimits(
     me: [limit(windows.me, user)],
     handle: [limit(windows.handle, user), limit(windows.handlePerIp, address)],
     admin: [limit(windows.admin, user)],
+    list: [limit(windows.list, user)],
   }
 }
 

@@ -16,14 +16,26 @@ function logger() {
 const answer = (listener: (...args: unknown[]) => void, ...args: unknown[]) =>
   new Promise((resolve) => listener(...args, resolve))
 
-test('the payload is the one argument before the ack, or undefined', async () => {
+test('the payload is the one argument before the ack, or undefined, alongside argCount', async () => {
   const { log } = logger()
-  const listener = acked(log, async (payload) => ({ payload }))
+  const listener = acked(log, async (payload, argCount) => ({ payload, argCount }))
   assert.deepEqual(await answer(listener, { roomKey: 'anime:1:all' }), {
     payload: { roomKey: 'anime:1:all' },
+    argCount: 1,
   })
-  assert.deepEqual(await answer(listener), { payload: undefined })
-  assert.deepEqual(await answer(listener, 'a', 'b'), { payload: undefined })
+  assert.deepEqual(await answer(listener, undefined), { payload: undefined, argCount: 1 })
+  assert.deepEqual(await answer(listener), { payload: undefined, argCount: 0 })
+  assert.deepEqual(await answer(listener, 'a', 'b'), { payload: undefined, argCount: 2 })
+
+  // A succeeding no-ack call still invokes the handler with exact argCount.
+  const seen = new Promise<number>((resolve) => {
+    const noAck = acked(log, async (_payload, argCount) => {
+      resolve(argCount)
+      return { ok: true }
+    })
+    noAck()
+  })
+  assert.equal(await seen, 0)
 })
 
 test('a failure is logged and answered server-error, with nothing of its message', async () => {

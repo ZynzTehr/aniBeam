@@ -246,3 +246,160 @@ test('with --yes, delete-user succeeds when admin_actions references the user an
     },
   ])
 })
+
+test('delete-user reports and deletes synced list_items for the user auth_uid without touching others, and rolls back atomically on FK failure', async (t) => {
+  const db = await seeded(t)
+  await db.pool.query(
+    `insert into list_items (auth_uid, anime_id, status, favorite, updated_at, deleted)
+     values
+       ('dev:aki', 154587, 'SAVED', true, 1000, false),
+       ('dev:aki', 21, 'WANT', false, 2000, true),
+       ('dev:nao', 1, 'SAVED', false, 3000, false)`,
+  )
+  const dry = await deleteUser(t, db.url, ['aki'])
+  assert.equal(dry.code, 0, dry.err)
+  assert.match(dry.out, /2 synced list items\. Nothing was deleted/)
+  const { rows: afterDry } = await db.pool.query<{ auth_uid: string; anime_id: number }>(
+    'select auth_uid, anime_id from list_items order by auth_uid, anime_id',
+  )
+  assert.equal(afterDry.length, 3, 'dry run must not delete any list_items')
+
+  // Singular wording check ("1 synced list item") for nao.
+  const dryNao = await deleteUser(t, db.url, ['nao'])
+  assert.equal(dryNao.code, 0, dryNao.err)
+  assert.match(dryNao.out, /and 1 synced list item\. Nothing was deleted/)
+
+  // FK failure on users (after delete from list_items runs) rolls back list_items too.
+  await db.pool.query(
+    `create table user_locks (user_id bigint not null references users (id));
+     insert into user_locks select id from users where handle = 'nao'`,
+  )
+  const blocked = await deleteUser(t, db.url, ['nao', '--yes'])
+  assert.equal(blocked.code, 1)
+  assert.match(blocked.err, /nothing was deleted: .*user_locks/)
+  const { rows: naoStillThere } = await db.pool.query<{ anime_id: number }>(
+    `select anime_id from list_items where auth_uid = 'dev:nao'`,
+  )
+  assert.deepEqual(naoStillThere, [{ anime_id: 1 }])
+
+  const del = await deleteUser(t, db.url, ['aki', '--yes'])
+  assert.equal(del.code, 0, del.err)
+  assert.match(del.out, /Deleted: .*2 synced list items, then the user\./)
+
+  assert.deepEqual((await rows(db)).users, ['mio', 'nao'])
+  const { rows: left } = await db.pool.query<{ auth_uid: string; anime_id: number }>(
+    'select auth_uid, anime_id from list_items order by auth_uid, anime_id',
+  )
+  assert.deepEqual(left, [{ auth_uid: 'dev:nao', anime_id: 1 }])
+})
+
+test('delete-user --uid deletes handle-less sync-only accounts and full accounts without ever printing a Firebase uid', async (t) => {
+  const db = await seeded(t)
+  const secretUid = 'Z9xY8wV7uT6sR5qP4oN3mL2kJ1hG'
+  const secretPluralUid = 'Y8wV7uT6sR5qP4oN3mL2kJ1hGfEd'
+  await db.pool.query(
+    `insert into list_items (auth_uid, anime_id, status, favorite, updated_at, deleted)
+     values
+       ($1, 154587, 'SAVED', true, 1000, false),
+       ($2, 10, 'SAVED', false, 1000, false),
+       ($2, 20, 'WANT', true, 1001, false),
+       ('dev:aki', 21, 'WANT', false, 2000, false)`,
+    [secretUid, secretPluralUid],
+  )
+
+  // Dry run on handle-less Firebase sync-only account (singular item + "to delete it", UID never printed).
+  const dry = await deleteUser(t, db.url, [`--uid=${secretUid}`])
+  assert.equal(dry.code, 0, dry.err)
+  assert.match(dry.out, /Sync-only account \(no chat handle\): its uid has no prefix/)
+  assert.match(dry.out, /It has 1 synced list item\. Nothing was deleted: to delete it,/)
+  assert.ok(!`${dry.out}${dry.err}`.includes(secretUid), 'Firebase uid must never be printed')
+
+  // Dry run and delete on plural sync-only account ("2 synced list items" + "to delete them").
+  const dryPlural = await deleteUser(t, db.url, [`--uid=${secretPluralUid}`])
+  assert.equal(dryPlural.code, 0, dryPlural.err)
+  assert.match(dryPlural.out, /It has 2 synced list items\. Nothing was deleted: to delete them,/)
+  const delPlural = await deleteUser(t, db.url, [`--uid=${secretPluralUid}`, '--yes'])
+  assert.equal(delPlural.code, 0, delPlural.err)
+  assert.match(delPlural.out, /Deleted: 2 synced list items\./)
+
+  // Delete singular handle-less account with --yes.
+  const del = await deleteUser(t, db.url, [`--uid=${secretUid}`, '--yes'])
+  assert.equal(del.code, 0, del.err)
+  assert.match(del.out, /Deleted: 1 synced list item\./)
+  assert.ok(!`${del.out}${del.err}`.includes(secretUid), 'Firebase uid must never be printed')
+  const { rows: remaining } = await db.pool.query<{ auth_uid: string }>(
+    'select auth_uid from list_items',
+  )
+  assert.deepEqual(remaining, [{ auth_uid: 'dev:aki' }])
+
+  // Missing uid exits 1 and never echoes the uid.
+  const missing = await deleteUser(t, db.url, [`--uid=${secretUid}`, '--yes'])
+  assert.equal(missing.code, 1)
+  assert.match(missing.err, /no user or synced list items exist for that uid/)
+  assert.ok(!`${missing.out}${missing.err}`.includes(secretUid))
+
+  // delete-user acquires the exact per-user advisory lock shared with POST /me/list/sync.
+  const holder = await db.pool.connect()
+  let waiting: ReturnType<typeof deleteUser> | undefined
+  try {
+    const { rows: pidRows } = await holder.query<{ pid: number }>(
+      `select pg_backend_pid() as pid, pg_advisory_lock(hashtextextended('list_items:dev:aki', 0))`,
+    )
+    const holderPid = pidRows[0].pid
+    waiting = deleteUser(t, db.url, ['--uid=dev:aki', '--yes'])
+    const deadline = performance.now() + 5000
+    let blocked = false
+    while (performance.now() < deadline) {
+      const { rows: lockRows } = await db.pool.query<{ n: number }>(
+        `select count(*)::int as n
+           from pg_locks w
+           join pg_locks h
+             on h.database = w.database
+            and h.locktype = w.locktype
+            and h.classid = w.classid
+            and h.objid = w.objid
+            and h.objsubid = w.objsubid
+          where w.database = (select oid from pg_database where datname = current_database())
+            and w.locktype = 'advisory'
+            and not w.granted
+            and h.pid = $1
+            and h.granted`,
+        [holderPid],
+      )
+      if (lockRows[0].n >= 1) {
+        blocked = true
+        break
+      }
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    assert.equal(blocked, true, 'delete-user must wait on list_items:<uid> advisory lock')
+    await holder.query(`select pg_advisory_unlock(hashtextextended('list_items:dev:aki', 0))`)
+    const delAki = await waiting
+    waiting = undefined
+    assert.equal(delAki.code, 0, delAki.err)
+    assert.match(delAki.out, /User aki: its uid starts dev:\./)
+    assert.match(delAki.out, /Deleted: .*1 synced list item, then the user\./)
+  } finally {
+    holder.release(true)
+    if (waiting) await waiting.catch(() => {})
+  }
+  assert.deepEqual((await rows(db)).users, ['mio', 'nao'])
+  const { rows: afterAki } = await db.pool.query('select auth_uid from list_items')
+  assert.deepEqual(afterAki, [], '--uid full-account delete must remove list_items from DB')
+
+  // CLI validation rejects combining handle + --uid (against existing users), empty --uid, and >128-char --uid BEFORE reaching Postgres.
+  for (const [bad, pattern] of [
+    [['mio', '--uid=dev:nao'], /give either a handle or --uid, not both/],
+    [['--uid='], /--uid must be 1 to 128 characters/],
+    [[`--uid=${'a'.repeat(129)}`], /--uid must be 1 to 128 characters/],
+  ] as const) {
+    const res = await deleteUser(t, db.url, [...bad])
+    assert.equal(res.code, 1, bad.join(' '))
+    assert.equal(
+      res.out,
+      '',
+      `validation must fail before connecting to Postgres: ${bad.join(' ')}`,
+    )
+    assert.match(res.err, pattern)
+  }
+})

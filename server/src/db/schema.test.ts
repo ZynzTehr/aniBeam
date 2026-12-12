@@ -11,7 +11,13 @@ import * as schema from './schema.ts'
 // Postgres writes both out. That covers each column's type, null rule, identity and default, and
 // each constraint and index whole: its columns or expression, order, check and actions.
 
-const tables: PgTable[] = [schema.users, schema.messages, schema.reports, schema.adminActions]
+const tables: PgTable[] = [
+  schema.users,
+  schema.messages,
+  schema.reports,
+  schema.adminActions,
+  schema.listItems,
+]
 
 /** The tables the migrations made. */
 let real: TestDatabase
@@ -50,8 +56,6 @@ function value(given: unknown) {
 function build(list: PgTable[]) {
   const configs = list.map(getTableConfig)
   const creates = configs.map((config) => {
-    if (config.primaryKeys.length > 0)
-      throw new Error("schema.test.ts can't build a primary key of more columns yet")
     const columns = config.columns.map((column) =>
       [
         quote(column.name),
@@ -68,6 +72,9 @@ function build(list: PgTable[]) {
         .join(' '),
     )
     const constraints = [
+      ...config.primaryKeys.map(
+        (pk) => `constraint ${quote(pk.getName())} primary key (${names(pk.columns)})`,
+      ),
       ...config.checks.map(
         (check) => `constraint ${quote(check.name)} check (${render(check.value)})`,
       ),
