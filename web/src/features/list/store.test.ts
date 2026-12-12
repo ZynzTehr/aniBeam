@@ -738,3 +738,93 @@ test('Remove them takes each title off in one edit, each with its marker, and le
   assert.deepEqual(savedList(storage), removeAllIn(list, [21, 1], T + 5).list)
   assert.equal(writes, 1)
 })
+
+test('mergeRemote merges remote entries via LWW + tie-break, writes only on change, and increments remoteTick only for remote changes', () => {
+  const storage = fakeStorage()
+  let writes = 0
+  let notifications = 0
+  const store = createListStore({
+    storage: { ...storage, setItem: (key, value) => (writes++, storage.setItem(key, value)) },
+    now: () => T,
+  })
+  const stop = store.subscribe(() => void notifications++)
+
+  // Local edit does NOT advance remoteTick.
+  assert.equal(store.getRemoteTick(), 0)
+  store.setStatus(1, 'SAVED')
+  assert.equal(store.getRemoteTick(), 0)
+  assert.equal(writes, 1)
+  assert.equal(notifications, 1)
+
+  // Remote addition + newer remote update advance remoteTick, persist, and notify subscribers.
+  const merged = store.mergeRemote({
+    '1': { status: 'WANT', favorite: true, updatedAt: T - 1 }, // stale -> loses to local
+    '154587': { status: 'SAVED', favorite: true, updatedAt: T + 10 }, // new -> wins
+  })
+  assert.deepEqual(merged, {
+    '1': { status: 'SAVED', favorite: false, updatedAt: T },
+    '154587': { status: 'SAVED', favorite: true, updatedAt: T + 10 },
+  })
+  assert.equal(store.getRemoteTick(), 1)
+  assert.equal(writes, 2)
+  assert.equal(notifications, 2)
+  assert.deepEqual(savedList(storage), merged)
+
+  // Identical or stale remote replay does NOT write storage, notify, or advance remoteTick.
+  store.mergeRemote({
+    '154587': { status: 'SAVED', favorite: true, updatedAt: T + 10 },
+  })
+  assert.equal(store.getRemoteTick(), 1)
+  assert.equal(writes, 2)
+  assert.equal(notifications, 2)
+
+  // Remote tombstone at equal timestamp wins tie-break, advances remoteTick, notifies, and persists.
+  const unchangedBefore = store.getSnapshot()['154587']
+  store.mergeRemote({
+    '1': { status: 'SAVED', favorite: false, updatedAt: T, deleted: true },
+  })
+  assert.equal(store.getRemoteTick(), 2)
+  assert.equal(entryIn(store.getSnapshot(), 1), undefined)
+  assert.equal(
+    store.getSnapshot()['154587'],
+    unchangedBefore,
+    'unchanged entry keeps identical object reference',
+  )
+  assert.equal(writes, 3)
+  assert.equal(notifications, 3)
+  assert.deepEqual(savedList(storage), store.getSnapshot())
+
+  // Another tab's unrefreshed localStorage write merged during an empty mergeRemote({})
+  // updates this tab's snapshot WITHOUT bumping remoteTick (not a remote change).
+  storage.setItem(
+    KEY,
+    JSON.stringify({
+      ...store.getSnapshot(),
+      '77': { status: 'WANT', favorite: false, updatedAt: T + 20 },
+    }),
+  )
+  store.mergeRemote({})
+  assert.equal(store.getRemoteTick(), 2, 'local cross-tab write must not bump remoteTick')
+  assert.deepEqual(entryIn(store.getSnapshot(), 77), {
+    status: 'WANT',
+    favorite: false,
+    updatedAt: T + 20,
+  })
+  assert.equal(notifications, 4)
+
+  stop()
+
+  // Blocked storage / QuotaExceededError during mergeRemote never throws and updates in-memory list.
+  const throwingStorage = {
+    ...fakeStorage(),
+    setItem: () => {
+      throw new DOMException('full', 'QuotaExceededError')
+    },
+  }
+  const blocked = createListStore({ storage: throwingStorage, now: () => T })
+  const inMem = blocked.mergeRemote({
+    '21': { status: 'SAVED', favorite: true, updatedAt: T + 5 },
+  })
+  assert.deepEqual(entryIn(inMem, 21), { status: 'SAVED', favorite: true, updatedAt: T + 5 })
+  assert.equal(blocked.getRemoteTick(), 1)
+})

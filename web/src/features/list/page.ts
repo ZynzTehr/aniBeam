@@ -15,7 +15,9 @@ export const loaded: { ListPage?: typeof ListPage } = {}
  * offline, is dropped, so the next call tries again.
  */
 export const loadListPage = sharedLoad(() =>
-  import('./ListPage.tsx').then((module) => (loaded.ListPage = module.ListPage)),
+  import('./listEntry.ts')
+    .then((module) => module.ready())
+    .then((ListPage) => (loaded.ListPage = ListPage)),
 )
 
 /**

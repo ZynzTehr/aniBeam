@@ -339,6 +339,107 @@ test('the built site loads the sign-in’s file, Firebase in it, only as Sign in
   assert.ok(await browser.waitFor(`!${sheet}`, 5000), 'Esc didn’t close the sheet')
 })
 
+test('the built site loads zero sync, socket, or Firebase JS for signed-out guests on / and /list, loads sync CSS only on /list with 0 CLS, and opens Google-only SyncDialog', async () => {
+  const outDir = join(folder, 'site')
+  const syncJs = files.filter((file) => /^assets\/sync-[\w-]{8}\.js$/.test(file))
+  const syncCss = files.filter((file) => /^assets\/sync-[\w-]{8}\.css$/.test(file))
+  const signIn = files.filter((file) => /^assets\/firebase-[\w-]{8}\.js$/.test(file))
+  // Identify the shared socket.io-client chunk by content rather than an incidental chunk prefix.
+  const socketJs = files.filter(
+    (file) =>
+      file.startsWith('assets/') &&
+      file.endsWith('.js') &&
+      !syncJs.includes(file) &&
+      !signIn.includes(file) &&
+      readFileSync(join(outDir, file), 'utf8').includes('socket.io'),
+  )
+  assert.equal(syncJs.length, 1, `expected 1 sync JS chunk: ${files.join(', ')}`)
+  assert.equal(syncCss.length, 1, `expected 1 sync CSS asset: ${files.join(', ')}`)
+  assert.equal(signIn.length, 1, `expected 1 firebase JS chunk: ${files.join(', ')}`)
+  assert.equal(socketJs.length, 1, `expected 1 shared socket JS chunk: ${files.join(', ')}`)
+
+  await browser.watchLayoutShifts()
+  await browser.load({ width: 1440, height: 900, reduceMotion: true, url: `${site}/` })
+  await browser.evaluate(`localStorage.clear(); true`)
+  const from = requests.length
+  const asked = (file: string) =>
+    requests.slice(from).filter(({ url }) => url === `${site}/${file}`).length
+  const toServer = () =>
+    requests.slice(from).filter(({ url }) => url.startsWith(`${server.address}/`)).length
+  const away = () =>
+    requests
+      .slice(from)
+      .filter(
+        ({ url }) =>
+          !['127.0.0.1', 's4.anilist.co', 'graphql.anilist.co'].includes(new URL(url).hostname),
+      )
+
+  await browser.load({ width: 1440, height: 900, reduceMotion: true, url: `${site}/` })
+  assert.ok(await browser.waitFor(`document.getElementById('ab-trending')`, 10_000))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(
+    {
+      syncJs: asked(syncJs[0]),
+      syncCss: asked(syncCss[0]),
+      socketJs: asked(socketJs[0]),
+      signIn: asked(signIn[0]),
+      server: toServer(),
+      away: away(),
+    },
+    { syncJs: 0, syncCss: 0, socketJs: 0, signIn: 0, server: 0, away: [] },
+    'guest visit to / loaded sync, socket, or Firebase assets',
+  )
+
+  // Visit /list as a signed-out guest: sync.css loads for Option A styling with 0 CLS,
+  // but ZERO sync JS, socket JS, Firebase JS, or network requests to server/Google occur.
+  await browser.load({ width: 1440, height: 900, reduceMotion: true, url: `${site}/list` })
+  assert.ok(await browser.waitFor(`document.querySelector('.ab-sync-bar')`, 10_000))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal((await browser.layoutShift()).value, 0, 'production /list had non-zero CLS')
+  assert.deepEqual(
+    {
+      syncJs: asked(syncJs[0]),
+      syncCss: asked(syncCss[0]),
+      socketJs: asked(socketJs[0]),
+      signIn: asked(signIn[0]),
+      server: toServer(),
+      away: away(),
+    },
+    { syncJs: 0, syncCss: 1, socketJs: 0, signIn: 0, server: 0, away: [] },
+    'guest visit to /list must only load sync CSS, never sync/socket/Firebase JS',
+  )
+
+  // Pressing "Sync with Google" loads sync + Firebase lazily and opens Google-only SyncDialog
+  // with ZERO requests to the sync server or external hosts before clicking Continue.
+  await browser.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('.ab-sync-bar button')].find((b) => b.textContent.trim() === 'Sync with Google')
+    btn?.focus()
+    btn?.click()
+    return Boolean(btn)
+  })()`)
+  const dlg = `document.querySelector('dialog.ab-sync-dialog[open]')`
+  const btn = `[...${dlg}?.querySelectorAll('button') ?? []].find((b) => b.textContent.trim() === 'Continue with Google')`
+  assert.ok(
+    await browser.waitFor(`${btn} && !${btn}.hasAttribute('aria-disabled')`, 10_000),
+    'production SyncDialog never became ready',
+  )
+  assert.deepEqual(
+    await browser.evaluate(`({
+      modal: ${dlg}.matches(':modal'),
+      fields: ${dlg}.querySelectorAll('input').length,
+      dev: ${dlg}.textContent.includes('Dev sign-in'),
+    })`),
+    { modal: true, fields: 0, dev: false },
+    'production SyncDialog must show Google sign-in only (zero dev inputs)',
+  )
+  assert.equal(asked(syncJs[0]), 1)
+  assert.equal(asked(signIn[0]), 1)
+  assert.equal(toServer(), 0, 'opening SyncDialog must not contact sync server before sign-in')
+  assert.deepEqual(away(), [], 'production SyncDialog contacted an external host before click')
+  await browser.press('Escape')
+  assert.ok(await browser.waitFor(`!${dlg}`, 5000), 'Esc did not close SyncDialog')
+})
+
 // Last: the file's chat server refused nothing for its limits, so that a limit hit by chance names
 // itself here (fixed choice 26).
 test('the chat server refused no connection and no request', async () => {

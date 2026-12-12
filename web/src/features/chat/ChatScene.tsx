@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { io } from 'socket.io-client'
 import { episodeFrom, isTrailer, replace, withoutEpisode } from '../../lib/route.ts'
+import { notifySyncAuth, setChatOpen } from '../../lib/sync.ts'
 import { titleOf } from '../anime/format.ts'
 import { titleQuery, type Title } from '../anime/queries.ts'
 import type { Account } from '../signin/account.ts'
@@ -238,7 +239,11 @@ export function ChatScene({
     loadAccount().then(
       (found) => {
         if (!live) return
-        if (!found.signedIn) return remember(false)
+        if (!found.signedIn) {
+          remember(false)
+          notifySyncAuth(false)
+          return
+        }
         setAccount(found)
         void meOf(found).then((given) => live && !('error' in given) && setMe(given))
       },
@@ -277,12 +282,14 @@ export function ChatScene({
     }),
   )
   useEffect(() => {
+    setChatOpen(true)
     session.start()
     const back = () => document.visibilityState === 'visible' && session.reconnect()
     document.addEventListener('visibilitychange', back)
     return () => {
       document.removeEventListener('visibilitychange', back)
       session.stop()
+      setChatOpen(false)
     }
   }, [session])
   useEffect(() => session.room(key), [session, key])
@@ -297,6 +304,7 @@ export function ChatScene({
     holder.hold(null)
     session.renew()
     remember(false)
+    notifySyncAuth(false)
     setAccount(null)
     setMe(null)
   }, [holder, session])
@@ -483,6 +491,7 @@ export function ChatScene({
             }
             sheetFrom.current = null
             remember(true)
+            notifySyncAuth(true)
             setAccount(found.account)
             if (found.me) setMe(found.me)
             setToWho((times) => times + 1)

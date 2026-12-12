@@ -622,6 +622,7 @@ test('on My List, Tab walks every stop in order and Shift+Tab walks them back, e
     'Saved 8',
     'Want to try 4',
     'Favorites only',
+    'Sync with Google',
     'a title in My List ×8',
     'Reduce motion',
   ]

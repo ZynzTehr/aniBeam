@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
   type MouseEvent,
+  type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
 import { heldUp, noteFor } from '../../app/status.ts'
@@ -17,11 +18,23 @@ import type { OpenTitle } from '../../components/TitleCard.tsx'
 import { isRateLimited } from '../../lib/anilist.ts'
 import { jumpTo } from '../../lib/jumps.ts'
 import { isListPath, isOver, push, titlePath, watchPath } from '../../lib/route.ts'
+import {
+  cancelSyncBoot,
+  getSyncSnapshot,
+  loadSync,
+  resetSyncLocally,
+  subscribeSync,
+  syncHost,
+  type SyncSnapshot,
+} from '../../lib/sync.ts'
 import { loadSamples, useOutage } from '../anime/fallback.ts'
 import { listQuery, type Media } from '../anime/queries.ts'
+import type { Account } from '../signin/account.ts'
+import { SyncDialog } from '../sync/SyncDialog.tsx'
 import { nextLine, noted, said as saidAfter } from './said.ts'
 import {
   entryIn,
+  getRemoteTick,
   getSnapshot,
   listedIds,
   listedIn,
@@ -32,6 +45,8 @@ import {
   type List,
 } from './store.ts'
 import { countsIn, inView, missing, viewOf, viewPath, type View } from './view.ts'
+
+const SYNC_ON = import.meta.env.DEV ? loadSync !== null : !!import.meta.env.VITE_CHAT_API_URL
 
 // The most titles one request gives: AniList's page (spec §3F). With more on the list, the page
 // shows the most lately changed, and says so (the plan's D10).
@@ -108,8 +123,11 @@ function copiesIn(client: QueryClient, ids: number[]) {
 export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: boolean }) {
   // Read first: listedIds reads the saved list again while nothing listens to it, so the snapshot
   // below is the list as saved now.
-  const [ids] = useState(() => listedIds().slice(0, PAGE))
+  const [ids, setIds] = useState(() => listedIds().slice(0, PAGE))
   const list = useSyncExternalStore(subscribe, getSnapshot)
+  const remoteTick = getRemoteTick()
+  const [seenRemote, setSeenRemote] = useState(remoteTick)
+  const sync = useSyncExternalStore(subscribeSync, getSyncSnapshot)
   const query = useQuery({ ...listQuery(ids), enabled: ids.length > 0 })
   // The titles AniList's answer left out (see missing): only of an answer that came, never of a
   // failed one (a 500, a refusal), which says nothing about which titles AniList has.
@@ -119,27 +137,73 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
   // The view's titles as it opened, set as the page renders, as App's useOutage does, so a new
   // view's titles come with its address.
   const [taken, setTaken] = useState(() => take(list, ids, view, path))
-  if (taken.path !== path) setTaken(take(list, ids, view, path))
+  let takenReplaced = false
+  if (taken.path !== path) {
+    takenReplaced = true
+    setTaken(take(list, ids, view, path))
+  } else if (!covered && remoteTick !== seenRemote) {
+    takenReplaced = true
+    // A remote sync merge updates the visible titles live once uncovered (preserving local edits
+    // while a card is open over /list and preserving active Undo slots within AniList's 50-item page).
+    setSeenRemote(remoteTick)
+    const keptRemoved: Record<number, Entry> = {}
+    for (const [key, was] of Object.entries(taken.removed)) {
+      const id = Number(key)
+      if (!entryIn(list, id)) keptRemoved[id] = was
+    }
+    const keptIds = Object.keys(keptRemoved)
+      .map(Number)
+      .sort((a, b) => taken.ids.indexOf(a) - taken.ids.indexOf(b))
+      .slice(0, PAGE)
+    const activeIds = listedIn(list).slice(0, Math.max(0, PAGE - keptIds.length))
+    const nextIds = [...activeIds, ...keptIds.filter((id) => !activeIds.includes(id))].slice(
+      0,
+      PAGE,
+    )
+    setIds(nextIds)
+    const nextViewIds = inView(list, activeIds, view)
+    for (const id of keptIds) {
+      if (nextViewIds.includes(id)) continue
+      const prevIdx = taken.ids.indexOf(id)
+      const at = prevIdx < 0 ? nextViewIds.length : Math.min(prevIdx, nextViewIds.length)
+      nextViewIds.splice(at, 0, id)
+    }
+    setTaken({
+      path,
+      ids: nextViewIds,
+      removed: keptRemoved,
+      focus: taken.focus,
+    })
+  }
   // A title on screen taken off the list keeps its place, with an Undo in it, until the view
   // changes or the page is left, with no timer, as WCAG's rule on time limits asks (the plan's
   // D7). Taken off in the card over the page, its Undo takes focus as the card closes (see below).
-  // Noted as the page renders, as for the view, so the Undo comes in the frame the cover goes.
-  const [seen, setSeen] = useState(list)
-  if (seen !== list) {
-    setSeen(list)
-    // Not a title the answer left out: "Remove them" takes those off for good.
-    const gone = taken.ids.filter(
-      (id) => entryIn(seen, id) && !entryIn(list, id) && !left.includes(id),
-    )
-    if (gone.length)
-      setTaken({
-        ...taken,
-        removed: {
-          ...taken.removed,
-          ...Object.fromEntries(gone.map((id) => [id, entryIn(seen, id)!])),
-        },
-        focus: covered ? { id: gone[0] } : taken.focus,
-      })
+  // Track the remoteTick alongside `seen` so a local removal inside a covered card still produces
+  // an Undo slot even if an unrelated remote merge arrived while the card was open.
+  const [seen, setSeen] = useState({ list, tick: remoteTick })
+  if (seen.list !== list) {
+    setSeen({ list, tick: remoteTick })
+    if (!takenReplaced) {
+      const restored = Object.keys(taken.removed)
+        .map(Number)
+        .filter((id) => Boolean(entryIn(list, id)))
+      const gone =
+        remoteTick === seen.tick
+          ? taken.ids.filter(
+              (id) => entryIn(seen.list, id) && !entryIn(list, id) && !left.includes(id),
+            )
+          : []
+      if (restored.length || gone.length) {
+        const removed = { ...taken.removed }
+        for (const id of restored) delete removed[id]
+        for (const id of gone) removed[id] = entryIn(seen.list, id)!
+        setTaken({
+          ...taken,
+          removed,
+          focus: gone.length && covered ? { id: gone[0] } : taken.focus,
+        })
+      }
+    }
   }
   // The card hands focus back to the cover that opened it as it closes (see App), but the cover
   // has gone: its Undo takes it, before App looks, or, with the title put back on the list in the
@@ -250,6 +314,180 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
     flushSync(() => push(to, null))
     jumpTo('ab-trending', event.nativeEvent)
   }
+  // Lazy sync dialog + actions for the Option A Top Sync Strip (never loaded for signed-out guests
+  // until they click "Sync with Google").
+  type SyncMod = Awaited<ReturnType<NonNullable<typeof loadSync>>>
+  const [syncMod, setSyncMod] = useState<SyncMod | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [syncLoadError, setSyncLoadError] = useState<string | null>(null)
+  const [prevSyncSignedIn, setPrevSyncSignedIn] = useState(sync.signedIn)
+  const [focusStatusAfterCrossTab, setFocusStatusAfterCrossTab] = useState(0)
+  const syncTriggerRef = useRef<HTMLButtonElement>(null)
+  const syncStatusRef = useRef<HTMLDivElement>(null)
+  const signOutRef = useRef<HTMLButtonElement>(null)
+  const pendingFocus = useRef<'trigger' | 'status' | null>(null)
+  const mountedRef = useRef(true)
+  const coveredRef = useRef(covered)
+  useLayoutEffect(() => {
+    coveredRef.current = covered
+  }, [covered])
+
+  // Clear stale load-error banner once sync recovers automatically or auth state changes externally.
+  if (
+    syncLoadError &&
+    (sync.status === 'synced' || sync.status === 'syncing' || sync.signedIn !== prevSyncSignedIn)
+  ) {
+    setSyncLoadError(null)
+  }
+  if (sync.signedIn !== prevSyncSignedIn) setPrevSyncSignedIn(sync.signedIn)
+
+  // Clear dialogOpen if another tab signed in or a TitleCard opened over /list so SyncDialog
+  // never spontaneously reopens later; move focus to statusRef when cross-tab sign-in closes it.
+  if (dialogOpen && (sync.signedIn || covered)) {
+    setDialogOpen(false)
+    if (sync.signedIn && !covered) setFocusStatusAfterCrossTab((n) => n + 1)
+  }
+
+  useLayoutEffect(() => {
+    if (focusStatusAfterCrossTab) syncStatusRef.current?.focus({ preventScroll: true })
+  }, [focusStatusAfterCrossTab])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // Announce subsequent sync status/error changes (never initial mount) via the persistent polite
+  // status live region without interrupting typing.
+  const currentSyncCopy = SYNC_ON ? syncCopy(sync, syncLoadError) : ''
+  const [prevSyncCopy, setPrevSyncCopy] = useState(currentSyncCopy)
+  if (SYNC_ON && currentSyncCopy !== prevSyncCopy) {
+    setPrevSyncCopy(currentSyncCopy)
+    setSaid((before) => nextLine(before, currentSyncCopy))
+  }
+
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return
+    if (pendingFocus.current === 'trigger') {
+      if (sync.signedIn) {
+        pendingFocus.current = null
+        return
+      }
+      if (syncTriggerRef.current) {
+        pendingFocus.current = null
+        syncTriggerRef.current.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (syncStatusRef.current) {
+      pendingFocus.current = null
+      syncStatusRef.current.focus({ preventScroll: true })
+    }
+  }, [sync.signedIn, dialogOpen])
+
+  const SYNC_LOAD_ERROR = 'Sync couldn’t load right now. Check your connection and try again.'
+
+  const openSyncDialog = () => {
+    if (!loadSync) return
+    if (syncMod) {
+      setSyncLoadError(null)
+      if (!getSyncSnapshot().signedIn) setDialogOpen(true)
+      return
+    }
+    void loadSync().then(
+      (mod) => {
+        if (!mountedRef.current) return
+        setSyncLoadError(null)
+        setSyncMod(mod)
+        if (!getSyncSnapshot().signedIn) setDialogOpen(true)
+      },
+      () => {
+        if (!mountedRef.current || getSyncSnapshot().signedIn) return
+        setSyncLoadError(SYNC_LOAD_ERROR)
+        setSaid((before) => nextLine(before, SYNC_LOAD_ERROR))
+      },
+    )
+  }
+
+  const handleSyncComplete = (account: Account) => {
+    setDialogOpen(false)
+    pendingFocus.current = 'status'
+    if (syncMod) void syncMod.completeSignIn(account, syncHost)
+  }
+
+  const handleSyncClose = () => {
+    setDialogOpen(false)
+    pendingFocus.current = getSyncSnapshot().signedIn ? 'status' : 'trigger'
+  }
+
+  const handleSyncNow = () => {
+    if (!loadSync) return
+    if (syncMod) {
+      setSyncLoadError(null)
+      if (
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        getSyncSnapshot().status === 'offline'
+      ) {
+        setSaid((before) => nextLine(before, syncCopy(getSyncSnapshot(), null)))
+      }
+      void syncMod.syncNow(syncHost)
+      return
+    }
+    void loadSync().then(
+      (mod) => {
+        if (!mountedRef.current || !getSyncSnapshot().signedIn) return
+        setSyncLoadError(null)
+        setSyncMod(mod)
+        if (
+          typeof navigator !== 'undefined' &&
+          !navigator.onLine &&
+          getSyncSnapshot().status === 'offline'
+        ) {
+          setSaid((before) => nextLine(before, syncCopy(getSyncSnapshot(), null)))
+        }
+        void mod.syncNow(syncHost)
+      },
+      () => {
+        if (!mountedRef.current || !getSyncSnapshot().signedIn) return
+        setSyncLoadError(SYNC_LOAD_ERROR)
+        setSaid((before) => nextLine(before, SYNC_LOAD_ERROR))
+      },
+    )
+  }
+
+  const handleSignOut = () => {
+    if (!loadSync) return
+    cancelSyncBoot()
+    setDialogOpen(false)
+    setSyncLoadError(null)
+    if (syncMod) {
+      pendingFocus.current = 'trigger'
+      void syncMod.signOut(syncHost)
+      return
+    }
+    void loadSync().then(
+      (mod) => {
+        if (mountedRef.current) {
+          setSyncMod(mod)
+          if (document.activeElement === signOutRef.current) pendingFocus.current = 'trigger'
+        }
+        void mod.signOut(syncHost)
+      },
+      () => {
+        if (mountedRef.current && document.activeElement === signOutRef.current)
+          pendingFocus.current = 'trigger'
+        resetSyncLocally()
+      },
+    )
+  }
+
+  const handleSignOutLostFocus = () => {
+    pendingFocus.current = 'trigger'
+  }
+
   return (
     <div className="ab-list">
       <title>My List · AniBeam</title>
@@ -298,17 +536,45 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
             Favorites only
           </a>
         </nav>
+        {SYNC_ON && (
+          <SyncStrip
+            sync={sync}
+            copy={currentSyncCopy}
+            hasLoadError={syncLoadError !== null}
+            coveredRef={coveredRef}
+            triggerRef={syncTriggerRef}
+            statusRef={syncStatusRef}
+            signOutRef={signOutRef}
+            onSignIn={openSyncDialog}
+            onSyncNow={handleSyncNow}
+            onSignOut={handleSignOut}
+            onSignOutLostFocus={handleSignOutLostFocus}
+          />
+        )}
         <p className="ab-list-order">
           Order: <b>Recently changed</b>
         </p>
         {empty && <Empty view={view} older={older} onShowAll={showAll} onTrending={toTrending} />}
       </Strip>
+      {SYNC_ON && dialogOpen && !sync.signedIn && !covered && syncMod && (
+        <SyncDialog
+          loadAccount={syncMod.loadAccount}
+          onComplete={handleSyncComplete}
+          onClose={handleSyncClose}
+        />
+      )}
       <p role="status" className="sr-only">
         {said}
       </p>
       <div className="ab-list-foot">
         {over && <p>Showing your {PAGE} most recent.</p>}
-        <p>Saved in this browser only.</p>
+        <p>
+          {SYNC_ON && sync.signedIn
+            ? !syncLoadError && sync.status === 'synced'
+              ? 'Synced with Google across your devices.'
+              : 'Changes stay saved in this browser until sync catches up.'
+            : 'Saved in this browser only.'}
+        </p>
         {/* Last, under the rest, so nothing moves as it comes with AniList's answer. */}
         {lost.length > 0 && (
           <p className="ab-list-lost">
@@ -320,6 +586,164 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
         )}
       </div>
     </div>
+  )
+}
+
+function syncCopy(sync: SyncSnapshot, loadError: string | null) {
+  if (loadError) return loadError
+  if (sync.status === 'synced') return 'Synced with Google across your devices.'
+  if (sync.status === 'syncing') {
+    return sync.waking
+      ? 'Waking up sync server. This can take up to a minute.'
+      : 'Syncing your list with Google…'
+  }
+  if (sync.status === 'offline' || sync.status === 'error') {
+    return sync.error ?? 'Offline. Changes stay saved here and sync once you’re back online.'
+  }
+  return 'Saved in this browser only. Sign in with Google to sync across devices.'
+}
+
+/**
+ * Action button inside the Top Sync Strip whose unmount cleanup prevents keyboard focus from
+ * dropping to document.body during SYNCING or external cross-tab sign-in/out transitions.
+ */
+function SyncStripButton({
+  buttonRef,
+  className,
+  label,
+  onLostFocus,
+  onClick,
+}: {
+  buttonRef?: RefObject<HTMLButtonElement | null>
+  className: string
+  label: string
+  onLostFocus: (ringShown: boolean) => void
+  onClick: () => void
+}) {
+  const localRef = useRef<HTMLButtonElement>(null)
+  const ref = buttonRef ?? localRef
+  const lostRef = useRef(onLostFocus)
+  useLayoutEffect(() => {
+    lostRef.current = onLostFocus
+  }, [onLostFocus])
+  useLayoutEffect(() => {
+    const self = ref.current
+    return () => {
+      if (!self || document.activeElement !== self) return
+      lostRef.current(self.matches(':focus-visible'))
+    }
+  }, [ref])
+  return (
+    <button ref={ref} type="button" className={className} onClick={onClick}>
+      {label}
+    </button>
+  )
+}
+
+/** Option A Top Sync Strip shown under My List's tabs when sync is enabled in this build. */
+function SyncStrip({
+  sync,
+  copy,
+  hasLoadError,
+  coveredRef,
+  triggerRef,
+  statusRef,
+  signOutRef,
+  onSignIn,
+  onSyncNow,
+  onSignOut,
+  onSignOutLostFocus,
+}: {
+  sync: SyncSnapshot
+  copy: string
+  hasLoadError: boolean
+  coveredRef: RefObject<boolean>
+  triggerRef: RefObject<HTMLButtonElement | null>
+  statusRef: RefObject<HTMLDivElement | null>
+  signOutRef: RefObject<HTMLButtonElement | null>
+  onSignIn: () => void
+  onSyncNow: () => void
+  onSignOut: () => void
+  onSignOutLostFocus: () => void
+}) {
+  const badge = hasLoadError
+    ? { text: 'SYNC PAUSED', cls: 'ab-sync-badge ab-sync-badge-warn' }
+    : sync.status === 'synced'
+      ? { text: 'SYNCED LIVE', cls: 'ab-sync-badge ab-sync-badge-ok' }
+      : sync.status === 'syncing'
+        ? { text: 'SYNCING', cls: 'ab-sync-badge' }
+        : sync.status === 'offline'
+          ? { text: 'OFFLINE', cls: 'ab-sync-badge ab-sync-badge-warn' }
+          : sync.status === 'error'
+            ? { text: 'SYNC PAUSED', cls: 'ab-sync-badge ab-sync-badge-warn' }
+            : { text: 'LOCAL ONLY', cls: 'ab-sync-badge' }
+
+  const actionLabel =
+    sync.status === 'synced'
+      ? 'Sync now'
+      : sync.status === 'offline' || sync.status === 'error'
+        ? 'Try again'
+        : null
+
+  const focusStatus = (ringShown: boolean) => {
+    if (!coveredRef.current) statusRef.current?.focus({ preventScroll: !ringShown })
+  }
+
+  return (
+    <section className="ab-sync-bar" aria-label="Cross-device sync">
+      <div ref={statusRef} className="ab-sync-left" tabIndex={-1}>
+        <span className={badge.cls}>{badge.text}</span>
+        <span>
+          <span className="sr-only">: </span>
+          {copy}
+        </span>
+      </div>
+      <div className="ab-sync-actions">
+        {!sync.signedIn ? (
+          <SyncStripButton
+            key="sign-in"
+            buttonRef={triggerRef}
+            className="ab-btn ab-btn-ink"
+            label="Sync with Google"
+            onLostFocus={(ringShown) => {
+              if (getSyncSnapshot().signedIn) focusStatus(ringShown)
+            }}
+            onClick={onSignIn}
+          />
+        ) : (
+          <>
+            {actionLabel && (
+              <SyncStripButton
+                key="action"
+                className="ab-btn"
+                label={actionLabel}
+                onLostFocus={(ringShown) => {
+                  const snap = getSyncSnapshot()
+                  if (
+                    !snap.signedIn ||
+                    (snap.status !== 'synced' &&
+                      snap.status !== 'offline' &&
+                      snap.status !== 'error')
+                  )
+                    focusStatus(ringShown)
+                }}
+                onClick={onSyncNow}
+              />
+            )}
+            <SyncStripButton
+              key="sign-out"
+              buttonRef={signOutRef}
+              className="ab-btn"
+              label="Sign out"
+              onLostFocus={() => {
+                if (!coveredRef.current && !getSyncSnapshot().signedIn) onSignOutLostFocus()
+              }}
+              onClick={onSignOut}
+            />
+          </>
+        )}
+      </div>
+    </section>
   )
 }
 
