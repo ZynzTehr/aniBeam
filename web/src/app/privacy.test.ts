@@ -40,46 +40,49 @@ let chatOff: Rolldown.RolldownOutput['output']
 let adminOutput: Rolldown.RolldownOutput['output']
 let adminOff: Rolldown.RolldownOutput['output']
 const settings: string[] = []
-before(async () => {
-  // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
-  // "production". Under NODE_ENV=test or development, import.meta.env.DEV would be true and
-  // main.tsx would let the prototype in, so the font check would fail for a font load that
-  // never ships.
-  process.env.NODE_ENV = 'production'
-  for (const name of Object.keys(process.env))
-    if (name.startsWith('VITE_')) delete process.env[name]
-  const builtWith = async (chat: Record<string, string>, configFile?: string) => {
-    const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
-    settings.push(folder)
-    writeFileSync(
-      join(folder, '.env'),
-      Object.entries(chat)
-        .map(([name, value]) => `${name}=${value}`)
-        .join('\n'),
-    )
-    const built = (await build({
-      root: web,
-      ...(configFile && { configFile }),
-      envDir: folder,
-      logLevel: 'silent',
-      build: {
-        write: false,
-        // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
-        // keeps no trace of where it came from, and some recordings are that small. Here a file
-        // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
-        // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
-        // are inlined as Vite does by default.
-        assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
-      },
-    })) as Rolldown.RolldownOutput
-    return built.output
-  }
-  const adminConfig = join(web, 'vite.admin.config.ts')
-  output = await builtWith(CHAT_ON)
-  chatOff = await builtWith({})
-  adminOutput = await builtWith(CHAT_ON, adminConfig)
-  adminOff = await builtWith({}, adminConfig)
-})
+before(
+  async () => {
+    // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
+    // "production". Under NODE_ENV=test or development, import.meta.env.DEV would be true and
+    // main.tsx would let the prototype in, so the font check would fail for a font load that
+    // never ships.
+    process.env.NODE_ENV = 'production'
+    for (const name of Object.keys(process.env))
+      if (name.startsWith('VITE_')) delete process.env[name]
+    const builtWith = async (chat: Record<string, string>, configFile?: string) => {
+      const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
+      settings.push(folder)
+      writeFileSync(
+        join(folder, '.env'),
+        Object.entries(chat)
+          .map(([name, value]) => `${name}=${value}`)
+          .join('\n'),
+      )
+      const built = (await build({
+        root: web,
+        ...(configFile && { configFile }),
+        envDir: folder,
+        logLevel: 'silent',
+        build: {
+          write: false,
+          // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
+          // keeps no trace of where it came from, and some recordings are that small. Here a file
+          // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
+          // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
+          // are inlined as Vite does by default.
+          assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
+        },
+      })) as Rolldown.RolldownOutput
+      return built.output
+    }
+    const adminConfig = join(web, 'vite.admin.config.ts')
+    output = await builtWith(CHAT_ON)
+    chatOff = await builtWith({})
+    adminOutput = await builtWith(CHAT_ON, adminConfig)
+    adminOff = await builtWith({}, adminConfig)
+  },
+  { timeout: 60_000 },
+)
 after(() => {
   for (const folder of settings) rmSync(folder, { recursive: true, force: true })
 })

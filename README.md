@@ -37,6 +37,15 @@ The `.env.example` files list every variable with a comment explaining it. Real 
 
 `npm test` and `npm run test:browser` stop a test after its time limit, and end each test file's process the moment its last test ends, so that a test left waiting can't stall them. Each file's results reach the runner through a pipe, which macOS writes in the background, so a process ended that way could lose the last of them, and a run passed on fewer tests (270 of 303 once). So every test process writes its output at once (`web/scripts/blocking-test-output.ts`), and a reporter fails the run, naming the file, if any test a file queued never reported (`web/scripts/every-test-reported.ts`). A file queues every test as it loads only if it awaits nothing at its top level after its first test, and a test holds every test file to that: a test registered after such an await would never be queued, and could go missing unseen.
 
+## Continuous integration
+
+Two GitHub Actions workflows run on `ubuntu-latest` with Node 24 and read-only repository permissions:
+
+- `.github/workflows/ci.yml` runs on every push to `main` and every pull request targeting `main`. One job installs PostgreSQL 18 binaries and runs `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test`. Four parallel browser shards install PostgreSQL 18 and cached Linux Chrome Headless Shell `156.0.8078.4`, start Vite on port `5173`, and run all `web/e2e/*.e2e.ts` files with `ANILIST=off` so pull requests never hit AniList's live rate limit.
+- `.github/workflows/live-anilist.yml` runs weekly (Mondays at 14:23 UTC) and on manual `workflow_dispatch` to run `web/e2e/live.e2e.ts` against the live AniList GraphQL API without making pull requests depend on upstream availability.
+
+Neither workflow deploys or runs database migrations. Vercel handles web previews and production deploys directly, and Render stays manual so web-only merges do not drop live sockets.
+
 ## Deploying
 
 The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed to keep chat off: the card keeps "Chat about it Soon" until `VITE_CHAT_API_URL`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID` are set there (see [Chat in the web app](#chat-in-the-web-app)). `web/vercel.json` sends only the addresses the app knows to `index.html`: a title's own address, such as `/anime/154587`, `/list` and `/mood`, each also with a last slash (see Title addresses); `/` is `index.html` itself. It also rewrites `/admin` and `/admin/` to `admin.html`, the separate moderation desk page built via `web/vite.admin.config.ts` so normal visitors download zero bytes of admin code. Vercel answers any other address that is no file with the page not found, `web/public/404.html`, and a real 404 status (see Error screens). Case matters, so `/LIST` gets the page not found too, as the live site showed after the merge (2026-12-06). Addresses under `/api` get Vercel's own plain "NOT_FOUND" page instead of ours, still with a 404 status. `npm run dev` and `vite preview` rewrite `/admin` and `/admin/` to `admin.html` (`web/scripts/admin-vite.ts`) and send every other unknown address to the app, which turns one it doesn't know into `/`, so only a unit check (`web/src/app/vercel.test.ts`) can catch a rule that is missing or too wide: it holds the rewrites to `/admin`, `/admin/`, and the addresses `web/src/lib/route.ts` reads, over some 2,000 made-up paths, each rewrite to a source and a destination alone (a `has` or a `missing` would apply it to some requests only), and the file to its rewrites alone.
@@ -104,6 +113,7 @@ This repo is an [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces
 
 ```
 AniBeam/
+├── .github/workflows/       # GitHub Actions CI (ci.yml) and live AniList audit (live-anilist.yml)
 ├── web/                     # Frontend: React + Vite + TypeScript + Tailwind CSS v4
 │   ├── admin.html           # Separate entry page for the /admin Mod Desk (+0 B on normal visits)
 │   ├── e2e/                 # Browser checks (*.e2e.ts) and the Chrome driver they share

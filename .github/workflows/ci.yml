@@ -1,0 +1,198 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  checks:
+    name: Format, lint, typecheck, build, unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install PostgreSQL 18 binaries
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/lib/postgresql/18/bin/initdb ]; then
+            sudo apt-get update
+            if ! apt-cache show postgresql-18 >/dev/null 2>&1; then
+              . /etc/os-release
+              sudo install -d -m 0755 /usr/share/keyrings
+              curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+                | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+              echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+                | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+              sudo apt-get update
+            fi
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-18
+            sudo systemctl stop postgresql || true
+          fi
+          /usr/lib/postgresql/18/bin/initdb --version
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm test
+
+  browser:
+    name: Browser E2E (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install PostgreSQL 18 binaries
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/lib/postgresql/18/bin/initdb ]; then
+            sudo apt-get update
+            if ! apt-cache show postgresql-18 >/dev/null 2>&1; then
+              . /etc/os-release
+              sudo install -d -m 0755 /usr/share/keyrings
+              curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+                | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+              echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+                | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+              sudo apt-get update
+            fi
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-18
+            sudo systemctl stop postgresql || true
+          fi
+          /usr/lib/postgresql/18/bin/initdb --version
+
+      - name: Cache Chrome Headless Shell
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anibeam-chrome/156.0.8078.4
+          key: chrome-headless-shell-${{ runner.os }}-156.0.8078.4
+
+      - name: Install Chrome Headless Shell
+        env:
+          CHROME_VERSION: '156.0.8078.4'
+        run: |
+          set -euo pipefail
+          CHROME_DIR="$HOME/.cache/anibeam-chrome/$CHROME_VERSION"
+          SHELL_BIN="$CHROME_DIR/chrome-headless-shell-linux64/chrome-headless-shell"
+          if [ ! -x "$SHELL_BIN" ]; then
+            mkdir -p "$CHROME_DIR"
+            curl -fsSL \
+              "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip" \
+              -o "$RUNNER_TEMP/chrome-headless-shell.zip"
+            unzip -q -o "$RUNNER_TEMP/chrome-headless-shell.zip" -d "$CHROME_DIR"
+            rm -f "$RUNNER_TEMP/chrome-headless-shell.zip"
+            chmod +x "$SHELL_BIN"
+          fi
+          WRAPPER="$RUNNER_TEMP/chrome-headless-shell-wrapper.sh"
+          printf '#!/usr/bin/env bash\nset -euo pipefail\nexec "%s" --no-sandbox --disable-dev-shm-usage "$@"\n' "$SHELL_BIN" >"$WRAPPER"
+          chmod +x "$WRAPPER"
+          "$WRAPPER" --version
+          echo "CHROME_BIN=$WRAPPER" >>"$GITHUB_ENV"
+
+      - name: Run browser checks
+        working-directory: web
+        env:
+          ANILIST: 'off'
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: '4'
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          shopt -s nullglob
+          ALL_FILES=(e2e/*.e2e.ts)
+          FILES=()
+          for i in "${!ALL_FILES[@]}"; do
+            if (( (i % SHARD_TOTAL) + 1 == SHARD_INDEX )); then
+              FILES+=("${ALL_FILES[$i]}")
+            fi
+          done
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No browser test files matched shard $SHARD_INDEX of $SHARD_TOTAL" >&2
+            exit 1
+          fi
+          printf 'Running %d browser test files (shard %s/%s):\n' "${#FILES[@]}" "$SHARD_INDEX" "$SHARD_TOTAL"
+          printf '  %s\n' "${FILES[@]}"
+
+          node ../node_modules/vite/bin/vite.js --port 5173 --strictPort >"$RUNNER_TEMP/vite.log" 2>&1 &
+          VITE_PID=$!
+          trap 'kill "$VITE_PID" 2>/dev/null || true; wait "$VITE_PID" 2>/dev/null || true' EXIT
+
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:5173/ >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$VITE_PID" 2>/dev/null; then
+              echo "Vite exited early:" >&2
+              cat "$RUNNER_TEMP/vite.log" >&2
+              exit 1
+            fi
+            sleep 0.5
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Vite did not become ready within 30s:" >&2
+            cat "$RUNNER_TEMP/vite.log" >&2
+            exit 1
+          fi
+
+          node --import ./scripts/blocking-test-output.ts \
+            --test \
+            --test-concurrency=2 \
+            --test-timeout=600000 \
+            --test-force-exit \
+            --test-reporter=spec \
+            --test-reporter-destination=stdout \
+            --test-reporter=./scripts/every-test-reported.ts \
+            --test-reporter-destination=stderr \
+            "${FILES[@]}"
