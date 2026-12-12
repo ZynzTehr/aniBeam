@@ -112,6 +112,9 @@ test('the built production entry answers /health, has no demo page, and acks a s
   const demo = await fetch(`${address}/demo`)
   assert.equal(demo.status, 404)
   assert.deepEqual(await demo.json(), { error: 'not-found' })
+  const listUnauth = await fetch(`${address}/me/list`)
+  assert.equal(listUnauth.status, 401)
+  assert.deepEqual(await listUnauth.json(), { error: 'sign-in-required' })
   const socket = client(t, address)
   await within(connected(socket), 'connected')
   assert.deepEqual(await ask(socket, 'join', { roomKey: 'anime:154587:ep:5' }), { ok: true })
@@ -153,4 +156,29 @@ test('the built dev entry carries a message from one client to another in under 
   assert.ok(took < 1000, `rei got it after ${took} ms`)
   assert.deepEqual(answer, { ok: true, message })
   assert.equal(message.handle, 'aki')
+
+  // Built dev entry also serves /me/list, /me/list/sync, and live list:subscribe -> list:update.
+  assert.deepEqual(await ask(aki, 'list:subscribe'), { ok: true })
+  const listUpdate = next<{ items: Record<string, unknown> }>(aki, 'list:update')
+  const synced = await fetch(`${address}/me/list/sync`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer dev:aki', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      items: { '154587': { status: 'SAVED', favorite: true, updatedAt: 1797000000000 } },
+    }),
+  })
+  assert.equal(synced.status, 200, output())
+  assert.deepEqual(await synced.json(), {
+    items: { '154587': { status: 'SAVED', favorite: true, updatedAt: 1797000000000 } },
+  })
+  assert.deepEqual(await listUpdate, {
+    items: { '154587': { status: 'SAVED', favorite: true, updatedAt: 1797000000000 } },
+  })
+  const fetched = await fetch(`${address}/me/list`, {
+    headers: { authorization: 'Bearer dev:aki' },
+  })
+  assert.equal(fetched.status, 200, output())
+  assert.deepEqual(await fetched.json(), {
+    items: { '154587': { status: 'SAVED', favorite: true, updatedAt: 1797000000000 } },
+  })
 })

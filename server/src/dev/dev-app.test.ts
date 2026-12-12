@@ -51,7 +51,7 @@ test('the counts count each connection refused too-many-connections', async (t) 
   assert.deepEqual(await counts(built), { refusedConnections: 1, refusedRequests: 0 })
 })
 
-test("its REST limits are looser than the real server's: a 301st history request is answered", async (t) => {
+test("its REST limits are looser than the real server's: a 301st history request and 121st list request are answered, and /me/list 429s increment counts", async (t) => {
   // As the real server's limits are tested (routes/limits.test.ts), on a clock that stands still.
   const built = app(t, { now: () => 0 })
   const statuses = new Set<number>()
@@ -60,6 +60,35 @@ test("its REST limits are looser than the real server's: a 301st history request
       (await built.inject({ method: 'GET', url: '/rooms/anime:2:all/messages' })).statusCode,
     )
   assert.deepEqual([...statuses], [200])
+
+  const listHeaders = { authorization: 'Bearer dev:listlimit' }
+  for (let i = 0; i < 121; i++) {
+    const res =
+      i === 0
+        ? await built.inject({
+            method: 'POST',
+            url: '/me/list/sync',
+            headers: listHeaders,
+            payload: { items: { '154587': { status: 'SAVED', favorite: true, updatedAt: 100 } } },
+          })
+        : await built.inject({ method: 'GET', url: '/me/list', headers: listHeaders })
+    assert.equal(res.statusCode, 200, String(i))
+  }
+
+  // Tightened list limit increments /demo/test/counts on 429.
+  const tight = app(t, {
+    now: () => 0,
+    restLimits: { ...DEMO_REST_LIMITS, list: { limit: 1, windowMs: 60_000 } },
+  })
+  assert.equal(
+    (await tight.inject({ method: 'GET', url: '/me/list', headers: listHeaders })).statusCode,
+    200,
+  )
+  assert.equal(
+    (await tight.inject({ method: 'GET', url: '/me/list', headers: listHeaders })).statusCode,
+    429,
+  )
+  assert.deepEqual(await counts(tight), { refusedConnections: 0, refusedRequests: 1 })
 })
 
 test("another website's page can't call the routes under /demo/test/, and the web dev server's can", async (t) => {
@@ -107,6 +136,15 @@ test('with DEMO_FIREBASE_PROJECT_ID set, the dev sign-in is refused bad-token, o
   })
   const refused = await real.inject({ method: 'GET', url: '/me', headers: asDev })
   assert.deepEqual([refused.statusCode, refused.json()], [401, { error: 'bad-token' }])
+  const refusedList = await real.inject({ method: 'GET', url: '/me/list', headers: asDev })
+  assert.deepEqual([refusedList.statusCode, refusedList.json()], [401, { error: 'bad-token' }])
+  const refusedSync = await real.inject({
+    method: 'POST',
+    url: '/me/list/sync',
+    headers: asDev,
+    payload: { items: { '1': { status: 'SAVED', favorite: false, updatedAt: 1 } } },
+  })
+  assert.deepEqual([refusedSync.statusCode, refusedSync.json()], [401, { error: 'bad-token' }])
   const realAddress = await listen(t, real)
   await assert.rejects(
     within(

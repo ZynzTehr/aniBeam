@@ -118,7 +118,7 @@ test('every bad setting is named at once, one per line', () => {
 })
 
 test("the dev entry's REST limits are D18's 100 times over, over the same windows", () => {
-  for (const name of ['handle', 'handlePerIp', 'me', 'history', 'admin'] as const)
+  for (const name of ['handle', 'handlePerIp', 'me', 'history', 'admin', 'list'] as const)
     assert.deepEqual(DEMO_REST_LIMITS[name], {
       limit: REST_LIMITS[name].limit * 100,
       windowMs: REST_LIMITS[name].windowMs,

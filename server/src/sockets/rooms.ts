@@ -5,7 +5,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import { acked } from './acked.ts'
 import type { ChatSocket } from './sockets.ts'
 
-/** The most rooms one socket may be in at once (D12), its own room left out. */
+/** The most chat rooms (`anime:...`) one socket may be in at once (D12), excluding its own id room and private `sync:<uid>`. */
 export const MAX_ROOMS = 5
 
 /** Listens for join and leave on `socket`. */
@@ -18,8 +18,9 @@ export function roomEvents(socket: ChatSocket, log: FastifyBaseLogger) {
       const parsed = roomPayloadSchema.safeParse(payload)
       if (!parsed.success) return { error: 'invalid' satisfies ErrorCode }
       const { roomKey } = parsed.data
-      // Socket.IO puts each socket in a room of its own id, which isn't one of these.
-      if (!socket.rooms.has(roomKey) && socket.rooms.size - 1 >= MAX_ROOMS)
+      // Count only chat rooms (`anime:...`), never Socket.IO's own id room or private `sync:<uid>`.
+      const chatRooms = [...socket.rooms].filter((room) => room.startsWith('anime:')).length
+      if (!socket.rooms.has(roomKey) && chatRooms >= MAX_ROOMS)
         return { error: 'too-many-rooms' satisfies ErrorCode }
       await socket.join(roomKey)
       return { ok: true }

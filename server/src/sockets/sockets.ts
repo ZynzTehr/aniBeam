@@ -12,6 +12,7 @@ import { connectionCap } from '../moderation/connections.ts'
 import { rateLimit } from '../moderation/rate-limit.ts'
 import { REPORT_LIMIT } from '../moderation/reports.ts'
 import { endAtExpiry, endOf, type Timers } from './expiry.ts'
+import { listEvents } from './list.ts'
 import { messageEvents, SEND_LIMIT } from './messages.ts'
 import { reportEvents } from './reports.ts'
 import { roomEvents } from './rooms.ts'
@@ -57,8 +58,9 @@ export const MAX_PACKET = 16 * 1024
  * Attaches Socket.IO to `app`'s HTTP server, as app.io. `allows` is the CORS hook's check of an
  * origin (cors.ts), so that sockets take the same websites' pages as REST. `verify` checks the
  * sign-in tokens, as it does for REST; without one, every token is refused. `db` is where
- * message:send saves messages and message:report records reports; without one, as for the
- * routes that read it, sockets may join and leave rooms but have neither event. `serveClient`
+ * message:send saves messages, message:report records reports, and list:subscribe/list:unsubscribe
+ * live alongside synced lists; without one, as for the routes that read it, sockets may join and
+ * leave chat rooms but have none of those events. `serveClient`
  * serves Socket.IO's browser file at /socket.io/socket.io.min.js, for the dev entry's page.
  * `now` is the clock the limits read, in ms. `maxConnectionsPerIp` is the most connections one
  * IP address may have open at once, the address read by app.clientIp (client-ip.ts), and
@@ -158,6 +160,7 @@ export function sockets(
     endAtExpiry(socket, timers)
     roomEvents(socket, app.log)
     if (db) {
+      listEvents(socket, app.log, timers)
       messageEvents(socket, db, app.log, sends, timers)
       // A report is a transaction, on a connection of the pool's own.
       reportEvents(socket, io, db.$client, app.log, reports, timers)

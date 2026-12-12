@@ -22,6 +22,7 @@ export const DEMO_REST_LIMITS: RestLimits = {
   me: { ...REST_LIMITS.me, limit: REST_LIMITS.me.limit * 100 },
   history: { ...REST_LIMITS.history, limit: REST_LIMITS.history.limit * 100 },
   admin: { ...REST_LIMITS.admin, limit: REST_LIMITS.admin.limit * 100 },
+  list: { ...REST_LIMITS.list, limit: REST_LIMITS.list.limit * 100 },
 }
 
 export interface DemoSettings {

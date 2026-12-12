@@ -11,6 +11,7 @@ import { MAX_CONNECTIONS_PER_IP, REFUSAL_GRACE_MS } from './moderation/connectio
 import { REST_LIMITS, restLimits, type RestLimits } from './moderation/rest-limits.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { historyRoutes } from './routes/history.ts'
+import { listRoutes } from './routes/list.ts'
 import { meRoutes } from './routes/me.ts'
 import { REAL_TIMERS, type Timers } from './sockets/expiry.ts'
 import { sockets, type Transport } from './sockets/sockets.ts'
@@ -185,6 +186,7 @@ export function buildApp(
     historyRoutes(app, db, limits)
     if (options.verify) {
       meRoutes(app, db, options.verify, limits)
+      listRoutes(app, options.pool!, db, options.verify, limits)
       adminRoutes(app, options.pool!, db, options.verify, limits, options.adminOwnerUids ?? [])
     }
   }

@@ -8,8 +8,10 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -122,5 +124,23 @@ export const adminActions = pgTable(
     index('admin_actions_target_message_id_idx')
       .on(t.targetMessageId)
       .where(sql`${t.targetMessageId} is not null`),
+  ],
+)
+
+export const listItems = pgTable(
+  'list_items',
+  {
+    authUid: text('auth_uid').notNull(),
+    animeId: integer('anime_id').notNull(),
+    status: text('status').notNull(),
+    favorite: boolean('favorite').notNull().default(false),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+    deleted: boolean('deleted').notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ name: 'list_items_pkey', columns: [t.authUid, t.animeId] }),
+    check('list_items_anime_id_check', sql`${t.animeId} between 1 and 999999999`),
+    check('list_items_status_check', sql`${t.status} in ('SAVED', 'WANT')`),
+    check('list_items_updated_at_check', sql`${t.updatedAt} between 0 and 9007199254740991`),
   ],
 )

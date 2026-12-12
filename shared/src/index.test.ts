@@ -3,13 +3,19 @@ import { globSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import * as shared from '@anibeam/shared'
 
-test('the package exports the room, message and report schemas and the error codes', () => {
+test('the package exports the room, message, report, admin and list sync schemas and the error codes', () => {
   assert.deepEqual(Object.keys(shared).sort(), [
     'ADMIN_ACTIONS',
+    'ANIME_ID_KEY',
     'ERROR_CODES',
+    'LIST_STATUSES',
+    'LIST_SYNC_MAX_BATCH',
+    'LIST_SYNC_MAX_ROWS',
     'REPORT_REASONS',
     'adminBanSchema',
     'adminRoleSchema',
+    'listEntrySchema',
+    'listSyncPayloadSchema',
     'messageReportSchema',
     'messageSendSchema',
     'roomKeySchema',
