@@ -104,6 +104,28 @@ const signInChunks = (built: Rolldown.RolldownOutput['output']) =>
     (file): file is Rolldown.OutputChunk =>
       file.type === 'chunk' && file.moduleIds.some(fromSignIn),
   )
+// Phase 8 cross-device My List sync: its pure-JS engine chunk (features/sync/sync.ts), its
+// stylesheet loader (features/sync/sheet.ts -> sync.css), and socket.io-client shared lazily
+// between chat and sync (never in everyVisit and never in chatOff).
+const SYNC_FILE = 'src/features/sync/sync.ts'
+const SYNC_SHEET_FILE = 'src/features/sync/sheet.ts'
+const syncChunks = (built: Rolldown.RolldownOutput['output']) =>
+  built.filter(
+    (file): file is Rolldown.OutputChunk =>
+      file.type === 'chunk' && file.moduleIds.map(fromWeb).includes(SYNC_FILE),
+  )
+const syncSheetChunks = (built: Rolldown.RolldownOutput['output']) =>
+  built.filter(
+    (file): file is Rolldown.OutputChunk =>
+      file.type === 'chunk' && file.moduleIds.map(fromWeb).includes(SYNC_SHEET_FILE),
+  )
+const fromSocket = (id: string) =>
+  /[/\\]node_modules[/\\](socket\.io-|engine\.io-|@socket\.io)[/\\]/.test(id)
+const socketChunks = (built: Rolldown.RolldownOutput['output']) =>
+  built.filter(
+    (file): file is Rolldown.OutputChunk =>
+      file.type === 'chunk' && file.moduleIds.some(fromSocket),
+  )
 // A stylesheet a chunk brings in, which Vite notes on the chunk: as Vite brings one in, or by its
 // name, as the chat's file does its own (see features/chat/chat.ts).
 const cssOf = (chunk: Rolldown.OutputChunk) => [
@@ -289,16 +311,17 @@ const CANARIES = {
   'line-through': 'scripts/refresh-samples.ts',
   grayscale: 'src/features/chat/ChatScene.tsx',
   'subpixel-antialiased': 'src/features/signin/firebase.ts',
+  'slashed-zero': 'src/features/sync/SyncDialog.tsx',
   'diagonal-fractions': 'src/admin/main.ts',
 }
 
-// The production stylesheet, as text: the site's own, which every visit loads, without the chat's,
-// which comes with the chat's code (see chatChunks).
+// The production stylesheet, as text: the site's own, which every visit loads, without chat's or
+// sync's stylesheets, which load only with chat or My List.
 const productionCss = () => {
-  const chats = new Set(chatChunks(output).flatMap(cssOf))
+  const lazyCss = new Set([...chatChunks(output), ...syncSheetChunks(output)].flatMap(cssOf))
   return output
     .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
-    .filter((file) => !chats.has(file.fileName))
+    .filter((file) => !lazyCss.has(file.fileName))
     .map((file) => (file.type === 'asset' ? Buffer.from(file.source).toString('utf8') : ''))
     .join('\n')
 }
@@ -346,13 +369,15 @@ test("the production stylesheet is made from the app's own code, not its tests o
 const SITE_CSS = '76efc72039d3df2da094bc92ef9abca825442efe6cc856a335f15f67829d14e3'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
-  const sha256 = (built: Rolldown.RolldownOutput['output']) =>
-    built
+  const sha256 = (built: Rolldown.RolldownOutput['output']) => {
+    const lazyCss = new Set([...chatChunks(built), ...syncSheetChunks(built)].flatMap(cssOf))
+    return built
       .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
-      .filter((file) => !chatChunks(built).flatMap(cssOf).includes(file.fileName))
+      .filter((file) => !lazyCss.has(file.fileName))
       .map((file) =>
         file.type === 'asset' ? createHash('sha256').update(file.source).digest('hex') : '',
       )
+  }
   assert.deepEqual(
     { on: sha256(output), off: sha256(chatOff) },
     { on: [SITE_CSS], off: [SITE_CSS] },
@@ -474,11 +499,11 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
     'the <noscript> should be in the body, before #root',
   )
   assert.match(inside, /<h1>AniBeam needs JavaScript\.<\/h1>/)
-  // The page links the site's own stylesheet, and only it: the chat's comes with the chat's code.
-  const chats = new Set(chatChunks(output).flatMap(cssOf))
+  // The page links the site's own stylesheet, and only it: chat's and sync's load lazily.
+  const lazyCss = new Set([...chatChunks(output), ...syncSheetChunks(output)].flatMap(cssOf))
   const site = output
     .filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'))
-    .filter((file) => !chats.has(file.fileName))
+    .filter((file) => !lazyCss.has(file.fileName))
     .map((file) => `/${file.fileName}`)
   const linked = [...html.matchAll(/<link\b[^>]*>/g)]
     .map(([tag]) => tag)
@@ -1038,15 +1063,28 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // 25,264 B ceiling), and the admin page 35,155 B (592 B more, so 35,200 B). The JS every visit
 // loads (95,790 B), site CSS (13,390 B, SITE_CSS SHA-256), chat CSS (4,040 B), and admin CSS
 // (2,108 B) are completely unchanged (+0 B).
+// Then Phase 8 PR 2 (cross-device My List sync UI, user sign-off 2026-12-11, Option A Top Sync
+// Strip on /list + handle-free SyncDialog + pure-JS lazy sync engine + lazy sync.css + Round 1 to
+// Round 4 review hardening): `SITE_CSS` (13,390 B, identical SHA-256), chat CSS (4,040 B), sign-in
+// (25,110 B), samples (14,350 B), mood scoring (955 B), and /admin + /admin CSS are all unchanged
+// (+0 B). Because both chat and sync import socket.io-client, Rolldown extracts socket.io-client
+// into one shared lazy chunk (11,574 B, budget 11,650 B; chat drops from 25,030 B to 13,767 B,
+// budget 13,850 B) and hoists its 381 B rolldown-runtime helper out of index.js into everyVisit,
+// taking every-visit JS from 95,790 B to 96,549 B (budget 96,600 B; chat-off is 95,709 B). My
+// List's lazy page is 4,967 B (budget 5,000 B), the lazy sync engine + stylesheet loader are
+// 3,688 B (budget 3,700 B), and sync.css is 882 B (budget 900 B).
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 95_800,
+  'the JS every visit loads': 96_600,
   'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
-  'My List’s page': 2_500,
+  'My List’s page': 5_000,
   'the mood scoring': 1_500,
-  'the chat': 25_050,
+  'the chat': 13_850,
   'the chat’s CSS': 4_050,
+  'the socket client': 11_650,
+  'the sync': 3_700,
+  'the sync’s CSS': 900,
   'the sign-in': 25_150,
   'the shatter': 6_050,
   'the admin page': 35_200,
@@ -1114,6 +1152,9 @@ test('the production bundle stays within its byte budget', () => {
     'the mood scoring': 0,
     'the chat': 0,
     'the chat’s CSS': 0,
+    'the socket client': 0,
+    'the sync': 0,
+    'the sync’s CSS': 0,
     'the sign-in': 0,
     'the shatter': 0,
     'the admin page': 0,
@@ -1159,19 +1200,17 @@ test('the production bundle stays within its byte budget', () => {
     [{ everyVisit: false, samples: false, css: 1 }],
     `the chat must be one file of its own, loaded only when needed, with its stylesheet: ${CHAT}`,
   )
-  // The sign-in is loaded only as chat's sheet asks for it, never with every visit nor in chat's
-  // own file, and all of Firebase in one file of its own, with no stylesheet: one of its own would
-  // be a file every sign-in waits for, weighed with the site's CSS (fixed choice 39).
-  const signIn = signInChunks(output)
+  // The shared socket.io-client chunk is loaded lazily only by chat or signed-in sync, never with
+  // every visit and never in chat-off builds.
+  const socket = socketChunks(output)
   assert.deepEqual(
-    signIn.map((chunk) => ({
+    socket.map((chunk) => ({
       everyVisit: loaded.has(chunk.fileName),
       chat: chat.includes(chunk),
       samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
       css: cssOf(chunk).length,
-      file: chunk.moduleIds.map(fromWeb).includes(SIGN_IN_FILE),
-      'loaded by chat': chat.some((file) => file.dynamicImports.includes(chunk.fileName)),
       'imported by chat': chat.some((file) => file.imports.includes(chunk.fileName)),
+      'imported by list': page.some((file) => file.imports.includes(chunk.fileName)),
     })),
     [
       {
@@ -1179,12 +1218,102 @@ test('the production bundle stays within its byte budget', () => {
         chat: false,
         samples: false,
         css: 0,
+        'imported by chat': true,
+        'imported by list': false,
+      },
+    ],
+    'socket.io-client must be one lazy shared chunk outside everyVisit and My List',
+  )
+  // Phase 8 cross-device My List sync: pure-JS engine loaded lazily only when signed in (or when
+  // clicking "Sync with Google"), plus its stylesheet loader awaited by My List's page.
+  const sync = syncChunks(output)
+  const syncSheet = syncSheetChunks(output)
+  assert.deepEqual(
+    sync.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      chat: chat.includes(chunk),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+      'imports socket': socket.some((file) => chunk.imports.includes(file.fileName)),
+      'imported by list': page.some((file) => file.imports.includes(chunk.fileName)),
+    })),
+    [
+      {
+        everyVisit: false,
+        chat: false,
+        samples: false,
+        css: 0,
+        'imports socket': true,
+        'imported by list': false,
+      },
+    ],
+    `the sync engine must be one lazy chunk outside everyVisit and My List: ${SYNC_FILE}`,
+  )
+  assert.deepEqual(
+    syncSheet.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      css: cssOf(chunk).length,
+      'loaded by list': page.some((file) => file.dynamicImports.includes(chunk.fileName)),
+    })),
+    [{ everyVisit: false, css: 1, 'loaded by list': true }],
+    `the sync stylesheet loader must be one lazy chunk loaded by My List: ${SYNC_SHEET_FILE}`,
+  )
+  // Directory-wide sync isolation: no runtime sync logic (api.ts, engine.ts, sync.ts, sheet.ts,
+  // SyncDialog.tsx) may ever leak into everyVisit or unrelated lazy chunks.
+  const leakedSync = chunks.flatMap((chunk) => {
+    const allowed = loaded.has(chunk.fileName)
+      ? ['src/features/sync/types.ts']
+      : page.includes(chunk)
+        ? ['src/features/sync/SyncDialog.tsx']
+        : sync.includes(chunk)
+          ? ['src/features/sync/api.ts', 'src/features/sync/engine.ts', 'src/features/sync/sync.ts']
+          : syncSheet.includes(chunk)
+            ? ['src/features/sync/sheet.ts']
+            : []
+    return chunk.moduleIds
+      .map(fromWeb)
+      .filter(
+        (id) =>
+          id.startsWith('src/features/sync/') &&
+          !(syncSheet.includes(chunk) && id.includes('sync.css?')) &&
+          !allowed.includes(id),
+      )
+      .map((id) => `${chunk.fileName}: ${id}`)
+  })
+  assert.deepEqual(leakedSync, [], 'sync modules leaked into unexpected chunks')
+  // The sign-in is loaded only as chat's sheet or sync asks for it, never with every visit nor in
+  // chat's or sync's own file, and all of Firebase in one file of its own, with no stylesheet.
+  const signIn = signInChunks(output)
+  assert.deepEqual(
+    signIn.map((chunk) => ({
+      everyVisit: loaded.has(chunk.fileName),
+      chat: chat.includes(chunk),
+      sync: sync.includes(chunk),
+      samples: chunk.moduleIds.map(fromWeb).includes('src/features/anime/samples.ts'),
+      css: cssOf(chunk).length,
+      file: chunk.moduleIds.map(fromWeb).includes(SIGN_IN_FILE),
+      'loaded by chat': chat.some((file) => file.dynamicImports.includes(chunk.fileName)),
+      'imported by chat': chat.some((file) => file.imports.includes(chunk.fileName)),
+      'loaded by sync': sync.some((file) => file.dynamicImports.includes(chunk.fileName)),
+      'imported by sync': sync.some((file) => file.imports.includes(chunk.fileName)),
+      'imported by list': page.some((file) => file.imports.includes(chunk.fileName)),
+    })),
+    [
+      {
+        everyVisit: false,
+        chat: false,
+        sync: false,
+        samples: false,
+        css: 0,
         file: true,
         'loaded by chat': true,
         'imported by chat': false,
+        'loaded by sync': true,
+        'imported by sync': false,
+        'imported by list': false,
       },
     ],
-    `the sign-in must be one file of its own, Firebase in it, loaded by chat's when asked for, with no stylesheet: ${SIGN_IN}`,
+    `the sign-in must be one file of its own, Firebase in it, loaded lazily by chat and sync, with no stylesheet: ${SIGN_IN}`,
   )
   // The shatter loads once the page has loaded, never with every visit, in a file of its own, which
   // holds none of the samples, with no stylesheet: its shards' look is written in its code, and
@@ -1210,6 +1339,7 @@ test('the production bundle stays within its byte budget', () => {
     `the shatter must be one file of its own, loaded only when needed, with no stylesheet: ${SHATTER}`,
   )
   const chatCss = cssOf(chat[0])
+  const syncCss = cssOf(syncSheet[0])
   for (const file of output) {
     if (file.type === 'chunk')
       sizes[
@@ -1221,13 +1351,23 @@ test('the production bundle stays within its byte budget', () => {
               ? 'the mood scoring'
               : chat.includes(file)
                 ? 'the chat'
-                : signIn.includes(file)
-                  ? 'the sign-in'
-                  : shatter.includes(file)
-                    ? 'the shatter'
-                    : 'the JS loaded only when needed'
+                : socket.includes(file)
+                  ? 'the socket client'
+                  : sync.includes(file) || syncSheet.includes(file)
+                    ? 'the sync'
+                    : signIn.includes(file)
+                      ? 'the sign-in'
+                      : shatter.includes(file)
+                        ? 'the shatter'
+                        : 'the JS loaded only when needed'
       ] += brotli(
-        loaded.has(file.fileName) || chat.includes(file) || shatter.includes(file)
+        loaded.has(file.fileName) ||
+          chat.includes(file) ||
+          socket.includes(file) ||
+          sync.includes(file) ||
+          syncSheet.includes(file) ||
+          page.includes(file) ||
+          shatter.includes(file)
           ? namesAlike(file.code, output)
           : file.code,
       )
@@ -1235,9 +1375,11 @@ test('the production bundle stays within its byte budget', () => {
       sizes[
         chatCss.includes(file.fileName)
           ? 'the chat’s CSS'
-          : file.fileName.endsWith('.css')
-            ? 'the CSS'
-            : 'every other file'
+          : syncCss.includes(file.fileName)
+            ? 'the sync’s CSS'
+            : file.fileName.endsWith('.css')
+              ? 'the CSS'
+              : 'every other file'
       ] += brotli(file.source)
   }
   for (const file of adminOutput) {
@@ -1257,6 +1399,9 @@ test('the production bundle stays within its byte budget', () => {
       sizes['every other file'] > 200 &&
       sizes['the chat'] > 200 &&
       sizes['the chat’s CSS'] > 200 &&
+      sizes['the socket client'] > 5_000 &&
+      sizes['the sync'] > 1_000 &&
+      sizes['the sync’s CSS'] > 200 &&
       sizes['the sign-in'] > 20_000 &&
       sizes['the shatter'] > 1_000 &&
       sizes['the admin page'] > 20_000 &&
@@ -1310,27 +1455,47 @@ test('the production bundle stays within its byte budget', () => {
 // The chat server's address is chat's own file's alone (see features/chat/address.ts): the code
 // every visit loads needs only whether chat is on, so the address there would weigh on every
 // visit, by its length, for nothing, and the stand-in's length would decide what is weighed.
-test("the code every visit loads holds no part of the chat server's address, which chat's own file holds", () => {
+test("the code every visit loads holds no part of the chat server's address, which chat's and sync's lazy files hold", () => {
   const host = new URL(CHAT_ADDRESS).host
   const holding = (chunks: Rolldown.OutputChunk[]) =>
     chunks.filter((chunk) => chunk.code.includes(host)).map((chunk) => chunk.fileName)
   assert.deepEqual(
-    { 'every visit': holding(everyVisit(output)), chat: holding(chatChunks(output)).length },
-    { 'every visit': [], chat: 1 },
+    {
+      'every visit': holding(everyVisit(output)),
+      chat: holding(chatChunks(output)).length,
+      sync: holding(syncChunks(output)).length,
+    },
+    { 'every visit': [], chat: 1, sync: 1 },
   )
 })
 
-// Chat's switch (the plan's fixed choices 1 and 3): a build has chat only with its address set as
-// it builds. Without one, as the site ships until chat goes live, it holds no file of chat's, no
+// Chat's switch (the plan's fixed choices 1 and 3): a build has chat and sync only with its
+// address set as it builds. Without one, it holds no chat, sync, socket, or sign-in files, no
 // stylesheet but the site's own, and the title card says "Chat about it Soon" as the intro says
-// chat is coming soon; with the stand-in address, the chat's file and its stylesheet are there,
-// and neither Soon. Read from the code itself, in either quote the minifier may write.
-test('built with no chat address there is no chat file nor sign-in file and the card says “Chat about it Soon”; with the stand-in address, both files are there', () => {
+// chat is coming soon; with the stand-in address, chat, sync, socket, and sign-in files and their
+// stylesheets are there, and neither Soon.
+test('built with no chat address there is no chat, sync, socket, or sign-in file and the card says “Chat about it Soon”; with the stand-in address, all lazy files are there', () => {
   const read = (built: Rolldown.RolldownOutput['output']) => {
     const code = built.map((file) => (file.type === 'chunk' ? file.code : '')).join('\n')
     return {
       'chat files': chatChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
+      'sync files': syncChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
+      'sync sheet files': syncSheetChunks(built).map((chunk) =>
+        fromWeb(chunk.facadeModuleId ?? ''),
+      ),
+      'socket files': socketChunks(built).length,
       'sign-in files': signInChunks(built).map((chunk) => fromWeb(chunk.facadeModuleId ?? '')),
+      'sync runtime modules': built
+        .filter((file): file is Rolldown.OutputChunk => file.type === 'chunk')
+        .flatMap((chunk) => chunk.moduleIds.map(fromWeb))
+        .filter(
+          (id) =>
+            id.startsWith('src/features/sync/') &&
+            id !== 'src/features/sync/types.ts' &&
+            id !== 'src/features/sync/SyncDialog.tsx',
+        ).length,
+      'Sync with Google UI': code.includes('Sync with Google'),
+      'Sync My List UI': code.includes('Sync My List'),
       stylesheets: built.filter((file) => file.fileName.endsWith('.css')).length,
       'Chat about it Soon': /Chat about it ["'`][^]{0,40}["'`]Soon["'`]/.test(code),
       'Coming soon: chat': code.includes('Coming soon: chat'),
@@ -1338,15 +1503,27 @@ test('built with no chat address there is no chat file nor sign-in file and the 
   }
   assert.deepEqual(read(chatOff), {
     'chat files': [],
+    'sync files': [],
+    'sync sheet files': [],
+    'socket files': 0,
     'sign-in files': [],
+    'sync runtime modules': 0,
+    'Sync with Google UI': false,
+    'Sync My List UI': false,
     stylesheets: 1,
     'Chat about it Soon': true,
     'Coming soon: chat': true,
   })
   assert.deepEqual(read(output), {
     'chat files': ['src/features/chat/chat.ts'],
+    'sync files': [SYNC_FILE],
+    'sync sheet files': [SYNC_SHEET_FILE],
+    'socket files': 1,
     'sign-in files': [SIGN_IN_FILE],
-    stylesheets: 2,
+    'sync runtime modules': 6,
+    'Sync with Google UI': true,
+    'Sync My List UI': true,
+    stylesheets: 3,
     'Chat about it Soon': false,
     'Coming soon: chat': false,
   })

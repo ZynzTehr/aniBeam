@@ -10,6 +10,7 @@ import { preloadScoring } from './features/mood/loadScoring.ts'
 import { savedMotionChoice } from './lib/motion.ts'
 import { persistOptions, queryClient } from './lib/queryClient.ts'
 import { isListPath, pageBeneath, watchPath } from './lib/route.ts'
+import { bootSync } from './lib/sync.ts'
 
 // Development-only pages, opened by address: the Phase 2 design prototypes with ?variant=A|B|C,
 // and the component gallery with ?gallery. In a production build import.meta.env.DEV is false, so
@@ -64,6 +65,7 @@ const render = () => {
   )
   preloadListPage()
   preloadScoring()
+  bootSync()
 }
 
 // My List's page is a file of its own (see features/list/page.ts). A visit that starts on it, or

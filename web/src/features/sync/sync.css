@@ -1,0 +1,225 @@
+/* Phase 8 cross-device My List sync strip and sign-in dialog.
+   Loaded on /list via listEntry.ts before ListPage mounts (0 CLS, +0 B on index.css). */
+
+.ab-sync-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  background: #fff;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.ab-sync-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-family: var(--body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 10px;
+  scroll-margin-top: calc(var(--top-h, 78px) + 10px);
+}
+
+.ab-sync-left:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-sync-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.ab-sync-badge-ok {
+  background: var(--sun);
+}
+
+.ab-sync-badge-warn {
+  background: #ffe2e2;
+  color: #8a1414;
+}
+
+.ab-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ab-sync-bar .ab-btn {
+  font-size: 13px;
+  padding: 6px 12px;
+  min-height: 38px;
+}
+
+.ab-sync-dialog {
+  max-width: min(440px, calc(100% - 32px));
+  width: 100%;
+  margin: auto;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: var(--border) solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  font-family: var(--body);
+}
+
+.ab-sync-dialog::backdrop {
+  background: rgba(20, 20, 20, 0.56);
+}
+
+.ab-sync-dialog-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 22px;
+}
+
+.ab-sync-dialog h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.ab-sync-dialog h2:focus-visible {
+  outline: 4px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.ab-sync-dialog p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.ab-sync-dev {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ab-sync-dev input {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--body);
+  font-size: 16px;
+  font-weight: 700;
+  padding: 8px 10px;
+  min-height: 44px;
+  background: #fff;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+}
+
+.ab-sync-error {
+  padding: 10px 12px;
+  border: 2px solid #8a1414;
+  background: #ffe2e2;
+  color: #8a1414;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ab-sync-error:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.ab-sync-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ab-sync-dialog .ab-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ab-sync-dialog .ab-btn[aria-disabled='true']:hover {
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-motion='reduce'])) {
+    .ab-sync-dialog .ab-btn[aria-disabled='true']:hover {
+      transform: none;
+    }
+  }
+}
+
+@media (max-width: 480px), (pointer: coarse) {
+  .ab-sync-bar .ab-btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ab-sync-bar {
+    padding: 10px 12px;
+  }
+  .ab-sync-dialog-body {
+    padding: 18px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ab-sync-bar,
+  .ab-sync-dialog {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .ab-sync-bar,
+  .ab-sync-badge,
+  .ab-sync-dialog,
+  .ab-sync-error,
+  .ab-sync-dev input {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .ab-sync-badge-ok {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .ab-sync-badge-warn,
+  .ab-sync-error {
+    border-style: dashed;
+  }
+  .ab-sync-dialog .ab-btn[aria-disabled='true'],
+  .ab-sync-dialog .ab-btn[aria-disabled='true']:hover {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+    box-shadow: none;
+  }
+}
