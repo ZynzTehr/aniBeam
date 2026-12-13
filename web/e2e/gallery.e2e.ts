@@ -605,13 +605,16 @@ test("in contrast themes, the slider's thumb stands out from its track", { skip 
         { name: 'prefers-color-scheme', value: scheme },
       ],
     })
-    await browser.load({ url: GALLERY })
+    await browser.load({ url: GALLERY, reduceMotion: true })
     await browser.send('Emulation.setEmulatedMedia', {
       features: [
         { name: 'forced-colors', value: 'active' },
         { name: 'prefers-color-scheme', value: scheme },
       ],
     })
+    await browser.evaluate(
+      'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+    )
     const box = await energySlider()
     const { width, rgb } = await screenPixels(box)
     const middle = Math.round(box.height / 2)

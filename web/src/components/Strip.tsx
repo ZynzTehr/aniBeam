@@ -113,7 +113,7 @@ export function Strip({
         <div className="ab-strip-wait">
           <ol className={row} aria-hidden="true">
             {Array.from({ length: titles.length || 8 }, (_, i) => (
-              <li key={i} className="ab-strip-item">
+              <li key={i}>
                 <span className="ab-strip-panel ab-skeleton-fill" />
               </li>
             ))}

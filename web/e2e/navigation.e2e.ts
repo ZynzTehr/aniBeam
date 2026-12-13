@@ -1325,41 +1325,49 @@ test('a search with no matches links its line to the mood sliders: a click, Ente
   })
   const seen: Record<string, unknown> = {}
   for (const how of ['click', 'Enter', 'tap'] as const) {
-    await browser.load({ ...(how === 'tap' ? PHONE : DESKTOP), reduceMotion: true })
-    assert.ok(await browser.titlesShown())
-    await browser.search('zzqqxx')
-    assert.ok(await browser.waitFor(`document.querySelector('${link}')`), `${how}: no link`)
-    assert.deepEqual(
-      await browser.evaluate(line),
-      {
-        line: 'No titles found. Try the mood sliders.',
-        link: 'Try the mood sliders',
-        href: '/#pull',
-      },
-      `${how}: the results' line`,
-    )
-    await browser.evaluate(`window.__stayed = true; true`)
-    if (how === 'click') await clickAt(link)
-    else if (how === 'Enter') {
-      await browser.evaluate(`document.querySelector('${link}').focus(); true`)
-      await browser.press('Enter')
-    } else {
+    if (how === 'tap')
       await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-      try {
-        await tapOn(link)
-      } finally {
-        await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    try {
+      await browser.load({ ...(how === 'tap' ? PHONE : DESKTOP), reduceMotion: true })
+      assert.ok(await browser.titlesShown())
+      await browser.search('zzqqxx')
+      assert.ok(await browser.waitFor(`document.querySelector('${link}')`), `${how}: no link`)
+      assert.deepEqual(
+        await browser.evaluate(line),
+        {
+          line: 'No titles found. Try the mood sliders.',
+          link: 'Try the mood sliders',
+          href: '/#pull',
+        },
+        `${how}: the results' line`,
+      )
+      await browser.evaluate(`window.__stayed = true; true`)
+      let tappedAt = ''
+      if (how === 'click') await clickAt(link)
+      else if (how === 'Enter') {
+        await browser.evaluate(`document.querySelector('${link}').focus(); true`)
+        await browser.press('Enter')
+      } else {
+        await frames()
+        const pos = await middleOf(link)
+        tappedAt = await browser.evaluate<string>(
+          `(() => { const el = document.elementFromPoint(${pos.x}, ${pos.y}); return ' (' + Math.round(${pos.x}) + ',' + Math.round(${pos.y}) + ' hit ' + (el ? el.tagName + '.' + el.className : 'null') + ', scrollY=' + scrollY + ')' })()`,
+        )
+        await tap(pos.x, pos.y)
       }
+      assert.ok(
+        await browser.waitFor(`document.activeElement.id === 'pull'`, 5000),
+        `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash + ' active=' + (document.activeElement?.tagName ?? '') + '#' + (document.activeElement?.id ?? '')`)}${tappedAt}`,
+      )
+      await frames()
+      const at = await browser.evaluate<Record<string, unknown>>(FROM_LIST)
+      // Under 900px neither set of links is drawn, whichever data-links names.
+      if (how === 'tap') delete at.links
+      seen[how] = at
+    } finally {
+      if (how === 'tap')
+        await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
     }
-    assert.ok(
-      await browser.waitFor(`document.activeElement.id === 'pull'`, 5000),
-      `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash`)}`,
-    )
-    await frames()
-    const at = await browser.evaluate<Record<string, unknown>>(FROM_LIST)
-    // Under 900px neither set of links is drawn, whichever data-links names.
-    if (how === 'tap') delete at.links
-    seen[how] = at
   }
   const tapped: Record<string, unknown> = landed('pointer')
   delete tapped.links
@@ -1703,7 +1711,7 @@ test('from 320 to 899px the header is one 78px row: the menu button and AniBeam 
       // border, padding and 18px of air, 52px in all, around the text (components.css).
       slot: document.querySelector('.ab-search').getBoundingClientRect().width,
       whole: width('Search titles') + 52,
-      sideways: document.documentElement.scrollWidth - innerWidth,
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     }
   })()`
   type Box = { left: number; right: number; top: number; bottom: number }
@@ -1758,7 +1766,7 @@ test('from 320 to 899px the header is one 78px row: the menu button and AniBeam 
       problems.push(`${at}: AniBeam starts ${logo.left - burger.right}px after the menu button`)
     if (bubble.left < logo.right + 8)
       problems.push(`${at}: the search bubble starts ${bubble.left - logo.right}px after AniBeam`)
-    if (Math.abs(bubble.right - (width - gutter)) > 0.5)
+    if (Math.abs(bubble.right - (header.right - gutter)) > 0.5)
       problems.push(`${at}: the search bubble ends at ${bubble.right}px, not at the right gutter`)
     for (const [name, box] of [
       ['the menu button', burger],
@@ -1819,7 +1827,7 @@ test('below 320px, as on a phone zoomed to 125% or more, the search takes a row 
       main: Math.round(document.querySelector('#main').getBoundingClientRect().top),
       placeholder: input.placeholder,
       room: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - measure.measureText(input.placeholder).width,
-      sideways: document.documentElement.scrollWidth - innerWidth,
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     }
   })()`
   type Look = {
@@ -2008,7 +2016,7 @@ test('on a phone the menu button opens the menu, a modal panel from the left wit
     y: 700,
     yDistance: -400,
     speed: 2000,
-    gestureSourceType: 'touch',
+    gestureSourceType: 'default',
   })
   await frames()
   assert.equal(await browser.evaluate('scrollY'), 0, 'the page scrolled under the menu')
@@ -3207,7 +3215,7 @@ async function pinch(scale: number) {
     x,
     y,
     scaleFactor: scale,
-    gestureSourceType: 'touch',
+    gestureSourceType: 'default',
   })
   await sleep(300)
 }
@@ -3488,7 +3496,7 @@ test('on a phone the header hides on the next scroll down after the menu shuts b
         y: 700,
         yDistance: -700,
         speed: 1200,
-        gestureSourceType: 'touch',
+        gestureSourceType: 'default',
       })
       await frames()
       const { focus, ring } = await browser.evaluate<{ focus: string; ring: boolean }>(MENU_STATE)

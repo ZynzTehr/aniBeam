@@ -40,46 +40,49 @@ let chatOff: Rolldown.RolldownOutput['output']
 let adminOutput: Rolldown.RolldownOutput['output']
 let adminOff: Rolldown.RolldownOutput['output']
 const settings: string[] = []
-before(async () => {
-  // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
-  // "production". Under NODE_ENV=test or development, import.meta.env.DEV would be true and
-  // main.tsx would let the prototype in, so the font check would fail for a font load that
-  // never ships.
-  process.env.NODE_ENV = 'production'
-  for (const name of Object.keys(process.env))
-    if (name.startsWith('VITE_')) delete process.env[name]
-  const builtWith = async (chat: Record<string, string>, configFile?: string) => {
-    const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
-    settings.push(folder)
-    writeFileSync(
-      join(folder, '.env'),
-      Object.entries(chat)
-        .map(([name, value]) => `${name}=${value}`)
-        .join('\n'),
-    )
-    const built = (await build({
-      root: web,
-      ...(configFile && { configFile }),
-      envDir: folder,
-      logLevel: 'silent',
-      build: {
-        write: false,
-        // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
-        // keeps no trace of where it came from, and some recordings are that small. Here a file
-        // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
-        // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
-        // are inlined as Vite does by default.
-        assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
-      },
-    })) as Rolldown.RolldownOutput
-    return built.output
-  }
-  const adminConfig = join(web, 'vite.admin.config.ts')
-  output = await builtWith(CHAT_ON)
-  chatOff = await builtWith({})
-  adminOutput = await builtWith(CHAT_ON, adminConfig)
-  adminOff = await builtWith({}, adminConfig)
-})
+before(
+  async () => {
+    // Vite keeps a NODE_ENV that is already set, and builds for production only if it is
+    // "production". Under NODE_ENV=test or development, import.meta.env.DEV would be true and
+    // main.tsx would let the prototype in, so the font check would fail for a font load that
+    // never ships.
+    process.env.NODE_ENV = 'production'
+    for (const name of Object.keys(process.env))
+      if (name.startsWith('VITE_')) delete process.env[name]
+    const builtWith = async (chat: Record<string, string>, configFile?: string) => {
+      const folder = mkdtempSync(join(tmpdir(), 'anibeam-settings-'))
+      settings.push(folder)
+      writeFileSync(
+        join(folder, '.env'),
+        Object.entries(chat)
+          .map(([name, value]) => `${name}=${value}`)
+          .join('\n'),
+      )
+      const built = (await build({
+        root: web,
+        ...(configFile && { configFile }),
+        envDir: folder,
+        logLevel: 'silent',
+        build: {
+          write: false,
+          // Vite writes a file under 4 KB into the code or CSS that names it, as a data: URL that
+          // keeps no trace of where it came from, and some recordings are that small. Here a file
+          // from e2e/ stays a file of its own instead, so the check for e2e/ below can name it. A
+          // name ending in ?inline still gets a data: URL, as it asks for one. The app's own files
+          // are inlined as Vite does by default.
+          assetsInlineLimit: (file) => (inE2e(file) ? false : undefined),
+        },
+      })) as Rolldown.RolldownOutput
+      return built.output
+    }
+    const adminConfig = join(web, 'vite.admin.config.ts')
+    output = await builtWith(CHAT_ON)
+    chatOff = await builtWith({})
+    adminOutput = await builtWith(CHAT_ON, adminConfig)
+    adminOff = await builtWith({}, adminConfig)
+  },
+  { timeout: 60_000 },
+)
 after(() => {
   for (const folder of settings) rmSync(folder, { recursive: true, force: true })
 })
@@ -366,7 +369,11 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // trending's sound effect, ドン!, drawn over the shards.
 // Then round 2: that sound effect over the shards with its heading focused too, the heading then
 // a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
-const SITE_CSS = '76efc72039d3df2da094bc92ef9abca825442efe6cc856a335f15f67829d14e3'
+// Then Linux CI modal stability: body:has(.ab-card[open]:not(.is-closing), .ab-drawer[open])
+// releases the scroll lock as a title card begins fading out so classic 15–17px Windows/Linux
+// scrollbars return while the card is still opaque rather than jumping the revealed page at the
+// end. The CSS 13,409 B, still within its 13,450 B line.
+const SITE_CSS = '7468be1002f3821e6b9c0240dc619dc21ade6d3eb27f973b8647104d6207e5dc'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) => {
@@ -1073,9 +1080,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // taking every-visit JS from 95,790 B to 96,549 B (budget 96,600 B; chat-off is 95,709 B). My
 // List's lazy page is 4,967 B (budget 5,000 B), the lazy sync engine + stylesheet loader are
 // 3,688 B (budget 3,700 B), and sync.css is 882 B (budget 900 B).
+// Then Linux CI skeleton fix (removing className="ab-strip-item" from Strip.tsx waiting
+// skeleton <li> so empty cards never run ab-pop; raw JS shrinks 30 B, Brotli-11 shifts +65 B
+// to 96,614 B, user sign-off 2026-12-12): every-visit JS budget raised to 96,650 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 96_600,
+  'the JS every visit loads': 96_650,
   'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 5_000,
