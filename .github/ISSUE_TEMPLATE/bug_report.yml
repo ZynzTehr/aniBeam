@@ -1,0 +1,60 @@
+name: Bug report
+description: Report broken behavior in AniBeam
+labels:
+  - bug
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Discover / Search / Title Card
+        - My List / Sync
+        - Mood Pull / Gacha
+        - Live Chat
+        - Admin Mod Desk (/admin)
+        - Server / API / Database
+        - CI / Browser Checks
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the URL/path, search term, or viewport width if relevant.
+      placeholder: |
+        1. Open /
+        2. ...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, OS, and viewport
+      placeholder: 'e.g. Safari 18, iOS 18, 390px or Chrome 156, macOS 15, 1440px'
+
+  - type: checkboxes
+    id: settings
+    attributes:
+      label: Relevant settings active
+      options:
+        - label: Reduced motion (OS setting or site switch)
+        - label: Forced colors / high contrast
+        - label: Signed in with Google
+        - label: Ad blocker or strict privacy mode
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, screenshots, or failing check output
+      description: Optional console errors, network status, or screenshots.

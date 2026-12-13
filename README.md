@@ -114,6 +114,7 @@ This repo is an [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces
 ```
 AniBeam/
 ├── .github/
+│   ├── ISSUE_TEMPLATE/      # GitHub issue forms (bug, feature, accessibility) and chooser config
 │   ├── actions/             # Local composite actions shared by workflows (setup-pg18, setup-chrome)
 │   └── workflows/           # GitHub Actions CI (ci.yml) and live AniList audit (live-anilist.yml)
 ├── web/                     # Frontend: React + Vite + TypeScript + Tailwind CSS v4

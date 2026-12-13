@@ -1,0 +1,37 @@
+name: Accessibility issue
+description: Report a keyboard, screen reader, contrast, motion, or mobile zoom barrier
+labels:
+  - accessibility
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Barrier type
+      options:
+        - Keyboard / Focus
+        - Screen reader / Announcements
+        - Color contrast / Forced colors
+        - Reduced motion
+        - Touch target / Mobile zoom (<= 320px)
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What is the barrier?
+      description: Where on the site does it occur and what prevents completing the task?
+    validations:
+      required: true
+
+  - type: input
+    id: assistive_tech
+    attributes:
+      label: Assistive technology, browser, and OS
+      placeholder: 'e.g. VoiceOver + Safari on macOS, NVDA + Firefox on Windows, Keyboard only'
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Optional URL/path, focus sequence, or viewport size.
