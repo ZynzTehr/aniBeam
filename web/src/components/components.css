@@ -3962,6 +3962,25 @@ body:has(.ab-card[open]:not(.is-closing), .ab-drawer[open]) {
   margin: 0 0 4px;
 }
 
+.ab-list-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.ab-list-pager .ab-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ab-list-page-status {
+  font-size: 14px;
+  font-weight: 800;
+}
+
 /* The Undo in the place of a title taken off My List: a card the size of its cover, so nothing
    moves as it comes and goes. */
 .ab-list-undo {

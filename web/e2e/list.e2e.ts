@@ -730,9 +730,8 @@ test('Browse what’s trending goes to Discover with no new page and jumps to it
   assert.ok(browsed.top > 0 && browsed.top < 200, `the heading's top: ${browsed.top}px`)
 })
 
-test('with more than 50 titles, My List asks for the 50 most lately changed, and says so; a view whose titles are all older says that, and 50 titles need no note', async () => {
-  // 52 Saved, the 2 oldest of them with the heart, then 3 Want to try, older still: the 50 most
-  // lately changed are all Saved, with no heart.
+test('with more than 50 titles, My List paginates each view past 50 items and keeps <=50 lists on one page', async () => {
+  // 52 Saved, the 2 oldest of them with the heart, then 3 Want to try, older still.
   const fiftyFive = [...RECORDED.keys()].slice(0, 55)
   const entries: Saved[] = fiftyFive.map((id, i) => ({
     id,
@@ -748,57 +747,53 @@ test('with more than 50 titles, My List asks for the 50 most lately changed, and
     await saveList(entries)
     assert.ok(
       await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 50`, 10_000),
-      'My List didn’t show 50 covers',
+      'My List didn’t show 50 covers on page 1',
     )
-    const notes = ['Order: Recently changed', 'Showing your 50 most recent.', NOTES[1]]
-    const page = await browser.evaluate<Page>(PAGE)
+    const page1 = await browser.evaluate<Page>(PAGE)
     assert.deepEqual(
       {
-        covers: page.covers,
-        notes: page.notes,
-        tabs: page.links.slice(0, 2).map(([name]) => name),
+        covers: page1.covers,
+        tabs: page1.links.slice(0, 2).map(([name]) => name),
       },
-      { covers: fiftyFive.slice(0, 50), notes, tabs: ['Saved 52', 'Want to try 3'] },
+      { covers: fiftyFive.slice(0, 50), tabs: ['Saved 52', 'Want to try 3'] },
     )
-    // Each view whose titles are all older than the 50 says so in place of its titles, in the
-    // empty state's own place; one with no titles at all says that.
-    const views: [string, string, string[]][] = [
-      [
-        'Want to try',
-        '/list?tab=want',
-        ['Your 3 Want to try titles are older than your 50 most recent.'],
-      ],
-      [
-        'Favorites only',
-        '/list?tab=want&fav=1',
-        ['No favorites in Want to try yet.', 'Show all /list?tab=want'],
-      ],
-      [
-        'Saved',
-        '/list?fav=1',
-        ['Your 2 favorites in Saved are older than your 50 most recent.', 'Show all /list'],
-      ],
-    ]
-    for (const [name, address, empty] of views) {
-      await follow(name, address)
-      const shown = await browser.evaluate<Page>(PAGE)
-      assert.deepEqual(
-        { covers: shown.covers, empty: shown.empty, notes: shown.notes },
-        { covers: [], empty, notes },
-        address,
-      )
-    }
-    assert.deepEqual(asked, [
-      { query: QUERIES.list, variables: { ids: fiftyFive.slice(0, 50).toSorted((a, b) => a - b) } },
-    ])
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('.ab-list-page-status')?.textContent ?? ''`),
+      /Page 1 of 2 \(52 titles\)/,
+    )
 
-    // 50 titles, all shown: no note says some aren't.
+    // Page 2 shows items 51-52 of Saved.
+    await browser.evaluate(`document.querySelector('.ab-list-pager a[href="/list?page=2"]').click(); true`)
+    assert.ok(
+      await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 2`, 10_000),
+      'Page 2 didn’t show the remaining 2 Saved covers',
+    )
+    assert.deepEqual((await browser.evaluate<Page>(PAGE)).covers, fiftyFive.slice(50, 52))
+
+    // Want to try shows all 3 titles directly (no longer stranded behind the 50 most recent).
+    await follow('Want to try', '/list?tab=want')
+    assert.ok(
+      await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 3`, 10_000),
+      'Want to try didn’t show its 3 titles',
+    )
+    assert.deepEqual((await browser.evaluate<Page>(PAGE)).covers, fiftyFive.slice(52, 55))
+
+    // Favorites in Saved shows the 2 older favorites directly.
+    await follow('Favorites only', '/list?tab=want&fav=1')
+    await follow('Saved', '/list?fav=1')
+    assert.ok(
+      await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 2`, 10_000),
+      'Saved favorites didn’t show the 2 older favorites',
+    )
+    assert.deepEqual((await browser.evaluate<Page>(PAGE)).covers, fiftyFive.slice(50, 52))
+
+    // 50 titles, all shown on one page with no pagination nav.
     await saveList(fiftyFive.slice(0, 50).map((id) => ({ id })))
     assert.ok(
       await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 50`, 10_000),
       'My List didn’t show its 50 covers',
     )
-    assert.deepEqual((await browser.evaluate<Page>(PAGE)).notes, NOTES, '50 titles')
+    assert.equal(await browser.evaluate(`document.querySelector('.ab-list-pager')`), null)
   } finally {
     await browser.rewriteAniList(null)
   }
