@@ -53,6 +53,8 @@ export const ERROR_CODES = [
   'token-expired',
   // A signed-in user tried an admin action without admin (or owner) permission. REST answers 403.
   'forbidden',
+  // POST /me/list/sync exceeded the 4,000-row per-user storage cap even after pruning tombstones.
+  'list-cap-exceeded',
   // A failure of the server's own, such as the database being down, and not the request's.
   // REST answers it with 500, an ack says it for any event whose handling failed (a message that
   // failed to save among them), and a socket gets it as its connect error when its token

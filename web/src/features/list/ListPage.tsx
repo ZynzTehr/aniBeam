@@ -44,7 +44,7 @@ import {
   type Entry,
   type List,
 } from './store.ts'
-import { countsIn, inView, missing, viewOf, viewPath, type View } from './view.ts'
+import { countsIn, inView, missing, pageSlice, viewOf, viewPath, type View } from './view.ts'
 
 const SYNC_ON = import.meta.env.DEV ? loadSync !== null : !!import.meta.env.VITE_CHAT_API_URL
 
@@ -77,20 +77,45 @@ const listSearch = () =>
 type Taken = {
   /** The view's address. */
   path: string
-  /** Its titles, in the list's order. */
+  /** Its titles for the current page, in the list's order. */
   ids: number[]
+  /** The <=50 ids fetched from AniList for this view/page (whole list when <=50 total). */
+  queryIds: number[]
+  /** Effective 1-based page number and total pages in this view. */
+  currentPage: number
+  totalPages: number
+  /** Total active items matching this view across all pages. */
+  totalInView: number
   /** Those taken off the list since, each with the entry it had, for its Undo (the plan's D7). */
   removed: Record<number, Entry>
   /** The Undo that takes focus once no card is over the page: a new object for each removal. */
   focus: { id: number } | null
 }
 
-const take = (list: List, ids: number[], view: View, path: string): Taken => ({
-  path,
-  ids: inView(list, ids, view),
-  removed: {},
-  focus: null,
-})
+function take(list: List, view: View, path: string, prevQueryIds?: number[]): Taken {
+  const allIds = listedIn(list)
+  const viewIds = inView(list, allIds, view)
+  const slice = pageSlice(viewIds, view.page, PAGE)
+  // Lists with <=50 total titles keep a single AniList query across tab/favorite switches.
+  const queryIds =
+    allIds.length <= PAGE
+      ? prevQueryIds &&
+        prevQueryIds.length <= PAGE &&
+        allIds.every((id) => prevQueryIds.includes(id))
+        ? prevQueryIds
+        : allIds
+      : slice.pageIds
+  return {
+    path,
+    ids: slice.pageIds,
+    queryIds,
+    currentPage: slice.currentPage,
+    totalPages: slice.totalPages,
+    totalInView: slice.total,
+    removed: {},
+    focus: null,
+  }
+}
 
 /**
  * Copies of `ids`' titles that AniList's other answers in the cache hold, by id: Discover's lists,
@@ -123,24 +148,22 @@ function copiesIn(client: QueryClient, ids: number[]) {
 export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: boolean }) {
   // Read first: listedIds reads the saved list again while nothing listens to it, so the snapshot
   // below is the list as saved now.
-  const [ids, setIds] = useState(() => listedIds().slice(0, PAGE))
+  const [initialIds] = useState(() => listedIds())
   const list = useSyncExternalStore(subscribe, getSnapshot)
   const remoteTick = getRemoteTick()
   const [seenRemote, setSeenRemote] = useState(remoteTick)
   const sync = useSyncExternalStore(subscribeSync, getSyncSnapshot)
-  const query = useQuery({ ...listQuery(ids), enabled: ids.length > 0 })
-  // The titles AniList's answer left out (see missing): only of an answer that came, never of a
-  // failed one (a 500, a refusal), which says nothing about which titles AniList has.
-  const left = useMemo(() => (query.data ? missing(ids, query.data) : []), [ids, query.data])
   const view = viewOf(useSyncExternalStore(watchPath, listSearch))
   const path = viewPath(view)
   // The view's titles as it opened, set as the page renders, as App's useOutage does, so a new
   // view's titles come with its address.
-  const [taken, setTaken] = useState(() => take(list, ids, view, path))
+  const [taken, setTaken] = useState(() =>
+    take(list, view, path, initialIds.length <= PAGE ? initialIds : undefined),
+  )
   let takenReplaced = false
   if (taken.path !== path) {
     takenReplaced = true
-    setTaken(take(list, ids, view, path))
+    setTaken(take(list, view, path, taken.queryIds))
   } else if (!covered && remoteTick !== seenRemote) {
     takenReplaced = true
     // A remote sync merge updates the visible titles live once uncovered (preserving local edits
@@ -155,26 +178,39 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
       .map(Number)
       .sort((a, b) => taken.ids.indexOf(a) - taken.ids.indexOf(b))
       .slice(0, PAGE)
-    const activeIds = listedIn(list).slice(0, Math.max(0, PAGE - keptIds.length))
-    const nextIds = [...activeIds, ...keptIds.filter((id) => !activeIds.includes(id))].slice(
-      0,
-      PAGE,
-    )
-    setIds(nextIds)
-    const nextViewIds = inView(list, activeIds, view)
+    const allActive = listedIn(list)
+    const viewAll = inView(list, allActive, view)
+    const slice = pageSlice(viewAll, view.page, PAGE)
+    const activePageIds = slice.pageIds.slice(0, Math.max(0, PAGE - keptIds.length))
+    const nextViewIds = [...activePageIds]
     for (const id of keptIds) {
       if (nextViewIds.includes(id)) continue
       const prevIdx = taken.ids.indexOf(id)
       const at = prevIdx < 0 ? nextViewIds.length : Math.min(prevIdx, nextViewIds.length)
       nextViewIds.splice(at, 0, id)
     }
+    const nextQueryIds =
+      allActive.length + keptIds.length <= PAGE
+        ? [...allActive, ...keptIds.filter((id) => !allActive.includes(id))]
+        : nextViewIds.slice(0, PAGE)
     setTaken({
       path,
       ids: nextViewIds,
+      queryIds: nextQueryIds,
+      currentPage: slice.currentPage,
+      totalPages: slice.totalPages,
+      totalInView: slice.total,
       removed: keptRemoved,
       focus: taken.focus,
     })
   }
+  const query = useQuery({ ...listQuery(taken.queryIds), enabled: taken.queryIds.length > 0 })
+  // The titles AniList's answer left out (see missing): only of an answer that came, never of a
+  // failed one (a 500, a refusal), which says nothing about which titles AniList has.
+  const left = useMemo(
+    () => (query.data ? missing(taken.queryIds, query.data) : []),
+    [taken.queryIds, query.data],
+  )
   // A title on screen taken off the list keeps its place, with an Undo in it, until the view
   // changes or the page is left, with no timer, as WCAG's rule on time limits asks (the plan's
   // D7). Taken off in the card over the page, its Undo takes focus as the card closes (see below).
@@ -235,8 +271,8 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
   const client = useQueryClient()
   const restoring = useIsRestoring()
   const copies = useMemo(
-    () => (restoring ? new Map<number, Media>() : copiesIn(client, ids)),
-    [restoring, client, ids],
+    () => (restoring ? new Map<number, Media>() : copiesIn(client, taken.queryIds)),
+    [restoring, client, taken.queryIds],
   )
   const answered = useMemo(
     () => new Map(query.data?.map((media) => [media.id, media])),
@@ -281,13 +317,7 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
     setSaid((before) => nextLine(before, saidAfter(outcome, null)))
   }
   const counts = countsIn(list)
-  // More titles on the list than the page asked for: the note under them says so.
-  const over = listedIn(list).length > PAGE
-  // A view with nothing to show says why, in place of its titles: it has none, or with more than
-  // 50 on the list, all of its own are older than those the page took (Favorites only, with every
-  // heart on an older title). Else its count would say 3, over no titles and no words.
   const empty = !shown.length
-  const older = empty && over ? inView(list, listedIn(list), view).length : 0
 
   // A plain click on a view's link changes the address, as a new history entry, with no new page.
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -295,6 +325,13 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
     event.preventDefault()
     const to = event.currentTarget.getAttribute('href')!
     if (to !== `${location.pathname}${location.search}`) push(to, null)
+  }
+  const changePage = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainClick(event)) return
+    const ringShown = event.currentTarget.matches(':focus-visible')
+    follow(event)
+    scrollTo({ top: 0, behavior: 'instant' })
+    document.getElementById('ab-list')?.focus({ preventScroll: !ringShown })
   }
   // Show all takes the empty state it stands in off the page, so focus, on it, moves to the page's
   // heading, as Remove them's does, not to the page's start.
@@ -520,7 +557,7 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
             <a
               key={status}
               className="ab-btn"
-              href={viewPath({ ...view, status })}
+              href={viewPath({ ...view, status, page: 1 })}
               aria-current={view.status === status ? 'page' : undefined}
               onClick={follow}
             >
@@ -529,7 +566,7 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
           ))}
           <a
             className="ab-btn"
-            href={viewPath({ ...view, favorites: !view.favorites })}
+            href={viewPath({ ...view, favorites: !view.favorites, page: 1 })}
             aria-current={view.favorites || undefined}
             onClick={follow}
           >
@@ -554,7 +591,7 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
         <p className="ab-list-order">
           Order: <b>Recently changed</b>
         </p>
-        {empty && <Empty view={view} older={older} onShowAll={showAll} onTrending={toTrending} />}
+        {empty && <Empty view={view} onShowAll={showAll} onTrending={toTrending} />}
       </Strip>
       {SYNC_ON && dialogOpen && !sync.signedIn && !covered && syncMod && (
         <SyncDialog
@@ -567,7 +604,39 @@ export function ListPage({ onOpen, covered }: { onOpen: OpenTitle; covered: bool
         {said}
       </p>
       <div className="ab-list-foot">
-        {over && <p>Showing your {PAGE} most recent.</p>}
+        {taken.totalPages > 1 && (
+          <nav className="ab-list-pager" aria-label="List pages">
+            {taken.currentPage > 1 ? (
+              <a
+                className="ab-btn"
+                href={viewPath({ ...view, page: taken.currentPage - 1 })}
+                onClick={changePage}
+              >
+                Previous
+              </a>
+            ) : (
+              <button type="button" className="ab-btn" disabled>
+                Previous
+              </button>
+            )}
+            <span className="ab-list-page-status">
+              Page {taken.currentPage} of {taken.totalPages} ({taken.totalInView} titles)
+            </span>
+            {taken.currentPage < taken.totalPages ? (
+              <a
+                className="ab-btn"
+                href={viewPath({ ...view, page: taken.currentPage + 1 })}
+                onClick={changePage}
+              >
+                Next
+              </a>
+            ) : (
+              <button type="button" className="ab-btn" disabled>
+                Next
+              </button>
+            )}
+          </nav>
+        )}
         <p>
           {SYNC_ON && sync.signedIn
             ? !syncLoadError && sync.status === 'synced'
@@ -770,44 +839,30 @@ function UndoSlot({ id, was, onUndo }: { id: number; was: Entry; onUndo: () => v
   )
 }
 
-/**
- * A view with nothing in it: what to say, and where to go next. `older` is how many titles of its
- * own it has, all older than the 50 the page shows (see ListPage), or 0.
- */
+/** A view with nothing in it: what to say, and where to go next. */
 function Empty({
   view,
-  older,
   onShowAll,
   onTrending,
 }: {
   view: View
-  older: number
   onShowAll: (event: MouseEvent<HTMLAnchorElement>) => void
   onTrending: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const tab = TABS.find(({ status }) => status === view.status)!.name
-  const recent = `older than your ${PAGE} most recent.`
   return (
     <div className="ab-list-empty">
       {view.favorites ? (
         <>
-          <p>
-            {older === 1
-              ? `Your 1 favorite in ${tab} is ${recent}`
-              : older
-                ? `Your ${older} favorites in ${tab} are ${recent}`
-                : `No favorites in ${tab} yet.`}
-          </p>
+          <p>{`No favorites in ${tab} yet.`}</p>
           <a
             className="ab-btn ab-btn-ink"
-            href={viewPath({ ...view, favorites: false })}
+            href={viewPath({ ...view, favorites: false, page: 1 })}
             onClick={onShowAll}
           >
             Show all
           </a>
         </>
-      ) : older ? (
-        <p>{`Your ${older} ${tab} ${older === 1 ? 'title is' : 'titles are'} ${recent}`}</p>
       ) : (
         <>
           <p>{view.status === 'SAVED' ? 'Nothing saved yet.' : 'Nothing to try yet.'}</p>

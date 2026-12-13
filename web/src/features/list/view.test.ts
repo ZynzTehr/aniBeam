@@ -4,35 +4,64 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { List } from './store.ts'
-import { countsIn, inView, missing, viewOf, viewPath, type View } from './view.ts'
+import { countsIn, inView, missing, pageSlice, viewOf, viewPath, type View } from './view.ts'
 
 const T = Date.UTC(2026, 9, 22, 12)
 
-test('the address’s query says the view, and anything else reads as Saved, all of it', () => {
+test('the address’s query says the view, and anything else reads as Saved, all of it, page 1', () => {
   const cases: [string, View][] = [
-    ['', { status: 'SAVED', favorites: false }],
-    ['?tab=want', { status: 'WANT', favorites: false }],
-    ['?fav=1', { status: 'SAVED', favorites: true }],
-    ['?tab=want&fav=1', { status: 'WANT', favorites: true }],
-    ['?fav=1&tab=want', { status: 'WANT', favorites: true }],
-    ['?tab=saved', { status: 'SAVED', favorites: false }],
-    ['?tab=WANT&fav=true', { status: 'SAVED', favorites: false }],
-    ['?ep=2', { status: 'SAVED', favorites: false }],
+    ['', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?tab=want', { status: 'WANT', favorites: false, page: 1 }],
+    ['?fav=1', { status: 'SAVED', favorites: true, page: 1 }],
+    ['?tab=want&fav=1', { status: 'WANT', favorites: true, page: 1 }],
+    ['?fav=1&tab=want&page=3', { status: 'WANT', favorites: true, page: 3 }],
+    ['?page=2', { status: 'SAVED', favorites: false, page: 2 }],
+    ['?page=0', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?page=02', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?page=-1', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?tab=saved', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?tab=WANT&fav=true', { status: 'SAVED', favorites: false, page: 1 }],
+    ['?ep=2', { status: 'SAVED', favorites: false, page: 1 }],
   ]
   for (const [search, view] of cases) assert.deepEqual(viewOf(search), view, search)
 })
 
 test('each view has one address, which reads back as that view', () => {
   const paths = [
-    [{ status: 'SAVED', favorites: false }, '/list'],
-    [{ status: 'WANT', favorites: false }, '/list?tab=want'],
-    [{ status: 'SAVED', favorites: true }, '/list?fav=1'],
-    [{ status: 'WANT', favorites: true }, '/list?tab=want&fav=1'],
+    [{ status: 'SAVED', favorites: false, page: 1 }, '/list'],
+    [{ status: 'WANT', favorites: false, page: 1 }, '/list?tab=want'],
+    [{ status: 'SAVED', favorites: true, page: 1 }, '/list?fav=1'],
+    [{ status: 'WANT', favorites: true, page: 1 }, '/list?tab=want&fav=1'],
+    [{ status: 'SAVED', favorites: false, page: 2 }, '/list?page=2'],
+    [{ status: 'WANT', favorites: true, page: 3 }, '/list?tab=want&fav=1&page=3'],
   ] as const
   for (const [view, path] of paths) {
     assert.equal(viewPath(view), path)
     assert.deepEqual(viewOf(path.slice('/list'.length)), view, path)
   }
+})
+
+test('pageSlice paginates lists past 50 items and clamps out-of-range page numbers', () => {
+  const ids = Array.from({ length: 125 }, (_, i) => i + 1)
+  assert.deepEqual(pageSlice(ids, 1, 50), {
+    pageIds: ids.slice(0, 50),
+    currentPage: 1,
+    totalPages: 3,
+    start: 0,
+    end: 50,
+    total: 125,
+  })
+  assert.deepEqual(pageSlice(ids, 3, 50), {
+    pageIds: ids.slice(100, 125),
+    currentPage: 3,
+    totalPages: 3,
+    start: 100,
+    end: 125,
+    total: 125,
+  })
+  assert.equal(pageSlice(ids, 99, 50).currentPage, 3)
+  assert.equal(pageSlice([], 2, 50).currentPage, 1)
+  assert.equal(pageSlice([], 2, 50).totalPages, 1)
 })
 
 const list: List = {

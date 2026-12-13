@@ -304,7 +304,7 @@ test('pushList verifies request contract, chunks >500 items under 50 KB, merges 
     assert.ok(bad200Res.committed && Object.keys(bad200Res.committed).length === 500)
   }
 
-  // Error classifications on pushList (400, 401, 500, malformed 200, offline, unreachable).
+  // Error classifications on pushList (400 invalid, 400 list-cap-exceeded, 401, 500, malformed 200, offline, unreachable).
   const one: List = { '1': { status: 'SAVED', favorite: false, updatedAt: 100 } }
   assert.deepEqual(
     await pushList('https://chat.test', 'tok', one, {
@@ -312,6 +312,13 @@ test('pushList verifies request contract, chunks >500 items under 50 KB, merges 
       online: () => true,
     }),
     { ok: false, error: 'invalid' },
+  )
+  assert.deepEqual(
+    await pushList('https://chat.test', 'tok', one, {
+      fetch: async () => jsonRes({ error: 'list-cap-exceeded' }, 400),
+      online: () => true,
+    }),
+    { ok: false, error: 'list-cap-exceeded' },
   )
   assert.deepEqual(
     await pushList('https://chat.test', 'tok', one, {

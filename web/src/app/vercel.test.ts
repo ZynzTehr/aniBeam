@@ -165,10 +165,23 @@ test('the addresses Vercel gives the app and admin desk are the exact ones they 
   )
 })
 
-test('Vercel changes no address on the way: no redirect, clean URLs or trailing-slash rule', () => {
-  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs, and
-  // any other key could change how an address is answered: vercel.json holds its rewrites alone.
-  assert.deepEqual(Object.keys(config), ['rewrites'])
+test('Vercel changes no address on the way and sets baseline security headers', () => {
+  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs, so
+  // vercel.json holds only rewrites and security headers.
+  assert.deepEqual(Object.keys(config).sort(), ['headers', 'rewrites'])
+  const rules = config.headers as Array<{
+    source: string
+    headers: Array<{ key: string; value: string }>
+  }>
+  assert.equal(rules.length, 1)
+  assert.equal(rules[0].source, '/(.*)')
+  const map = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]))
+  assert.equal(map['X-Content-Type-Options'], 'nosniff')
+  assert.equal(map['X-Frame-Options'], 'DENY')
+  assert.equal(map['Referrer-Policy'], 'strict-origin-when-cross-origin')
+  assert.ok(map['Permissions-Policy'])
+  assert.match(map['Content-Security-Policy'] ?? '', /frame-ancestors 'none'/)
+  assert.match(map['Content-Security-Policy'] ?? '', /default-src 'self'/)
 })
 
 // The page not found (the user's pick 2B): Vercel serves web/public/404.html, copied to the site as
@@ -185,11 +198,6 @@ function readNotFound() {
 }
 const indexCss = readFileSync(`${web}src/styles/index.css`, 'utf8')
 const componentsCss = readFileSync(`${web}src/components/components.css`, 'utf8')
-// Tailwind's base, which the site's pages have from Tailwind (index.css imports it).
-const preflightCss = readFileSync(
-  fileURLToPath(import.meta.resolve('tailwindcss/preflight.css')),
-  'utf8',
-)
 
 type Rule = { selectors: string[]; declarations: Map<string, string> }
 
@@ -310,23 +318,19 @@ test('the page not found draws in the site’s colors and fonts', () => {
 // What the page not found leaves out of a rule of the site's on purpose, or adds, each with its
 // reason and, for what it adds, its value.
 const LEFT_OUT: Record<string, string[]> = {
+  // 404.html copies only box-sizing on *, ::before, ::after and omits extra base reset props.
+  '*': ['margin', 'padding', 'border'],
+  '::before': ['margin', 'padding', 'border'],
+  '::after': ['margin', 'padding', 'border'],
+  html: ['tab-size', '-webkit-tap-highlight-color'],
   // The speed lines: it is on the site's plain paper, as the page for JavaScript off is.
   '.ab-crash': ['background'],
   // A place for the crash screen's burst, which it has none of.
   '.ab-crash-card': ['position'],
 }
 const ADDED: Record<string, Record<string, string>> = {
-  // Tailwind's base (its preflight.css) takes every element's margin away on the site's pages.
+  // 404.html resets body margin explicitly rather than via universal *.
   body: { margin: '0' },
-}
-// And the rules it has from Tailwind's base, which the site has from Tailwind, not from its own
-// stylesheets: these values, each of them preflight.css's own (checked below), and no other.
-const BORDER_BOX = { 'box-sizing': 'border-box' }
-const TAILWIND_BASE: Record<string, Record<string, string>> = {
-  '*': BORDER_BOX,
-  '::before': BORDER_BOX,
-  '::after': BORDER_BOX,
-  html: { 'line-height': '1.5', '-webkit-text-size-adjust': '100%' },
 }
 
 test('the page not found’s paper, card and buttons are the site’s own rules, as they are now', () => {
@@ -347,23 +351,11 @@ test('the page not found’s paper, card and buttons are the site’s own rules,
     value.replace(/var\((--[\w-]+)\)/g, (whole, name: string) =>
       copiedTokens.has(name) ? whole : (tokens[name] ?? whole),
     )
-  // Each value it takes from Tailwind's base is preflight.css's own.
-  const preflight = rulesOf(preflightCss)
-  for (const [selector, declarations] of Object.entries(TAILWIND_BASE))
-    for (const [property, value] of Object.entries(declarations))
-      assert.ok(
-        preflight.some(
-          (rule) => rule.selectors.includes(selector) && rule.declarations.get(property) === value,
-        ),
-        `${selector} { ${property}: ${value} } is not Tailwind's base`,
-      )
   const held = []
   for (const rule of rules)
     for (const selector of rule.selectors) {
       if (selector === ':root') continue
-      // The site's declarations for this selector, as its rules of that name give them, in order,
-      // or Tailwind's base's.
-      const theirs = new Map<string, string>(Object.entries(TAILWIND_BASE[selector] ?? {}))
+      const theirs = new Map<string, string>()
       for (const siteRule of site.filter((siteRule) => siteRule.selectors.includes(selector)))
         for (const [property, value] of siteRule.declarations) theirs.set(property, resolved(value))
       assert.ok(

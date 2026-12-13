@@ -495,7 +495,7 @@ test('waking state, actual refreshed token on 401, double-401 signOut, offline/o
         return { ok: false, error: 'bad-token' }
       }
       if (pushMode === '401-always') return { ok: false, error: 'bad-token' }
-      if (pushMode === '400') return { ok: false, error: 'invalid' }
+      if (pushMode === '400') return { ok: false, error: 'list-cap-exceeded' }
       if (pushMode === '429-once') {
         pushMode = 'ok'
         return { ok: false, error: 'rate-limited', retryAfterMs: 2_000 }
@@ -1244,7 +1244,7 @@ test('Round 3 guards: start() while active is a no-op, partial failure with serv
         pushMode = 'ok'
         return {
           ok: false,
-          error: 'invalid',
+          error: 'list-cap-exceeded',
           committed: { '80': { status: 'WANT', favorite: true, updatedAt: 99_999 } },
         }
       }

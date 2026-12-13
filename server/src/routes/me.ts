@@ -7,6 +7,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance } from 'fastify'
 import { signIn } from '../auth/sign-in.ts'
 import type { Verify } from '../auth/verify.ts'
+import { isActiveBanSql } from '../db/ban-sql.ts'
 import { users } from '../db/schema.ts'
 import type { RestLimitHooks } from '../moderation/rest-limits.ts'
 import { hasBlockedWord } from '../moderation/word-filter.ts'
@@ -45,7 +46,7 @@ export function meRoutes(
     const [user] = await db
       .select({
         handle: users.handle,
-        banned: sql<boolean>`${users.bannedAt} is not null and (${users.bannedUntil} is null or ${users.bannedUntil} > now())`,
+        banned: sql<boolean>`${isActiveBanSql()}`,
       })
       .from(users)
       .where(eq(users.authUid, request.uid))

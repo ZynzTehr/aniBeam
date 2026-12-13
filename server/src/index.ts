@@ -12,10 +12,15 @@ try {
   process.exit(1)
 }
 
-// The chat server's entry: builds the app and listens. The database is at DATABASE_URL, which
-// production requires (config.ts): the pool connects only at the first query, so the server would
-// otherwise start, and answer /health, without one.
-const pool = new pg.Pool({ connectionString: config.databaseUrl })
+// Bounded pool timeouts prevent hung Neon wakes or runaway queries from wedging all slots.
+const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  max: 10,
+  connectionTimeoutMillis: 10_000,
+  idleTimeoutMillis: 30_000,
+  statement_timeout: 15_000,
+  query_timeout: 20_000,
+})
 const app = buildApp({
   adminOwnerUids: config.adminOwnerUids,
   clientIpHeader: config.clientIpHeader,
@@ -37,9 +42,30 @@ pool.on('error', (err: Error & { code?: string }) =>
   app.log.error({ code: err.code }, `An idle database connection failed: ${err.message}`),
 )
 
-// A host stops the server with SIGTERM: stop taking requests, let the ones under way finish, and
-// exit once nothing is left open.
-process.once('SIGTERM', () => void app.close())
+// Graceful shutdown on SIGTERM/SIGINT with a hard deadline so a wedged query cannot hang exit.
+const SHUTDOWN_TIMEOUT_MS = 10_000
+let shuttingDown = false
+function shutdown(signal: NodeJS.Signals) {
+  if (shuttingDown) return
+  shuttingDown = true
+  app.log.info({ signal }, 'Shutting down server')
+  const deadline = setTimeout(() => {
+    app.log.error({ signal }, 'Forced exit after shutdown timeout')
+    process.exit(1)
+  }, SHUTDOWN_TIMEOUT_MS)
+  deadline.unref()
+  app
+    .close()
+    .then(() => {
+      clearTimeout(deadline)
+    })
+    .catch((err) => {
+      app.log.error(err, 'Shutdown failed')
+      process.exit(1)
+    })
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'))
+process.once('SIGINT', () => shutdown('SIGINT'))
 
 const port = Number(process.env.PORT ?? 3001)
 

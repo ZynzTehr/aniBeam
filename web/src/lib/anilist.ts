@@ -2,6 +2,9 @@
 // visitor's IP has its own rate limit (currently 30 requests/minute).
 
 const ENDPOINT = 'https://graphql.anilist.co'
+const PROXY_ENABLED =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ANILIST_PROXY === '1'
 
 // A list of ids (My List's titles, the samples') goes as a list of numbers.
 export type Variables = Record<string, string | number | number[]>
@@ -43,29 +46,59 @@ let pausedUntil = 0
 /** True while requests are being held back for a rate limit. */
 export const isRateLimited = () => pausedUntil > Date.now()
 
+/** Waits for `ms`, aborting immediately if `signal` fires so cancelled queries do not hang. */
+function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason ?? new DOMException('This operation was aborted', 'AbortError'),
+    )
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason ?? new DOMException('This operation was aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export async function anilist<T>(
   query: string,
   variables: Variables = {},
   signal?: AbortSignal,
+  proxyQuery?: string,
+  useProxy = PROXY_ENABLED,
 ): Promise<T> {
   // Check again after every wait: a response that arrived meanwhile may have extended the pause.
   while (pausedUntil > Date.now()) {
-    await new Promise((resolve) => setTimeout(resolve, pausedUntil - Date.now()))
+    await waitWithAbort(pausedUntil - Date.now(), signal)
   }
 
+  const viaProxy = Boolean(useProxy && proxyQuery)
   let res: Response
   try {
-    res = await fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query, variables }),
-      signal,
-    })
+    res = viaProxy
+      ? await fetch(`/api/anilist?${proxyQuery}`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal,
+        })
+      : await fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          signal,
+        })
   } catch (error) {
-    // AniList's burst limiter can answer 429 without CORS headers, which the browser
-    // reports only as a failed connection, so wait the full minute in case it was one.
-    // A request we cancelled ourselves pauses nothing.
-    if (!signal?.aborted) pausedUntil = Date.now() + 60_000
+    // Direct AniList requests can hit a CORS-less 429 burst limit (reported as a TypeError),
+    // so pause 60s only for direct online fetches; cancelled, offline, and same-origin proxy
+    // errors never trigger a global 60-second freeze.
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false
+    if (!viaProxy && !signal?.aborted && online) pausedUntil = Date.now() + 60_000
     throw error
   }
   if (res.status === 429 || res.headers.get('X-RateLimit-Remaining') === '0') {

@@ -4,12 +4,41 @@ import { connect, type AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import pg from 'pg'
 import { buildApp } from './app.ts'
+import { testDatabase } from './testing/database.ts'
 
-test('GET /health answers ok', async () => {
+test('GET /health answers ok and includes baseline security headers', async () => {
   const app = buildApp()
   const response = await app.inject({ method: 'GET', url: '/health' })
   assert.equal(response.statusCode, 200)
   assert.deepEqual(response.json(), { ok: true })
+  assert.equal(response.headers['x-content-type-options'], 'nosniff')
+  assert.equal(response.headers['x-frame-options'], 'DENY')
+  assert.equal(response.headers['referrer-policy'], 'no-referrer')
+  assert.equal(
+    response.headers['content-security-policy'],
+    "default-src 'none'; frame-ancestors 'none'",
+  )
+})
+
+test('GET /ready verifies Postgres connectivity and returns 503 when unavailable', async (t) => {
+  const noDb = buildApp()
+  const unconfigured = await noDb.inject({ method: 'GET', url: '/ready' })
+  assert.equal(unconfigured.statusCode, 503)
+  assert.deepEqual(unconfigured.json(), { error: 'server-error' })
+
+  const badPool = new pg.Pool({ connectionString: 'postgres://nobody@127.0.0.1:1/none' })
+  t.after(() => badPool.end())
+  const broken = buildApp({ pool: badPool })
+  const down = await broken.inject({ method: 'GET', url: '/ready' })
+  assert.equal(down.statusCode, 503)
+  assert.deepEqual(down.json(), { error: 'server-error' })
+
+  const db = await testDatabase()
+  t.after(() => db.close())
+  const okApp = buildApp({ pool: db.pool })
+  const ready = await okApp.inject({ method: 'GET', url: '/ready' })
+  assert.equal(ready.statusCode, 200)
+  assert.deepEqual(ready.json(), { ok: true })
 })
 
 test('a request body over 4 KB is refused with 413, and one of 4 KB is read', async () => {

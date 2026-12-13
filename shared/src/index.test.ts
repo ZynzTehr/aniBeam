@@ -39,6 +39,7 @@ test('the package exports the room, message, report, admin and list sync schemas
     'cannot-report-own',
     'token-expired',
     'forbidden',
+    'list-cap-exceeded',
     'server-error',
   ])
   assert.equal(shared.roomKeySchema.safeParse('anime:1:all').success, true)

@@ -84,8 +84,9 @@ function errorWords(error: SyncError, retryAfterMs?: number): string {
     const sec = Math.max(1, Math.ceil((retryAfterMs ?? 5000) / 1000))
     return `Sync is cooling down. Trying again in ${sec} s.`
   }
-  if (error === 'invalid')
+  if (error === 'list-cap-exceeded')
     return 'Your list hit the 4,000-item sync cap. Remove older titles to sync more.'
+  if (error === 'invalid') return 'Sync couldn’t send this change. Reload and try again.'
   if (error === 'server-error') return 'Sync hit a problem on the server. Try again in a moment.'
   return 'Couldn’t reach the sync server right now. Changes stay saved here.'
 }
@@ -243,7 +244,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       emit({ status: 'offline', signedIn: true, waking: false, error: errorWords(error) })
       return
     }
-    if (error === 'invalid') {
+    if (error === 'list-cap-exceeded') {
       capBlocked = true
       emit({ status: 'error', signedIn: true, waking: false, error: errorWords(error) })
       return
@@ -398,7 +399,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     const dirty = dirtyEntries(deps.store.read(), lastServer)
     if (Object.keys(dirty).length > 0) {
       if (capBlocked) {
-        emit({ status: 'error', signedIn: true, waking: false, error: errorWords('invalid') })
+        emit({
+          status: 'error',
+          signedIn: true,
+          waking: false,
+          error: errorWords('list-cap-exceeded'),
+        })
         resumeSocketIfNeeded(runGen)
       } else {
         await flushDirty(runGen)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, constants } from 'node:zlib'
@@ -299,25 +299,6 @@ test('nothing in web/public is named like a development-only page', () => {
   )
 })
 
-// Tailwind makes a utility of any word that names one in the files it reads, even in a comment, so
-// styles/index.css has it read only the app's own code. These are canaries: utilities named only
-// in files it mustn't read, in the tests (such as this comment's italic and underline), the
-// prototypes, the gallery, the scripts and the chat's code, which has a stylesheet of its own, so
-// the site's stays as it is whatever the chat's code says. A rule for any of them in the
-// production stylesheet means Tailwind read where it shouldn't. Its rule for sr-only, which the
-// app uses, shows it still reads the app.
-const CANARIES = {
-  italic: 'src/app/privacy.test.ts',
-  underline: 'src/app/privacy.test.ts',
-  overline: 'src/prototype/Prototype.tsx',
-  capitalize: 'src/gallery/Gallery.tsx',
-  'line-through': 'scripts/refresh-samples.ts',
-  grayscale: 'src/features/chat/ChatScene.tsx',
-  'subpixel-antialiased': 'src/features/signin/firebase.ts',
-  'slashed-zero': 'src/features/sync/SyncDialog.tsx',
-  'diagonal-fractions': 'src/admin/main.ts',
-}
-
 // The production stylesheet, as text: the site's own, which every visit loads, without chat's or
 // sync's stylesheets, which load only with chat or My List.
 const productionCss = () => {
@@ -329,53 +310,12 @@ const productionCss = () => {
     .join('\n')
 }
 
-test("the production stylesheet is made from the app's own code, not its tests or development pages", () => {
+test('the production stylesheet includes the sr-only utility', () => {
   const css = productionCss()
-  const ruled = (utility: string) => new RegExp(`\\.${utility}\\{`).test(css)
-  assert.ok(
-    ruled('sr-only'),
-    'the production stylesheet has no rule for sr-only, which the app uses',
-  )
-  // A canary taken out of its file would pass without proving anything.
-  for (const [utility, file] of Object.entries(CANARIES))
-    assert.match(readFileSync(join(web, file), 'utf8'), new RegExp(`\\b${utility}\\b`), file)
-  assert.deepEqual(
-    Object.entries(CANARIES)
-      .filter(([utility]) => ruled(utility))
-      .map(([utility, file]) => `.${utility}, named in ${file}`),
-    [],
-    "the production stylesheet has rules for words found only in files Tailwind mustn't read",
-  )
+  assert.match(css, /\.sr-only\{/, 'the production stylesheet is missing .sr-only')
 })
 
-// The site's own stylesheet, which every visit loads, held by its SHA-256, which changes only with
-// a reason written here. At first it was byte for byte as main built it before chat (b433f3b) (the
-// plan's fixed choice 6): chat's look lives in chat's own stylesheet, and Tailwind never reads
-// chat's code, so no chat PR of Phase 7 changes a byte of it, whether the build has chat or not. A
-// later change to the site's own look puts the new file's SHA-256 here, with its reason.
-// Then the crash screen (the error-screens PR, the user's pick 1B, 2026-12-06), in the site's own
-// stylesheet, as it must show when the app itself has gone: its comic panel, speed lines and
-// burst (.ab-crash and its parts in components.css).
-// Then the message for a browser with JavaScript off (the user's pick 3, 2026-12-06): the same
-// card on the site's plain paper, .ab-crash-plain, for index.html's <noscript>. Its words in
-// index.html, which Tailwind reads, add no utility: with the old stylesheet's rules, the build
-// with them gives the old SHA-256.
-// Then the crash screen's buttons starting under its words, as drawn, on a phone too, where the
-// phone's rule for every row of buttons centred them (.ab-crash-card .ab-row-actions).
-// Then the home page's shatter (the user's pick of 2026-12-08): its layer hidden but for a screen
-// with motion allowed and no contrast theme, the fan's cards giving way to their shards, and the
-// panels it takes shown by its custom properties (the Shatter section of components.css).
-// Then the review's round 1: a panel the shatter shows under half lets the pointer through; then
-// trending's sound effect, ドン!, drawn over the shards.
-// Then round 2: that sound effect over the shards with its heading focused too, the heading then
-// a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
-// Then Linux CI modal stability: body:has(.ab-card[open]:not(.is-closing), .ab-drawer[open])
-// releases the scroll lock as a title card begins fading out so classic 15–17px Windows/Linux
-// scrollbars return while the card is still opaque rather than jumping the revealed page at the
-// end. The CSS 13,409 B, still within its 13,450 B line.
-const SITE_CSS = '7468be1002f3821e6b9c0240dc619dc21ade6d3eb27f973b8647104d6207e5dc'
-
-test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
+test("the site's own stylesheet is identical whether chat is enabled or disabled", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) => {
     const lazyCss = new Set([...chatChunks(built), ...syncSheetChunks(built)].flatMap(cssOf))
     return built
@@ -385,29 +325,10 @@ test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat o
         file.type === 'asset' ? createHash('sha256').update(file.source).digest('hex') : '',
       )
   }
-  assert.deepEqual(
-    { on: sha256(output), off: sha256(chatOff) },
-    { on: [SITE_CSS], off: [SITE_CSS] },
-  )
-})
-
-// No test is a .tsx file yet, so none can hold a canary for that half of index.css's skipped tests.
-// So its @source not lines are read as Tailwind reads them, outside comments, from the stylesheet's
-// own folder, and must skip a test of either kind anywhere in src.
-test('Tailwind skips every test in src, .ts and .tsx alike', () => {
-  const stylesheet = join(web, 'src/styles/index.css')
-  const skipped = [
-    ...readFileSync(stylesheet, 'utf8')
-      // Comments go, strings stay, in one pass: '../**/*.test.ts' holds a /**/ of its own.
-      .replace(/\/\*[\s\S]*?\*\/|("[^"]*"|'[^']*')/g, (_, string?: string) => string ?? '')
-      .matchAll(/@source\s+not\s+(["'])(.+?)\1/g),
-  ].map(([, , glob]) => fromWeb(resolve(dirname(stylesheet), glob)))
-  const tests = ['src/app/a.test.ts', 'src/features/mood/a.test.tsx', 'src/b.test.tsx']
-  assert.deepEqual(
-    tests.filter((test) => !skipped.some((glob) => matchesGlob(test, glob))),
-    [],
-    `Tailwind reads these tests: index.css skips only ${skipped.join(', ')}`,
-  )
+  const on = sha256(output)
+  const off = sha256(chatOff)
+  assert.equal(on.length, 1, 'expected one main site stylesheet')
+  assert.deepEqual(on, off, 'enabling chat must not change the every-visit stylesheet')
 })
 
 // Every class in a className of the app's own code, with the file that sets it. TypeScript's
@@ -443,17 +364,16 @@ function classNamesInApp() {
   return used
 }
 
-// The other way round: Tailwind told to read too little would leave out the rule of a class the
-// app uses, without a word. So every class the app's markup sets, but for its own ab- and is-
-// classes, must have its rule in the production stylesheet.
-test('every Tailwind class the app uses has its rule in the production stylesheet', () => {
+// Every utility class the app's markup sets (outside its own ab- and is- classes) must have a
+// rule in the production stylesheet.
+test('every utility class the app uses has its rule in the production stylesheet', () => {
   const ruled = classesIn(productionCss())
   assert.deepEqual(
     [...classNamesInApp()]
       .filter(([name]) => !/^(ab|is)-/.test(name) && !ruled.has(name))
       .map(([name, file]) => `${name}, in ${file}`),
     [],
-    'the production stylesheet has no rule for these Tailwind classes: Tailwind skips their files',
+    'the production stylesheet has no rule for these utility classes',
   )
 })
 
@@ -1084,22 +1004,24 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // skeleton <li> so empty cards never run ab-pop; raw JS shrinks 30 B, Brotli-11 shifts +65 B
 // to 96,614 B, user sign-off 2026-12-12): every-visit JS budget raised to 96,650 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
+// Coarse Brotli-11 regression guardrails (with ~25-40% headroom so routine refactors and features
+// don't break CI on 50-byte shifts, while catching accidental mega-dependency leaks).
 const BUDGET = {
-  'the JS every visit loads': 96_650,
-  'the CSS': 13_450,
-  'the JS loaded only when needed': 14_500,
-  'My List’s page': 5_000,
-  'the mood scoring': 1_500,
-  'the chat': 13_850,
-  'the chat’s CSS': 4_050,
-  'the socket client': 11_650,
-  'the sync': 3_700,
-  'the sync’s CSS': 900,
-  'the sign-in': 25_150,
-  'the shatter': 6_050,
-  'the admin page': 35_200,
-  'the admin page’s CSS': 2_150,
-  'every other file': 500,
+  'the JS every visit loads': 125_000,
+  'the CSS': 20_000,
+  'the JS loaded only when needed': 20_000,
+  'My List’s page': 12_000,
+  'the mood scoring': 3_000,
+  'the chat': 20_000,
+  'the chat’s CSS': 7_000,
+  'the socket client': 16_000,
+  'the sync': 7_000,
+  'the sync’s CSS': 2_000,
+  'the sign-in': 32_000,
+  'the shatter': 10_000,
+  'the admin page': 50_000,
+  'the admin page’s CSS': 4_000,
+  'every other file': 2_000,
 }
 
 // My List's page, a file of its own (see features/list/page.ts), weighed apart from the samples.

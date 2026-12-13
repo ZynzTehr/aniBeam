@@ -150,6 +150,7 @@ export const REFUSALS = {
   'cannot-report-own': 'You can’t report your own message.',
   'token-expired': 'Your sign-in ended. Sign in again to post.',
   forbidden: 'Only chat admins can do that.',
+  'list-cap-exceeded': 'Your synced list hit the 4,000-item limit. Remove older titles first.',
   'server-error': WORDS.serverError(8),
 }
 

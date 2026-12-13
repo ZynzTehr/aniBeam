@@ -224,6 +224,45 @@ test('a cancelled request does not pause the next one', async (t) => {
   assert.deepEqual(sentAt, [start, start])
 })
 
+test('aborting a request while waiting out a rate-limit pause rejects immediately', async (t) => {
+  const start = Date.now()
+  const sentAt = replies(t, tooMany(start / 1000 + 30), {})
+  await assert.rejects(anilist('query { x }'), { status: 429 })
+
+  const controller = new AbortController()
+  const waiting = anilist('query { y }', {}, controller.signal)
+  t.mock.timers.tick(500)
+  await settle()
+  controller.abort()
+  await assert.rejects(waiting, { name: 'AbortError' })
+  assert.equal(sentAt.length, 1, 'aborted waiting request must never reach fetch')
+})
+
+test('a network failure while offline does not freeze requests for 60 seconds', async (t) => {
+  const start = Date.now()
+  const sentAt: number[] = []
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  let online = false
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    get: () => ({ onLine: online }),
+  })
+  t.after(() => {
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav)
+    else delete (globalThis as { navigator?: unknown }).navigator
+  })
+  t.mock.method(globalThis, 'fetch', async () => {
+    sentAt.push(Date.now())
+    if (sentAt.length === 1) throw new TypeError('Failed to fetch')
+    return new Response(JSON.stringify({ data: { ok: true } }))
+  })
+
+  await assert.rejects(anilist('query { x }'), TypeError)
+  online = true
+  assert.deepEqual(await anilist('query { x }'), { ok: true })
+  assert.deepEqual(sentAt, [start, start])
+})
+
 test('sends one JSON POST with the query and variables to AniList', async (t) => {
   const calls: [string, RequestInit][] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -240,4 +279,19 @@ test('sends one JSON POST with the query and variables to AniList', async (t) =>
   assert.deepEqual(init.headers, { 'Content-Type': 'application/json', Accept: 'application/json' })
   assert.equal(init.body, '{"query":"query ($id: Int) { x }","variables":{"id":7}}')
   assert.equal(init.signal, signal)
+})
+
+test('when proxy is enabled for a catalog op, sends GET /api/anilist without freezing on network errors', async (t) => {
+  const calls: [string, RequestInit][] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push([url, init])
+    if (calls.length === 1) throw new TypeError('temporary proxy error')
+    return new Response(JSON.stringify({ data: { Page: { media: [] } } }))
+  })
+  await assert.rejects(anilist('query { x }', {}, undefined, 'op=trending', true), TypeError)
+  const data = await anilist('query { x }', {}, undefined, 'op=trending', true)
+  assert.deepEqual(data, { Page: { media: [] } })
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0][0], '/api/anilist?op=trending')
+  assert.equal(calls[0][1].method, 'GET')
 })

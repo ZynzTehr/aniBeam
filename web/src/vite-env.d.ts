@@ -13,4 +13,6 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_AUTH_DOMAIN?: string
   readonly VITE_FIREBASE_PROJECT_ID?: string
   readonly VITE_FIREBASE_APP_ID?: string
+  /** Set to '1' on Vercel to route shared catalog AniList reads through GET /api/anilist. */
+  readonly VITE_ANILIST_PROXY?: string
 }

@@ -6,6 +6,7 @@ import { messageSendSchema, type ErrorCode, type MessageSend } from '@anibeam/sh
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyBaseLogger } from 'fastify'
+import { isActiveBanSql, isNotBannedSql } from '../db/ban-sql.ts'
 import type { RateLimit } from '../moderation/rate-limit.ts'
 import { hasBlockedWord } from '../moderation/word-filter.ts'
 import { acked } from './acked.ts'
@@ -55,14 +56,14 @@ async function save(
     select ${message.roomKey}, users.id, ${message.body}, ${message.spoiler}
     from users
     where users.auth_uid = ${uid}
-      and (users.banned_at is null or users.banned_until <= now())
+      and ${isNotBannedSql('users')}
     returning id, room_key, (select handle from users where users.id = messages.user_id),
       body, spoiler, created_at`)
   const [row] = rows
   if (row === undefined) {
     // Nothing was saved, and one more query says why, for the ack.
     const { rows: users } = await db.execute<{ banned: boolean }>(
-      sql`select (banned_at is not null and (banned_until is null or banned_until > now())) as banned
+      sql`select ${isActiveBanSql()} as banned
         from users where auth_uid = ${uid}`,
     )
     return users[0]?.banned ? 'banned' : 'handle-required'
