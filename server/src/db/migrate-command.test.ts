@@ -82,7 +82,7 @@ test('npm run migrate runs the migrations on the database the file names, then s
   const { hostname, password, pathname } = new URL(db.url)
   assert.equal(
     first.out,
-    `Database ${pathname.slice(1)} at ${hostname}\nRan 0001_init.sql\nRan 0002_admin.sql\nRan 0003_list_sync.sql\n`,
+    `Database ${pathname.slice(1)} at ${hostname}\nRan 0001_init.sql\nRan 0002_admin.sql\nRan 0003_list_sync.sql\nRan 0004_indexes.sql\n`,
   )
   assert.deepEqual(await tables(db), [
     'admin_actions',

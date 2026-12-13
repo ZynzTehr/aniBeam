@@ -55,6 +55,10 @@ export const messages = pgTable(
     foreignKey({ name: 'messages_user_id_fkey', columns: [t.userId], foreignColumns: [users.id] }),
     check('messages_body_check', sql`char_length(${t.body}) between 1 and 500`),
     index('messages_room_key_id_idx').on(t.roomKey, t.id.desc()),
+    index('messages_user_id_id_idx').on(t.userId, t.id.desc()),
+    index('messages_hidden_at_id_idx')
+      .on(t.id.desc())
+      .where(sql`${t.hiddenAt} is not null`),
   ],
 )
 
@@ -81,6 +85,10 @@ export const reports = pgTable(
     }),
     check('reports_reason_check', sql`${t.reason} in ('spoiler', 'abuse', 'spam', 'other')`),
     unique('reports_message_id_reporter_id_key').on(t.messageId, t.reporterId),
+    index('reports_reporter_id_idx').on(t.reporterId),
+    index('reports_open_message_id_idx')
+      .on(t.messageId, t.id)
+      .where(sql`${t.dismissedAt} is null`),
   ],
 )
 

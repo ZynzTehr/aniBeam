@@ -97,3 +97,13 @@ test('the keys whose tries have all left the window are let go, so memory stays 
   sends.take('uid-rei')
   assert.equal(sends.size, 1)
 })
+
+test('size stays capped at maxKeys even when distinct keys flood within one window', () => {
+  const clock = { now: 0 }
+  const limited = rateLimit({ limit: 5, windowMs: 60_000, now: () => clock.now, maxKeys: 3 })
+  for (const key of ['a', 'b', 'c', 'd', 'e']) {
+    clock.now += 10
+    assert.equal(limited.take(key), undefined)
+  }
+  assert.equal(limited.size, 3)
+})

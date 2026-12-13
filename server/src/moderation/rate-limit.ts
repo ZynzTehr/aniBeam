@@ -16,36 +16,54 @@ export interface RateLimit {
   readonly size: number
 }
 
+/** Hard upper bound on tracked keys to prevent unbounded heap growth under IP-rotated floods. */
+export const DEFAULT_MAX_KEYS = 10_000
+
 /** A sliding-window limit of `limit` tries per key in `windowMs` ms, by the clock `now`. */
 export function rateLimit({
   limit,
   windowMs,
   now,
+  maxKeys = DEFAULT_MAX_KEYS,
 }: {
   limit: number
   windowMs: number
   now: () => number
+  maxKeys?: number
 }): RateLimit {
   /** Each key's tries in the window, oldest first, at most `limit` of them. */
   const tries = new Map<string, number[]>()
   let swept = now()
+  const sweep = (at: number) => {
+    for (const [other, times] of tries)
+      if (at - (times.at(-1) ?? -Infinity) >= windowMs) tries.delete(other)
+    swept = at
+  }
   return {
     take(key) {
       const at = now()
       // Once a window, the keys whose tries have all left it go, so that the map holds only the
       // keys that tried within the last two windows, however many tried before.
-      if (at - swept >= windowMs) {
-        for (const [other, times] of tries)
-          if (at - (times.at(-1) ?? -Infinity) >= windowMs) tries.delete(other)
-        swept = at
+      if (at - swept >= windowMs) sweep(at)
+      let times = tries.get(key)
+      if (times === undefined) {
+        if (tries.size >= maxKeys) {
+          sweep(at)
+          while (tries.size >= maxKeys) {
+            const oldest = tries.keys().next().value
+            if (oldest === undefined) break
+            tries.delete(oldest)
+          }
+        }
+        times = []
       }
-      const times = tries.get(key) ?? []
       // A try made windowMs ago or more has left the window.
       while (times.length > 0 && at - times[0] >= windowMs) times.shift()
       // Rounded up, since the app's clock has fractions of a ms: rounded down, a try just before
       // the oldest leaves could be told to wait 0 ms, and be refused again when it came back.
       if (times.length >= limit) return Math.ceil(times[0] + windowMs - at)
       times.push(at)
+      tries.delete(key)
       tries.set(key, times)
       return undefined
     },

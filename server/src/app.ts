@@ -140,6 +140,18 @@ export function buildApp(
   // First, before any route: the CORS headers on every answer, and the preflight's answer.
   app.addHook('onRequest', hook)
 
+  // Baseline security headers on every response, preserving route-specific overrides.
+  app.addHook('onSend', async (_request, reply, payload) => {
+    if (reply.getHeader('x-content-type-options') === undefined)
+      reply.header('x-content-type-options', 'nosniff')
+    if (reply.getHeader('x-frame-options') === undefined) reply.header('x-frame-options', 'DENY')
+    if (reply.getHeader('referrer-policy') === undefined)
+      reply.header('referrer-policy', 'no-referrer')
+    if (reply.getHeader('content-security-policy') === undefined)
+      reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'")
+    return payload
+  })
+
   // Every refusal answers {"error": <code>} with a code from shared's list, Fastify's own as well
   // as ours, so that web/ reads the field as a code on every answer. An address no route has is
   // not-found. The rest Fastify refuses (bad JSON, a body over 4 KB, a content type no route
@@ -175,7 +187,19 @@ export function buildApp(
     verify: options.verify,
   })
 
+  // Liveness stays DB-free so frequent host probes do not keep serverless Postgres awake.
   app.get('/health', async () => ({ ok: true }))
+  // Readiness verifies live Postgres connectivity without leaking SQL/connection details.
+  app.get('/ready', async (request, reply) => {
+    if (!options.pool) return reply.code(503).send({ error: 'server-error' satisfies ErrorCode })
+    try {
+      await options.pool.query('select 1')
+      return { ok: true }
+    } catch (err) {
+      logFailure(request.log, err)
+      return reply.code(503).send({ error: 'server-error' satisfies ErrorCode })
+    }
+  })
   if (db) {
     const limits = restLimits(
       app,

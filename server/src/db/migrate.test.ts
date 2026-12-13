@@ -37,7 +37,12 @@ async function tables(client: pg.ClientBase) {
 
 test('the migrations make the tables, and a second run skips the file already applied', async (t) => {
   const client = await emptyDatabase(t)
-  assert.deepEqual(await migrate(client), ['0001_init.sql', '0002_admin.sql', '0003_list_sync.sql'])
+  assert.deepEqual(await migrate(client), [
+    '0001_init.sql',
+    '0002_admin.sql',
+    '0003_list_sync.sql',
+    '0004_indexes.sql',
+  ])
   assert.deepEqual(await tables(client), [
     'admin_actions',
     'list_items',
@@ -53,6 +58,7 @@ test('the migrations make the tables, and a second run skips the file already ap
     { name: '0001_init.sql' },
     { name: '0002_admin.sql' },
     { name: '0003_list_sync.sql' },
+    { name: '0004_indexes.sql' },
   ])
 })
 
