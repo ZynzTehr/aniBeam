@@ -408,7 +408,7 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The sync, a file of its own                       | 3,688 of 3,700 B   |
 | The sync's CSS, a file of its own                 | 882 of 900 B       |
 | The sign-in, a file of its own                    | 25,110 of 25,150 B |
-| The home page's shatter, a file of its own        | 6,002 of 6,050 B   |
+| The home page's shatter, a file of its own        | 6,012 of 6,050 B   |
 | The admin page, a page of its own (/admin)        | 35,116 of 35,200 B |
 | The admin page's CSS, a file of its own           | 2,108 of 2,150 B   |
 | Every other file                                  | 482 of 500 B       |

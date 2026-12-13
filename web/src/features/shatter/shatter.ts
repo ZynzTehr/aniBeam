@@ -637,7 +637,7 @@ export function startShatter(covered: boolean): Shatter {
         // Thrown no further than keeps it (its points, turned as it turns), all the way out and
         // with a margin for the throw's overshoot, off the words and buttons it must never cover.
         const hits = (f: number) => {
-          const a = c.rot + SPINS[p] * Math.min(1, f)
+          const a = c.rot + SPINS[p] * f
           const sh = rotV(7, 7, a)
           const turned = g.pts.map(([x, y]) => rotV(x, y, a))
           const xs = turned.map((q) => A0.x + (dv.x / dl) * mag * f + q.x)
@@ -652,17 +652,19 @@ export function startShatter(covered: boolean): Shatter {
         }
         let far = 1
         while (far > 0 && [0.25, 0.5, 0.75, 1, 1.15].some((t) => hits(far * t))) far -= 0.1
+        far = Math.max(0, far)
         const d = {
-          x: (dv.x / dl) * mag * Math.max(0, far),
-          y: (dv.y / dl) * mag * Math.max(0, far),
+          x: (dv.x / dl) * mag * far,
+          y: (dv.y / dl) * mag * far,
         }
         const A1 = { x: A0.x + d.x, y: A0.y + d.y }
-        const rot1 = c.rot + SPINS[p]
+        const spin = SPINS[p] * far
+        const rot1 = c.rot + spin
         // The card cracks: each piece thrown a little way, turning, eased in so it starts exactly
         // on the card.
         const broken = (s: number): Pose => {
           const b = eOutBack(prog(s, 0, B))
-          const q = { x: A0.x + d.x * b, y: A0.y + d.y * b, rot: c.rot + SPINS[p] * b, sc: 1, u: 0 }
+          const q = { x: A0.x + d.x * b, y: A0.y + d.y * b, rot: c.rot + spin * b, sc: 1, u: 0 }
           q.x = clearX(q, g.bw, g.bh, prog(s, 0, B))
           return q
         }

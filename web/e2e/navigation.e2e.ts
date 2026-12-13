@@ -1339,22 +1339,27 @@ test('a search with no matches links its line to the mood sliders: a click, Ente
       `${how}: the results' line`,
     )
     await browser.evaluate(`window.__stayed = true; true`)
-    if (how === 'click') await clickAt(link)
-    else if (how === 'Enter') {
+    const landedOnPull = async () =>
+      assert.ok(
+        await browser.waitFor(`document.activeElement.id === 'pull'`, 5000),
+        `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash`)}`,
+      )
+    if (how === 'click') {
+      await clickAt(link)
+      await landedOnPull()
+    } else if (how === 'Enter') {
       await browser.evaluate(`document.querySelector('${link}').focus(); true`)
       await browser.press('Enter')
+      await landedOnPull()
     } else {
       await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
       try {
         await tapOn(link)
+        await landedOnPull()
       } finally {
         await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
       }
     }
-    assert.ok(
-      await browser.waitFor(`document.activeElement.id === 'pull'`, 5000),
-      `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash`)}`,
-    )
     await frames()
     const at = await browser.evaluate<Record<string, unknown>>(FROM_LIST)
     // Under 900px neither set of links is drawn, whichever data-links names.
