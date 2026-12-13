@@ -637,15 +637,17 @@ export function startShatter(covered: boolean): Shatter {
         // Thrown no further than keeps it (its points, turned as it turns), all the way out and
         // with a margin for the throw's overshoot, off the words and buttons it must never cover.
         const hits = (f: number) => {
-          const turned = g.pts.map(([x, y]) => rotV(x, y, c.rot + SPINS[p] * Math.min(1, f)))
+          const a = c.rot + SPINS[p] * Math.min(1, f)
+          const sh = rotV(7, 7, a)
+          const turned = g.pts.map(([x, y]) => rotV(x, y, a))
           const xs = turned.map((q) => A0.x + (dv.x / dl) * mag * f + q.x)
           const ys = turned.map((q) => A0.y + (dv.y / dl) * mag * f + q.y)
           return M.protect.some(
             (R) =>
-              Math.max(...xs) > R.left &&
-              Math.min(...xs) < R.right &&
-              Math.max(...ys) > R.top &&
-              Math.min(...ys) < R.bottom,
+              Math.max(...xs) + Math.max(0, sh.x) > R.left &&
+              Math.min(...xs) + Math.min(0, sh.x) < R.right &&
+              Math.max(...ys) + Math.max(0, sh.y) > R.top &&
+              Math.min(...ys) + Math.min(0, sh.y) < R.bottom,
           )
         }
         let far = 1

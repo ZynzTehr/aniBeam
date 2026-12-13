@@ -113,7 +113,9 @@ This repo is an [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces
 
 ```
 AniBeam/
-├── .github/workflows/       # GitHub Actions CI (ci.yml) and live AniList audit (live-anilist.yml)
+├── .github/
+│   ├── actions/             # Local composite actions shared by workflows (setup-pg18, setup-chrome)
+│   └── workflows/           # GitHub Actions CI (ci.yml) and live AniList audit (live-anilist.yml)
 ├── web/                     # Frontend: React + Vite + TypeScript + Tailwind CSS v4
 │   ├── admin.html           # Separate entry page for the /admin Mod Desk (+0 B on normal visits)
 │   ├── e2e/                 # Browser checks (*.e2e.ts) and the Chrome driver they share
@@ -395,8 +397,8 @@ Each part of the production build, compressed with Brotli at quality 11, against
 
 | Part                                              | Now, of its budget |
 | ------------------------------------------------- | ------------------ |
-| The JS every visit loads                          | 96,549 of 96,600 B |
-| The CSS                                           | 13,390 of 13,450 B |
+| The JS every visit loads                          | 96,614 of 96,650 B |
+| The CSS                                           | 13,423 of 13,450 B |
 | The JS loaded only when needed (the samples)      | 14,350 of 14,500 B |
 | My List's page, a file of its own                 | 4,967 of 5,000 B   |
 | The mood scoring, a file of its own               | 955 of 1,500 B     |
@@ -406,7 +408,7 @@ Each part of the production build, compressed with Brotli at quality 11, against
 | The sync, a file of its own                       | 3,688 of 3,700 B   |
 | The sync's CSS, a file of its own                 | 882 of 900 B       |
 | The sign-in, a file of its own                    | 25,110 of 25,150 B |
-| The home page's shatter, a file of its own        | 6,012 of 6,050 B   |
+| The home page's shatter, a file of its own        | 6,002 of 6,050 B   |
 | The admin page, a page of its own (/admin)        | 35,116 of 35,200 B |
 | The admin page's CSS, a file of its own           | 2,108 of 2,150 B   |
 | Every other file                                  | 482 of 500 B       |

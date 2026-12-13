@@ -461,7 +461,7 @@ async function room(width: number, height: number) {
   })
   assert.ok(
     await browser.waitFor(
-      `${SCENE}?.dataset.room === '${ROOM}' && document.querySelectorAll('.ab-chat-room[data-live] .ab-chat-msg').length >= 5 && document.fonts.status === 'loaded'`,
+      `document.querySelector('dialog.ab-card.is-landed') && ${SCENE}?.dataset.room === '${ROOM}' && document.querySelectorAll('.ab-chat-room[data-live] .ab-chat-msg').length >= 5 && document.fonts.status === 'loaded'`,
       10_000,
     ),
     'the room never went live with its messages',
@@ -553,6 +553,10 @@ test('the page behind the chat holds still: as the card opens and chat shows, th
   await openChat()
   seen.opened = await browser.evaluate(MAIN)
   want.opened = first.main
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-tile[data-at="5"]')`, 10_000),
+    'episode 5 tile never showed',
+  )
   await browser.evaluate(`document.querySelector('.ab-chat-tile[data-at="5"]').click(); true`)
   assert.ok(
     await browser.waitFor(

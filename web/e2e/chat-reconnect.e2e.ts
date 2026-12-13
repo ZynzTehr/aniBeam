@@ -225,6 +225,8 @@ test('refused too-many-connections, the room says why and when it tries again, a
   } finally {
     await letGo()
   }
+  const afterBlock1 = await capped.counts()
+  const refusalsBlock1 = refusals()
   // Out again, the address's one connection taken meanwhile, then back to the front. Block first
   // here (without asserting >= 1 on drop) so the browser can't take the one slot before hold().
   await block(capped)
@@ -245,11 +247,21 @@ test('refused too-many-connections, the room says why and when it tries again, a
   } finally {
     await letGo()
   }
-  // It refused the page's connections it heard of, and no more.
-  assert.deepEqual(await capped.counts(), {
-    refusedConnections: refusals(),
-    refusedRequests: 0,
-  })
+  // In block 1 under Vite's React StrictMode, the initial mount-unmount-remount against a 1-slot
+  // cap can trigger one handshake refusal + polling fallback before the 2s/4s/8s WebSocket retries.
+  // In block 2 (no remount), every refusal must match the WebSocket frames the page heard, and no
+  // REST request is ever refused.
+  const counts = await capped.counts()
+  assert.equal(counts.refusedRequests, 0)
+  assert.ok(
+    afterBlock1.refusedConnections >= 3 && afterBlock1.refusedConnections <= 5,
+    `block 1 refused ${afterBlock1.refusedConnections} connections, expected 3..5`,
+  )
+  assert.equal(
+    counts.refusedConnections - afterBlock1.refusedConnections,
+    refusals() - refusalsBlock1,
+    'block 2 refused connections beyond the WebSocket refusals the page heard',
+  )
 })
 
 test('a room whose history failed reads itself once the socket joins again, as when the network comes back; Try again, focused, hands focus to the list as it goes', async () => {

@@ -423,6 +423,10 @@ test('Forward to the entry a closed trailer left ahead opens no trailer over the
   await browser.evaluate(`document.querySelector('.ab-chat-general').focus(); true`)
   await browser.press('Enter')
   assert.ok(await browser.waitFor(`location.search === '?ep=all'`, 5000), 'General opened no room')
+  assert.ok(
+    await browser.waitFor(`document.querySelector('.ab-chat-tile[data-at="28"]')`, 10_000),
+    'episode strip never finished loading',
+  )
   // The page as it is: the trailer, the address, where in history it is, focus and the scene.
   const state = `({
     trailer: Boolean(document.querySelector('dialog.ab-trailer')),

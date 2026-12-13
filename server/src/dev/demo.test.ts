@@ -60,7 +60,7 @@ function demo(t: TestContext, env: Record<string, string>, { npm = false } = {})
   })
   // Seen only by a test that awaits it.
   listening.catch(() => {})
-  return { signal, exited, listening, output: () => output }
+  return { pid: child.pid!, signal, exited, listening, output: () => output }
 }
 
 test('the dev entry refuses to start with NODE_ENV=production', async (t) => {
@@ -97,6 +97,7 @@ test('without DATABASE_URL, it starts a throwaway Postgres, and Ctrl-C deletes i
   const parent = mkdtempSync(path.join(tmpdir(), 'anibeam-demo-test-'))
   t.after(() => rmSync(parent, { recursive: true, force: true }))
   const {
+    pid,
     signal: send,
     exited,
     listening,
@@ -108,11 +109,23 @@ test('without DATABASE_URL, it starts a throwaway Postgres, and Ctrl-C deletes i
   assert.equal(clusters().length, 1)
   const history = await fetch(`${address}/rooms/anime:1:all/messages`)
   assert.equal(history.status, 200, output())
-  // Ctrl-C: the entry gets SIGINT from the terminal, and again from npm passing it on. npm waits
-  // for it, and exits as it does.
+  // Ctrl-C: the entry gets SIGINT from the terminal, and again from npm passing it on. Under bash
+  // (/bin/sh on macOS), sh waits for the entry and exits 0; under dash (/bin/sh on Ubuntu), sh
+  // exits on SIGINT and npm re-raises SIGINT on itself while the entry finishes stopping Postgres.
   send('SIGINT')
   const [code, signal] = await exited
-  assert.deepEqual({ code, signal }, { code: 0, signal: null }, output())
+  if (process.platform === 'linux' && code === null && signal === 'SIGINT') {
+    for (let i = 0; i < 100; i++) {
+      try {
+        process.kill(-pid, 0)
+      } catch {
+        break
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  } else {
+    assert.deepEqual({ code, signal }, { code: 0, signal: null }, output())
+  }
   assert.deepEqual(clusters(), [], 'the throwaway Postgres is deleted')
 })
 

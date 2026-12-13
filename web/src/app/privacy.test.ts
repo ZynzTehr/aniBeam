@@ -369,7 +369,10 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // trending's sound effect, ドン!, drawn over the shards.
 // Then round 2: that sound effect over the shards with its heading focused too, the heading then
 // a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
-const SITE_CSS = '76efc72039d3df2da094bc92ef9abca825442efe6cc856a335f15f67829d14e3'
+// Then Linux CI modal stability: html { scrollbar-gutter: stable } prevents classic 15–17px
+// Windows/Linux scrollbars from shifting the page horizontally when a title card or menu dialog
+// opens/closes. The CSS 13,423 B, still within its 13,450 B line.
+const SITE_CSS = '6b621cedb0b085668de7c5e9c99a171f8ea987a8ad7334cb6b00edcb23f5a6e7'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) => {
@@ -1076,9 +1079,12 @@ test('with JavaScript off, the built page says AniBeam needs it, in the card the
 // taking every-visit JS from 95,790 B to 96,549 B (budget 96,600 B; chat-off is 95,709 B). My
 // List's lazy page is 4,967 B (budget 5,000 B), the lazy sync engine + stylesheet loader are
 // 3,688 B (budget 3,700 B), and sync.css is 882 B (budget 900 B).
+// Then Linux CI skeleton fix (removing className="ab-strip-item" from Strip.tsx waiting
+// skeleton <li> so empty cards never run ab-pop; raw JS shrinks 30 B, Brotli-11 shifts +65 B
+// to 96,614 B, user sign-off 2026-12-12): every-visit JS budget raised to 96,650 B.
 // The fonts in web/public are copied as they are, outside the build, so this doesn't weigh them.
 const BUDGET = {
-  'the JS every visit loads': 96_600,
+  'the JS every visit loads': 96_650,
   'the CSS': 13_450,
   'the JS loaded only when needed': 14_500,
   'My List’s page': 5_000,

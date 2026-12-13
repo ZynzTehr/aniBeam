@@ -529,7 +529,7 @@ test('at 280px the rolled card fits the screen whole, its rarity’s rule, My Li
   // title is brought to the top of the screen, so its text, its buttons and the matches under it
   // are on it (a shift off the screen counts for nothing); Math.random at 0 rolls the decade's
   // most popular titles in turn, the same every run, one or two lines long at this width.
-  await browser.load({ width: 280, height: 653 })
+  await browser.load({ width: 280, height: 653, phone: true })
   assert.ok(await browser.titlesShown())
   await browser.landAll()
   const roll = async () => {
@@ -560,7 +560,9 @@ test('at 280px the rolled card fits the screen whole, its rarity’s rule, My Li
       return part.matches('button') || over > 0.5 ? [name + (over > 0.5 ? ' reaches ' + over.toFixed(1) + 'px past the screen' : '')] : []
     })
   })()`)
-  const wide = await browser.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)
+  const wide = await browser.evaluate<number>(
+    `document.documentElement.scrollWidth - document.documentElement.clientWidth`,
+  )
   // What its rarity means, under its text (A11).
   const rule = await browser.evaluate<string>(
     `document.querySelector('.ab-result.is-open .ab-rule')?.textContent ?? 'none'`,
@@ -650,7 +652,7 @@ test('a listed title’s stamp ends its cover’s name, shows inside its panel c
   // The list comes as another tab's write does, by the storage event, in steps: with panels 4 and
   // 5 on the screen, then the decade card, then the top match, each listed as it shows, so a stamp
   // that took room, or grew in place as it changed, would count as a shift.
-  await browser.load({ width: 280, height: 653, reduceMotion: true })
+  await browser.load({ width: 280, height: 653, phone: true, reduceMotion: true })
   assert.ok(await browser.titlesShown())
   await browser.landAll()
   const panel = (n: number) => `document.querySelector('.ab-grid > .ab-panel:nth-child(${n})')`
