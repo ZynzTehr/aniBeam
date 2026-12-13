@@ -556,7 +556,7 @@ test('storage cap prunes oldest tombstones by (updated_at asc, anime_id asc), ke
     },
   })
   assert.equal(partialOver.statusCode, 400)
-  assert.deepEqual(partialOver.json(), { error: 'invalid' })
+  assert.deepEqual(partialOver.json(), { error: 'list-cap-exceeded' })
   assert.deepEqual(await heardPartialRollback(), [])
   const { rows: tombsIntact } = await db.pool.query<{ anime_id: number }>(
     `select anime_id from list_items where auth_uid = 'uid-alice' and deleted = true order by updated_at asc, anime_id asc`,
@@ -691,7 +691,7 @@ test('storage cap prunes oldest tombstones by (updated_at asc, anime_id asc), ke
     },
   })
   assert.equal(overCap.statusCode, 400)
-  assert.deepEqual(overCap.json(), { error: 'invalid' })
+  assert.deepEqual(overCap.json(), { error: 'list-cap-exceeded' })
   assert.deepEqual(
     await heardSilent(),
     [],

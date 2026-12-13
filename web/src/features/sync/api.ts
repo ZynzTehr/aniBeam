@@ -5,6 +5,7 @@ export type SyncError =
   | 'sign-in-required'
   | 'bad-token'
   | 'rate-limited'
+  | 'list-cap-exceeded'
   | 'invalid'
   | 'server-error'
   | 'offline'
@@ -52,6 +53,9 @@ function classifyFailure(status: number, body: unknown, headers: Headers): ApiRe
       if (Number.isFinite(hdr) && hdr > 0) retryAfterMs = Math.max(1000, Math.ceil(hdr * 1000))
     }
     return { ok: false, error: 'rate-limited', ...(retryAfterMs !== undefined && { retryAfterMs }) }
+  }
+  if (status === 400 && code === 'list-cap-exceeded') {
+    return { ok: false, error: 'list-cap-exceeded' }
   }
   if (status === 400 || status === 413 || status === 415) {
     return { ok: false, error: 'invalid' }

@@ -43,6 +43,24 @@ let pausedUntil = 0
 /** True while requests are being held back for a rate limit. */
 export const isRateLimited = () => pausedUntil > Date.now()
 
+/** Waits for `ms`, aborting immediately if `signal` fires so cancelled queries do not hang. */
+function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError'))
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason ?? new DOMException('This operation was aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export async function anilist<T>(
   query: string,
   variables: Variables = {},
@@ -50,7 +68,7 @@ export async function anilist<T>(
 ): Promise<T> {
   // Check again after every wait: a response that arrived meanwhile may have extended the pause.
   while (pausedUntil > Date.now()) {
-    await new Promise((resolve) => setTimeout(resolve, pausedUntil - Date.now()))
+    await waitWithAbort(pausedUntil - Date.now(), signal)
   }
 
   let res: Response
@@ -63,9 +81,10 @@ export async function anilist<T>(
     })
   } catch (error) {
     // AniList's burst limiter can answer 429 without CORS headers, which the browser
-    // reports only as a failed connection, so wait the full minute in case it was one.
-    // A request we cancelled ourselves pauses nothing.
-    if (!signal?.aborted) pausedUntil = Date.now() + 60_000
+    // reports only as a failed connection, so wait the full minute when online.
+    // Cancelled requests and genuine offline failures never trigger a 60-second freeze.
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false
+    if (!signal?.aborted && online) pausedUntil = Date.now() + 60_000
     throw error
   }
   if (res.status === 429 || res.headers.get('X-RateLimit-Remaining') === '0') {

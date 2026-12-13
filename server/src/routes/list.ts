@@ -191,7 +191,7 @@ export function listRoutes(
         })
       } catch (err) {
         if (err instanceof ListCapExceeded) {
-          return reply.code(400).send({ error: 'invalid' satisfies ErrorCode })
+          return reply.code(400).send({ error: 'list-cap-exceeded' satisfies ErrorCode })
         }
         throw err
       }
