@@ -1,29 +1,5 @@
-@import 'tailwindcss' source(none);
-/* Tailwind makes a utility of any word that names one in the files it reads, even in a comment or
-   a test's string. Left to itself, it reads every file in web/, and the production stylesheet
-   carried some 600 bytes of rules that no page uses, such as .container and .transition. So it
-   reads only the app's own code and index.html: not the tests, the browser checks, the scripts,
-   or the development-only prototypes and gallery (privacy.test.ts makes sure). Nor the chat's
-   code, which has a stylesheet of its own, loaded with it (features/chat/chat.css), nor the
-   sign-in's, which chat loads, so this one stays the same whatever their code says. */
-@source '../';
-@source '../../index.html';
-@source not '../**/*.test.{ts,tsx}';
-@source not '../prototype';
-@source not '../gallery';
-@source not '../features/chat';
-@source not '../features/signin';
-@source not '../features/sync';
-@source not '../admin';
+@layer base, components, utilities;
 @import '../components/components.css' layer(components);
-
-/*
- * Layer order (Tailwind v4 uses native CSS cascade layers):
- *   theme → base → components → utilities → unlayered CSS
- * Later layers win regardless of selector specificity. Put custom component
- * styles in @layer components so utility classes (e.g. p-4) can still
- * override them. CSS written outside any layer beats every utility.
- */
 
 /*
  * Fonts, self-hosted so visitors never contact Google. Each file is a subset
@@ -59,11 +35,7 @@
   src: url('/fonts/m-plus-rounded-1c-800.woff2') format('woff2');
 }
 
-/*
- * Design tokens. The plain custom properties are the source of truth, so
- * component CSS reads them directly (var(--ink)). @theme inline exposes the
- * same values to Tailwind utilities (bg-paper, text-ink, font-display, ...).
- */
+/* Design tokens read directly by component stylesheets (var(--ink)). */
 :root {
   color-scheme: light;
 
@@ -102,19 +74,24 @@
   --slam-stagger: 90ms; /* the time between parts that land together */
 }
 
-@theme inline {
-  --color-paper: var(--paper);
-  --color-ink: var(--ink);
-  --color-hot: var(--hot);
-  --color-sun: var(--sun);
-  --color-accent: var(--anime-accent);
-  --color-accent-text: var(--anime-accent-text);
-  --font-display: var(--display);
-  --font-body: var(--body);
-  --ease-spring: var(--spring);
-}
-
 @layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+
+  html {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   /* Paper with a faint screentone dot, as in the design. */
   body {
     min-height: 100svh;
@@ -124,5 +101,94 @@
     color: var(--ink);
     font-family: var(--body);
     -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  b,
+  strong {
+    font-weight: bolder;
+  }
+
+  ol,
+  ul,
+  menu {
+    list-style: none;
+  }
+
+  img,
+  svg,
+  video,
+  canvas,
+  iframe {
+    display: block;
+    vertical-align: middle;
+  }
+
+  img,
+  video {
+    max-width: 100%;
+    height: auto;
+  }
+
+  button,
+  input,
+  select,
+  optgroup,
+  textarea {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+
+  button,
+  input:where([type='button'], [type='reset'], [type='submit']) {
+    appearance: button;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  ::placeholder {
+    opacity: 1;
+  }
+
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+
+  [hidden]:where(:not([hidden='until-found'])) {
+    display: none !important;
+  }
+}
+
+@layer utilities {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
   }
 }

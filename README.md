@@ -50,7 +50,7 @@ Neither workflow deploys or runs database migrations. Vercel handles web preview
 
 The site deploys on [Vercel](https://vercel.com). Sign in with GitHub and import this repository. Vercel finds two apps, `web` and the Fastify chat server, so import only `web`. Vercel then uses its Vite settings with `web` as the root directory. It installs `web/` alone, from `web/package.json`, not the workspaces, runs `npm run build`, and serves `dist`. So the web app never imports a package that only the repo's root has (`web/src/app/dependencies.test.ts` checks), nor `shared/` or `server/` code. No environment variables are needed to keep chat off: the card keeps "Chat about it Soon" until `VITE_CHAT_API_URL`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_APP_ID` are set there (see [Chat in the web app](#chat-in-the-web-app)). `web/vercel.json` sends only the addresses the app knows to `index.html`: a title's own address, such as `/anime/154587`, `/list` and `/mood`, each also with a last slash (see Title addresses); `/` is `index.html` itself. It also rewrites `/admin` and `/admin/` to `admin.html`, the separate moderation desk page built via `web/vite.admin.config.ts` so normal visitors download zero bytes of admin code. Vercel answers any other address that is no file with the page not found, `web/public/404.html`, and a real 404 status (see Error screens). Case matters, so `/LIST` gets the page not found too, as the live site showed after the merge (2026-12-06). Addresses under `/api` get Vercel's own plain "NOT_FOUND" page instead of ours, still with a 404 status. `npm run dev` and `vite preview` rewrite `/admin` and `/admin/` to `admin.html` (`web/scripts/admin-vite.ts`) and send every other unknown address to the app, which turns one it doesn't know into `/`, so only a unit check (`web/src/app/vercel.test.ts`) can catch a rule that is missing or too wide: it holds the rewrites to `/admin`, `/admin/`, and the addresses `web/src/lib/route.ts` reads, over some 2,000 made-up paths, each rewrite to a source and a destination alone (a `has` or a `missing` would apply it to some requests only), and the file to its rewrites alone.
 
-After that, every pull request gets a preview link, and merging into `main` updates the live site. The chat server runs elsewhere, on a host that keeps WebSocket connections open (see below).
+After that, every pull request gets a preview link, and merging into `main` updates the live site. Optionally set `VITE_ANILIST_PROXY=1` in Vercel to route shared AniList catalog reads (`trending`, eras, mood pools, and title pages) through the CDN-cached `GET /api/anilist` serverless function (`web/api/anilist.ts`) while keeping high-cardinality search and My List queries direct. The chat server runs elsewhere, on a host that keeps WebSocket connections open (see below), and exposes both `/health` (DB-free liveness) and `/ready` (live Postgres readiness).
 
 ### The chat server's host: Render and Neon
 
@@ -64,7 +64,7 @@ Facts marked **check** come from search results, not from the providers' own pag
 
 **1. The database (Neon).** Make a project in the region you will pick on Render: Render's free plan offered Oregon only, so Neon's AWS US West 2 (Oregon). Copy its **direct** address, the one whose host has no `-pooler`, whole, with its `?sslmode=require`, into your password manager. It holds the database's password, so it is the one secret: it goes only into Render's secret settings and your own `server/.env.migrate`, never into the repo, Vercel or a chat (a test, `server/src/secrets.test.ts`, fails if any file git tracks, or would add, holds an address with a password). The server uses the direct address too: one server needs no pooler, and the migrations' lock needs one steady session (**guess**: the free plan's connections fit the server's pool of 10).
 
-**2. The tables, from your Mac.** Make `server/.env.migrate` with one line, `MIGRATE_DATABASE_URL=` and that address, then run `npm run migrate --workspace server` from the repo root. It prints the database's name and host, then `Ran 0001_init.sql`, `Ran 0002_admin.sql`, and `Ran 0003_list_sync.sql` (on a database that already has the earlier migrations, only the new files such as `Ran 0003_list_sync.sql`). Run it again: `Migrations: none needed`. After the first line, pg, the Postgres client, prints a long `SECURITY WARNING` about `sslmode=require`. It is harmless: pg 8 already treats `require` as `verify-full`, which checks the database's certificate fully, as the warning says, and it warns of a change in its next major version. To quiet it, here and in Render's log at the server's first query, change `sslmode=require` to `sslmode=verify-full` in the address, in both places it goes: that is what pg does now anyway. Migrations run only this way (D15), never as the server starts, so a bad one can't stop the server (see [History](#history) for what the command refuses).
+**2. The tables, from your Mac.** Make `server/.env.migrate` with one line, `MIGRATE_DATABASE_URL=` and that address, then run `npm run migrate --workspace server` from the repo root. It prints the database's name and host, then `Ran 0001_init.sql`, `Ran 0002_admin.sql`, `Ran 0003_list_sync.sql`, and `Ran 0004_indexes.sql` (on a database that already has the earlier migrations, only the new files such as `Ran 0004_indexes.sql`). Run it again: `Migrations: none needed`. After the first line, pg, the Postgres client, prints a long `SECURITY WARNING` about `sslmode=require`. It is harmless: pg 8 already treats `require` as `verify-full`, which checks the database's certificate fully, as the warning says, and it warns of a change in its next major version. To quiet it, here and in Render's log at the server's first query, change `sslmode=require` to `sslmode=verify-full` in the address, in both places it goes: that is what pg does now anyway. Migrations run only this way (D15), never as the server starts, so a bad one can't stop the server (see [History](#history) for what the command refuses).
 
 **3. The web service (Render).** Sign up with GitHub (**check** whether a card is asked for), and make a Web Service from this repository:
 
@@ -117,8 +117,9 @@ AniBeam/
 │   ├── ISSUE_TEMPLATE/      # GitHub issue forms (bug, feature, accessibility) and chooser config
 │   ├── actions/             # Local composite actions shared by workflows (setup-pg18, setup-chrome)
 │   └── workflows/           # GitHub Actions CI (ci.yml) and live AniList audit (live-anilist.yml)
-├── web/                     # Frontend: React + Vite + TypeScript + Tailwind CSS v4
+├── web/                     # Frontend: React + Vite + TypeScript + native layered CSS
 │   ├── admin.html           # Separate entry page for the /admin Mod Desk (+0 B on normal visits)
+│   ├── api/                 # Optional Vercel serverless functions (CDN-cached AniList catalog proxy)
 │   ├── e2e/                 # Browser checks (*.e2e.ts) and the Chrome driver they share
 │   │   └── anilist/         # AniList's answers, recorded for the browser checks
 │   ├── public/              # Static files served as-is, including the fonts
@@ -138,7 +139,7 @@ AniBeam/
 │       ├── prototype/       # Design prototypes, development only (?variant=A|B|C|D)
 │       ├── gallery/         # Component gallery, development only (?gallery)
 │       ├── lib/             # Low-level clients and helpers (AniList client, query cache, the address, Firebase)
-│       ├── styles/          # Tailwind entry point, design tokens, custom CSS
+│       ├── styles/          # Base reset, CSS cascade layers, design tokens, and utilities (.sr-only)
 │       └── main.tsx         # Entry point
 ├── server/                  # Chat API: Fastify + Socket.IO + Postgres
 │   ├── migrations/          # SQL files that make and change the tables, run once each, in order
@@ -438,9 +439,9 @@ For when AniList can't be reached, `web/src/features/anime/samples.ts` bundles 3
 
 The look is the manga-page design chosen in Phase 2: paper, ink outlines, screentone and sound effects.
 
-Design tokens are plain CSS custom properties in `web/src/styles/index.css`, such as `--paper`, `--ink` and `--spring`. Component CSS reads them directly, and an `@theme inline` block exposes them to Tailwind utilities like `bg-paper` and `font-display`. `npm test` fails if nothing reads a token, or if `components.css` copies a token's color, `clamp()` or other function instead of reading it.
+Design tokens are plain CSS custom properties in `web/src/styles/index.css`, such as `--paper`, `--ink` and `--spring`. Component CSS reads them directly. `npm test` fails if nothing reads a token, or if `components.css` copies a token's color, `clamp()` or other function instead of reading it.
 
-The components live in `web/src/components`, with their styles in `components.css`. Every class there starts with `ab-`, so none collide with Tailwind utilities, and the file loads in the components layer.
+The components live in `web/src/components`, with their styles in `components.css`. Every class there starts with `ab-`, and the file loads in the `@layer components` cascade layer.
 
 Each title tints its panel, card or capsule with its AniList cover color. `deriveAccent` in `web/src/features/theming` turns that color into two colors. The fill reaches 4.5:1 contrast against ink, and the text color reaches 4.5:1 on the dotted paper. Only lightness and chroma change, so the hue stays the title's own. The tests check 5,832 colors spread across the RGB cube.
 
@@ -659,13 +660,12 @@ AniList replaces covers now and then, and an old file can disappear. A cover tha
 
 AniList always has trending and 1990s titles, but while busy it can send a list of them empty. Twice, AniList took about 13 seconds to answer a first visit and sent no trending titles, and a run 2 minutes later passed. So when either list comes back empty, and nothing else is wrong with the answer, the first-visit check asks once more, 20 seconds later, from a fresh first visit. If the second answer has the titles, the check goes on with it, and its output says that AniList's first answer was empty. If a list comes back empty again, with nothing else wrong, the check skips: "AniList answered the app's first-visit request twice, 20 seconds apart, with no titles in data.trending.media, a list it always fills: it isn't answering in full right now. It's not the app." An empty list with anything else wrong in the answer, such as a cover over http, fails at once, naming all of it: AniList being busy doesn't explain the rest. A list with some titles, but fewer than the page shows, still fails at once as AniList's data. Before changing a rule for it, run the checks again.
 
-### Tailwind CSS v4 and custom CSS
+### CSS cascade layers and custom CSS
 
-Tailwind v4 is configured in CSS, not JavaScript. `web/src/styles/index.css` imports Tailwind and holds the design tokens. There is no `tailwind.config.js` or `postcss.config.js`; the `@tailwindcss/vite` plugin handles everything.
+AniBeam styles itself with plain CSS custom properties and native CSS cascade layers declared in `web/src/styles/index.css`: `@layer base, components, utilities`. A later layer wins regardless of selector specificity, so no `!important` is needed.
 
-Tailwind makes a utility of any word that names one in the files it reads, even in a comment, and by default it reads every file. So `index.css` imports it with `source(none)` and names what it reads: `web/src` and `web/index.html`, but not the tests, the prototypes or the gallery (the browser checks and the scripts sit outside `web/src`). Reading everything, it had shipped about 600 bytes of rules no page used. `npm test` checks this with canaries, utility names written only in files Tailwind mustn't read, such as `italic` in `privacy.test.ts`: none may have a rule in the production stylesheet. The other way round, every Tailwind class the app's markup uses must have its rule there, and every one of the app's own `ab-` and `is-` classes a rule in its stylesheets, so a misspelt class fails.
-
-Tailwind v4 uses native CSS cascade layers, ordered `theme → base → components → utilities`. A later layer wins regardless of selector specificity, so no `!important` is needed. One rule to remember: **put custom component styles inside `@layer components`**. CSS written outside any layer beats every utility class, so a utility like `p-4` would stop working on that element.
+- Put browser resets in `@layer base`, component styles in `@layer components`, and small helper utilities such as `.sr-only` in `@layer utilities`.
+- `web/src/app/privacy.test.ts` checks that `.sr-only` is present in the production stylesheet, that every utility class and `ab-`/`is-` class referenced in app markup has a matching rule, and that enabling chat does not change the every-visit stylesheet.
 
 ### Chat in the web app
 
