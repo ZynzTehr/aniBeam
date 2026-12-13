@@ -4,6 +4,7 @@
 import type { ErrorCode, MessageReport } from '@anibeam/shared'
 import { sql } from 'drizzle-orm'
 import type pg from 'pg'
+import { isActiveBanSql, isNotBannedSql } from '../db/ban-sql.ts'
 import { transaction } from '../db/transaction.ts'
 
 /** How many people's reports hide a message. */
@@ -50,7 +51,7 @@ export async function report(
     // banned when it commits, and a ban made first is seen. A row held FOR SHARE can still be
     // read, and the same user's other reports may hold it too.
     const { rows: users } = await tx.execute<{ id: string; banned: boolean }>(
-      sql`select id, (banned_at is not null and (banned_until is null or banned_until > now())) as banned
+      sql`select id, ${isActiveBanSql()} as banned
         from users where auth_uid = ${uid} for share`,
     )
     const [user] = users
@@ -75,7 +76,7 @@ export async function report(
       sql`select count(*)::int as count from reports join users on users.id = reports.reporter_id
         where reports.message_id = ${id}
           and reports.dismissed_at is null
-          and (users.banned_at is null or users.banned_until <= now())`,
+          and ${isNotBannedSql('users')}`,
     )
     if (counted[0].count < HIDE_AT) return { hidden: undefined }
     const { rows: hid } = await tx.execute(
