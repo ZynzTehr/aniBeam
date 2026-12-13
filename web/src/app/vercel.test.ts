@@ -165,10 +165,23 @@ test('the addresses Vercel gives the app and admin desk are the exact ones they 
   )
 })
 
-test('Vercel changes no address on the way: no redirect, clean URLs or trailing-slash rule', () => {
-  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs, and
-  // any other key could change how an address is answered: vercel.json holds its rewrites alone.
-  assert.deepEqual(Object.keys(config), ['rewrites'])
+test('Vercel changes no address on the way and sets baseline security headers', () => {
+  // A trailing-slash or clean-URL rule would redirect /anime/154587/ before the rewrite runs, so
+  // vercel.json holds only rewrites and security headers.
+  assert.deepEqual(Object.keys(config).sort(), ['headers', 'rewrites'])
+  const rules = config.headers as Array<{
+    source: string
+    headers: Array<{ key: string; value: string }>
+  }>
+  assert.equal(rules.length, 1)
+  assert.equal(rules[0].source, '/(.*)')
+  const map = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]))
+  assert.equal(map['X-Content-Type-Options'], 'nosniff')
+  assert.equal(map['X-Frame-Options'], 'DENY')
+  assert.equal(map['Referrer-Policy'], 'strict-origin-when-cross-origin')
+  assert.ok(map['Permissions-Policy'])
+  assert.match(map['Content-Security-Policy'] ?? '', /frame-ancestors 'none'/)
+  assert.match(map['Content-Security-Policy'] ?? '', /default-src 'self'/)
 })
 
 // The page not found (the user's pick 2B): Vercel serves web/public/404.html, copied to the site as

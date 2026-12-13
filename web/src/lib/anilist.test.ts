@@ -280,3 +280,18 @@ test('sends one JSON POST with the query and variables to AniList', async (t) =>
   assert.equal(init.body, '{"query":"query ($id: Int) { x }","variables":{"id":7}}')
   assert.equal(init.signal, signal)
 })
+
+test('when proxy is enabled for a catalog op, sends GET /api/anilist without freezing on network errors', async (t) => {
+  const calls: [string, RequestInit][] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push([url, init])
+    if (calls.length === 1) throw new TypeError('temporary proxy error')
+    return new Response(JSON.stringify({ data: { Page: { media: [] } } }))
+  })
+  await assert.rejects(anilist('query { x }', {}, undefined, 'op=trending', true), TypeError)
+  const data = await anilist('query { x }', {}, undefined, 'op=trending', true)
+  assert.deepEqual(data, { Page: { media: [] } })
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0][0], '/api/anilist?op=trending')
+  assert.equal(calls[0][1].method, 'GET')
+})

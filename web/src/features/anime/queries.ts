@@ -2,7 +2,10 @@ import { hashKey, queryOptions, type QueryClient, type QueryKey } from '@tanstac
 import { anilist, AniListError, isRateLimited, type Variables } from '../../lib/anilist.ts'
 import { moodScoring } from '../mood/loadScoring.ts'
 import { pullable } from '../mood/roll.ts'
+import { ERAS, FIRST_ERA, QUERIES, SAFE, type Era } from './catalog.ts'
 import { tagsOf, type TagFlags } from './tags.ts'
+
+export { ERAS, FIRST_ERA, QUERIES, SAFE, type Era }
 
 /** One of AniList's tags on a title, with what the card needs to place it (see tags.ts). */
 export type Tag = TagFlags & { name: string }
@@ -42,17 +45,6 @@ export type Media = {
  */
 export type Title = Media & { status?: string | null }
 
-// Every media query must keep SAFE, which keeps adult titles out (the gacha
-// shows random picks to anyone). queries.test.ts fails if any media(...) call in
-// the source drops it. SAFE only works on top-level media(...) calls: titles
-// reached through relations or recommendations (Phase 3) can't take it, so those
-// must request isAdult and drop flagged titles in code.
-export const SAFE = 'isAdult: false, genre_not_in: ["Hentai"]'
-const CARD = `id title { romaji english native } coverImage { extraLarge large color } bannerImage
-  genres averageScore format episodes season seasonYear studios(isMain: true) { nodes { name } }
-  nextAiringEpisode { episode airingAt } description(asHtml: false) duration
-  tags { name rank isAdult isGeneralSpoiler isMediaSpoiler } trailer { id site }`
-
 /**
  * A title as the cache keeps it: its tags cut to those the card shows, the top 8 and the top 8
  * spoilers, of the 28 a popular title has on average (75 for One Piece). The lists carry each
@@ -63,79 +55,6 @@ export const cardOf = <T extends Media>(media: T): T => {
   const { shown, spoilers } = tagsOf(media.tags)
   return { ...media, tags: [...shown, ...spoilers] }
 }
-
-// A page of each list. The queries below are built from them, so the request for both of a first
-// visit's lists asks for exactly what the two on their own do.
-const TRENDING = `Page(perPage: 20) { media(type: ANIME, sort: TRENDING_DESC, countryOfOrigin: "JP", ${SAFE}) { ${CARD} } }`
-const ERA_VARIABLES =
-  '$from: FuzzyDateInt, $to: FuzzyDateInt, $status: MediaStatus, $notStatus: MediaStatus'
-const ERA = `Page(perPage: 20) { media(type: ANIME, sort: POPULARITY_DESC, countryOfOrigin: "JP", startDate_greater: $from, startDate_lesser: $to, status: $status, status_not: $notStatus, ${SAFE}) { ${CARD} } }`
-
-/**
- * A page of 50 of a decade's mood pool (the plan's B1 a): its most popular Japanese titles, as the
- * decade's own page has them, but only those on more than 1,000 AniList users' lists, and every
- * field a title card needs, so a match or a roll opens with no request. Every tag comes with them,
- * as AniList can't be asked for some: the mood map's tags and the card's own cut are kept in code
- * (see poolTitleOf). hasNextPage says whether page 3 is worth asking for.
- */
-// Each pool title also says which titles came before and after it (its seasons, films and the
-// like), so a roll can skip another season of a show rolled lately (the user's choice, B2 b).
-const SEASONS = 'relations { edges { relationType(version: 2) node { id type } } }'
-
-const poolPage = (page: number) =>
-  `Page(page: ${page}, perPage: 50) { pageInfo { hasNextPage } media(type: ANIME, sort: POPULARITY_DESC, countryOfOrigin: "JP", popularity_greater: 1000, startDate_greater: $from, startDate_lesser: $to, status: $status, status_not: $notStatus, ${SAFE}) { ${CARD} ${SEASONS} } }`
-
-export const QUERIES = {
-  trending: `query { ${TRENDING} }`,
-  era: `query (${ERA_VARIABLES}) { ${ERA} }`,
-  search: `query ($search: String) { Page(perPage: 20) { media(type: ANIME, sort: SEARCH_MATCH, search: $search, ${SAFE}) { ${CARD} } } }`,
-  // A first visit's trending and first decade in one request, each list under its own name
-  // (see bothLists).
-  firstVisit: `query (${ERA_VARIABLES}) { trending: ${TRENDING} era: ${ERA} }`,
-  // A decade's mood pool, its first two pages of 50 in one request, each under its own name.
-  pool: `query (${ERA_VARIABLES}) { p1: ${poolPage(1)} p2: ${poolPage(2)} }`,
-  // A decade's page and its mood pool in one request, for a decade picked with a slider set, each
-  // list under its own name, as the pool and the decade's page have them on their own.
-  decadeWithPool: `query (${ERA_VARIABLES}) { era: ${ERA} p1: ${poolPage(1)} p2: ${poolPage(2)} }`,
-  // A decade's mood pool's page 3, its next 50 titles, under its own name: asked for once, by a
-  // roll made with fewer than 10 of the pool's titles left to come up, if page 2 said there is a
-  // page 3 (the plan's A12, see poolPage3Query).
-  poolPage3: `query (${ERA_VARIABLES}) { p3: ${poolPage(3)} }`,
-  // The titles bundled for when AniList can't be reached, by id (see scripts/refresh-samples.ts).
-  // Only finished titles, so none has an episode countdown that would go stale in the bundle.
-  // One title by its AniList id, for a card opened at its address (/anime/:id). AniList answers 404
-  // for an id it has no anime for, and for an adult title, which SAFE keeps out.
-  title: `query ($id: Int) { Media(id: $id, type: ANIME, ${SAFE}) { ${CARD} status } }`,
-  samples: `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, status: FINISHED, type: ANIME, ${SAFE}) { ${CARD} } } }`,
-  // The titles on the visitor's list (spec §3F), by id, at most 50, a page of AniList's: the
-  // samples' query without their FINISHED filter, as the list holds airing titles too (see
-  // listQuery). AniList gives them in an order of its own.
-  list: `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME, ${SAFE}) { ${CARD} } } }`,
-}
-
-export type Era = { id: string; label: string; variables: Variables }
-
-// AniList dates are FuzzyDateInt numbers (YYYYMMDD; a year-only date is YYYY0000)
-// and both bounds are exclusive, so the 1980s are "after 1979-99-99, before 1990-00-00".
-// Unreleased titles belong to Upcoming only, even when they already have a date.
-const decade = (year: number): Era => ({
-  id: `${year}s`,
-  label: `${year}s`,
-  variables: { from: year * 10000 - 1, to: (year + 10) * 10000, notStatus: 'NOT_YET_RELEASED' },
-})
-
-export const ERAS: Era[] = [
-  {
-    id: 'pre-1970',
-    label: 'Pre-1970',
-    variables: { from: 10000000, to: 19700000, notStatus: 'NOT_YET_RELEASED' },
-  },
-  ...[1970, 1980, 1990, 2000, 2010, 2020].map(decade),
-  { id: 'upcoming', label: 'Upcoming', variables: { status: 'NOT_YET_RELEASED' } },
-]
-
-/** The decade the page opens on. A first visit asks for it in one request with trending. */
-export const FIRST_ERA = ERAS.find((era) => era.id === '1990s')!
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -153,6 +72,8 @@ const bothLists = () =>
   (bothRunning ??= anilist<{ trending: Page; era: Page }>(
     QUERIES.firstVisit,
     FIRST_ERA.variables,
+    undefined,
+    'op=firstVisit',
   ).finally(() => (bothRunning = undefined)))
 
 /**
@@ -184,6 +105,7 @@ const mediaQuery = (
   variables: Variables,
   staleTime: number,
   part?: 'trending' | 'era',
+  proxyQuery?: string,
 ) =>
   queryOptions({
     queryKey: ['anilist', query, variables],
@@ -194,11 +116,13 @@ const mediaQuery = (
             query,
             variables,
             isRateLimited() ? context.signal : undefined,
+            proxyQuery,
           ).then((data) => data.Page.media.map(cardOf)),
     staleTime,
   })
 
-export const trendingQuery = () => mediaQuery(QUERIES.trending, {}, 30 * MINUTE, 'trending')
+export const trendingQuery = () =>
+  mediaQuery(QUERIES.trending, {}, 30 * MINUTE, 'trending', 'op=trending')
 
 export const eraQuery = (era: Era) => {
   const options = mediaQuery(
@@ -206,6 +130,7 @@ export const eraQuery = (era: Era) => {
     era.variables,
     6 * HOUR,
     era === FIRST_ERA ? 'era' : undefined,
+    `op=era&era=${encodeURIComponent(era.id)}`,
   )
   return queryOptions({
     ...options,
@@ -358,7 +283,12 @@ const withPool = (client: QueryClient | undefined, era: Era) => {
  */
 function sendWithPool(client: QueryClient, era: Era) {
   const shared: Shared = {
-    sent: anilist<DecadeAndPool>(QUERIES.decadeWithPool, era.variables),
+    sent: anilist<DecadeAndPool>(
+      QUERIES.decadeWithPool,
+      era.variables,
+      undefined,
+      `op=decadeWithPool&era=${encodeURIComponent(era.id)}`,
+    ),
     at: Date.now(),
   }
   shared.sent.catch(() => (shared.failed = true))
@@ -424,6 +354,7 @@ export const poolQuery = (era: Era) =>
           QUERIES.pool,
           era.variables,
           isRateLimited() ? context.signal : undefined,
+          `op=pool&era=${encodeURIComponent(era.id)}`,
         )
         return poolOf(pages, MOOD_TAGS)
       } finally {
@@ -451,6 +382,7 @@ export const poolPage3Query = (era: Era) =>
         QUERIES.poolPage3,
         era.variables,
         isRateLimited() ? context.signal : undefined,
+        `op=poolPage3&era=${encodeURIComponent(era.id)}`,
       )
       return pullable(p3.media).map((media) => poolTitleOf(media, MOOD_TAGS))
     },
@@ -498,6 +430,7 @@ export const titleQuery = (id: number) =>
         QUERIES.title,
         { id },
         isRateLimited() ? context.signal : undefined,
+        `op=title&id=${id}`,
       ).then((data) => {
         // AniList answers 404 with an error for an id with no anime (anilist() throws it); an
         // answer with no title and no error says the same, so it reads the same.
