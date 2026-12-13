@@ -310,8 +310,6 @@ test('the page not found draws in the site’s colors and fonts', () => {
 // What the page not found leaves out of a rule of the site's on purpose, or adds, each with its
 // reason and, for what it adds, its value.
 const LEFT_OUT: Record<string, string[]> = {
-  // No dialogs or scroll lock on the 404 page, so it never needs a held scrollbar gutter.
-  html: ['scrollbar-gutter'],
   // The speed lines: it is on the site's plain paper, as the page for JavaScript off is.
   '.ab-crash': ['background'],
   // A place for the crash screen's burst, which it has none of.

@@ -1404,14 +1404,10 @@ img[data-broken] {
   }
 }
 
-/* Keep the page still while a title card or the menu is open, and hold the scrollbar's gutter on
-   classic-scrollbar platforms (Windows, Linux) so opening or closing a dialog doesn't jump the
-   page sideways. */
-html {
-  scrollbar-gutter: stable;
-}
-
-body:has(.ab-card[open], .ab-drawer[open]) {
+/* Keep the page still while a title card or the menu is open. Release the lock once a card
+   starts fading out (.is-closing) so classic-scrollbar platforms (Windows, Linux) restore the
+   scrollbar while the card is still opaque rather than jumping the revealed page at the end. */
+body:has(.ab-card[open]:not(.is-closing), .ab-drawer[open]) {
   overflow: hidden;
 }
 

@@ -369,10 +369,11 @@ test("the production stylesheet is made from the app's own code, not its tests o
 // trending's sound effect, ドン!, drawn over the shards.
 // Then round 2: that sound effect over the shards with its heading focused too, the heading then
 // a stacking context of its own (#ab-trending:focus-visible). The CSS 13,390 B, within its line.
-// Then Linux CI modal stability: html { scrollbar-gutter: stable } prevents classic 15–17px
-// Windows/Linux scrollbars from shifting the page horizontally when a title card or menu dialog
-// opens/closes. The CSS 13,423 B, still within its 13,450 B line.
-const SITE_CSS = '6b621cedb0b085668de7c5e9c99a171f8ea987a8ad7334cb6b00edcb23f5a6e7'
+// Then Linux CI modal stability: body:has(.ab-card[open]:not(.is-closing), .ab-drawer[open])
+// releases the scroll lock as a title card begins fading out so classic 15–17px Windows/Linux
+// scrollbars return while the card is still opaque rather than jumping the revealed page at the
+// end. The CSS 13,409 B, still within its 13,450 B line.
+const SITE_CSS = '7468be1002f3821e6b9c0240dc619dc21ade6d3eb27f973b8647104d6207e5dc'
 
 test("the site's own stylesheet is the one SITE_CSS's SHA-256 names, with chat on and off", () => {
   const sha256 = (built: Rolldown.RolldownOutput['output']) => {
