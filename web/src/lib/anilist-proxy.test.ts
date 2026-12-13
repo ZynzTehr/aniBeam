@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
-import { FIRST_ERA, QUERIES } from '../src/features/anime/catalog.ts'
-import { handleAniListProxy, resolveCatalogRequest } from './anilist.ts'
+import { handleAniListProxy, resolveCatalogRequest } from '../../api/anilist.ts'
+import { ERAS, FIRST_ERA, QUERIES } from '../features/anime/catalog.ts'
 
-test('resolveCatalogRequest accepts only allowlisted shared catalog operations and validates params', () => {
+test('web/api contains only production serverless entrypoints (no *.test.ts files)', () => {
+  const files = readdirSync(new URL('../../api/', import.meta.url))
+  assert.deepEqual(files, ['anilist.ts'])
+})
+
+test('resolveCatalogRequest matches catalog.ts queries and variables across every allowlisted op and era', () => {
   assert.deepEqual(resolveCatalogRequest(new URLSearchParams('op=trending')), {
     query: QUERIES.trending,
     variables: {},
@@ -14,12 +20,22 @@ test('resolveCatalogRequest accepts only allowlisted shared catalog operations a
     variables: FIRST_ERA.variables,
     ttlSeconds: 1800,
   })
-  const era = resolveCatalogRequest(new URLSearchParams('op=era&era=1990s'))
-  assert.equal(era?.query, QUERIES.era)
-  assert.equal(era?.ttlSeconds, 21600)
 
-  const title = resolveCatalogRequest(new URLSearchParams('op=title&id=154587'))
-  assert.deepEqual(title, { query: QUERIES.title, variables: { id: 154587 }, ttlSeconds: 21600 })
+  for (const era of ERAS) {
+    for (const op of ['era', 'pool', 'decadeWithPool', 'poolPage3'] as const) {
+      assert.deepEqual(
+        resolveCatalogRequest(new URLSearchParams(`op=${op}&era=${era.id}`)),
+        { query: QUERIES[op], variables: era.variables, ttlSeconds: 21600 },
+        `${op} for ${era.id} must match catalog.ts`,
+      )
+    }
+  }
+
+  assert.deepEqual(resolveCatalogRequest(new URLSearchParams('op=title&id=154587')), {
+    query: QUERIES.title,
+    variables: { id: 154587 },
+    ttlSeconds: 21600,
+  })
 
   // High-cardinality search/list and malformed params must be refused.
   for (const qs of [

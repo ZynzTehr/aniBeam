@@ -3,7 +3,55 @@
 // titles) pass through here so Vercel's CDN shields shared Wi-Fi / classroom networks from
 // AniList's 30 req/min/IP limit. High-cardinality search and per-user My List queries stay direct
 // from the browser so they cannot exhaust this function's shared egress IP.
-import { ERAS, FIRST_ERA, QUERIES, type Variables } from '../src/features/anime/catalog.ts'
+//
+// Kept self-contained (zero relative .ts imports) because Vercel's Node ESM runtime compiles
+// web/api/*.ts individually without rewriting .ts import extensions. Strict parity with
+// web/src/features/anime/catalog.ts is enforced by web/src/lib/anilist-proxy.test.ts.
+
+type Variables = Record<string, string | number | number[]>
+type Era = { id: string; variables: Variables }
+
+const SAFE = 'isAdult: false, genre_not_in: ["Hentai"]'
+
+const CARD = `id title { romaji english native } coverImage { extraLarge large color } bannerImage
+  genres averageScore format episodes season seasonYear studios(isMain: true) { nodes { name } }
+  nextAiringEpisode { episode airingAt } description(asHtml: false) duration
+  tags { name rank isAdult isGeneralSpoiler isMediaSpoiler } trailer { id site }`
+
+const TRENDING = `Page(perPage: 20) { media(type: ANIME, sort: TRENDING_DESC, countryOfOrigin: "JP", ${SAFE}) { ${CARD} } }`
+const ERA_VARIABLES =
+  '$from: FuzzyDateInt, $to: FuzzyDateInt, $status: MediaStatus, $notStatus: MediaStatus'
+const ERA = `Page(perPage: 20) { media(type: ANIME, sort: POPULARITY_DESC, countryOfOrigin: "JP", startDate_greater: $from, startDate_lesser: $to, status: $status, status_not: $notStatus, ${SAFE}) { ${CARD} } }`
+const SEASONS = 'relations { edges { relationType(version: 2) node { id type } } }'
+
+const poolPage = (page: number) =>
+  `Page(page: ${page}, perPage: 50) { pageInfo { hasNextPage } media(type: ANIME, sort: POPULARITY_DESC, countryOfOrigin: "JP", popularity_greater: 1000, startDate_greater: $from, startDate_lesser: $to, status: $status, status_not: $notStatus, ${SAFE}) { ${CARD} ${SEASONS} } }`
+
+const QUERIES = {
+  trending: `query { ${TRENDING} }`,
+  era: `query (${ERA_VARIABLES}) { ${ERA} }`,
+  firstVisit: `query (${ERA_VARIABLES}) { trending: ${TRENDING} era: ${ERA} }`,
+  pool: `query (${ERA_VARIABLES}) { p1: ${poolPage(1)} p2: ${poolPage(2)} }`,
+  decadeWithPool: `query (${ERA_VARIABLES}) { era: ${ERA} p1: ${poolPage(1)} p2: ${poolPage(2)} }`,
+  poolPage3: `query (${ERA_VARIABLES}) { p3: ${poolPage(3)} }`,
+  title: `query ($id: Int) { Media(id: $id, type: ANIME, ${SAFE}) { ${CARD} status } }`,
+}
+
+const decade = (year: number): Era => ({
+  id: `${year}s`,
+  variables: { from: year * 10000 - 1, to: (year + 10) * 10000, notStatus: 'NOT_YET_RELEASED' },
+})
+
+const ERAS: Era[] = [
+  {
+    id: 'pre-1970',
+    variables: { from: 10000000, to: 19700000, notStatus: 'NOT_YET_RELEASED' },
+  },
+  ...[1970, 1980, 1990, 2000, 2010, 2020].map(decade),
+  { id: 'upcoming', variables: { status: 'NOT_YET_RELEASED' } },
+]
+
+const FIRST_ERA = ERAS.find((era) => era.id === '1990s')!
 
 const UPSTREAM = 'https://graphql.anilist.co'
 const UPSTREAM_TIMEOUT_MS = 12_000
