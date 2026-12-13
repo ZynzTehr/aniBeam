@@ -1,0 +1,42 @@
+name: Feature request
+description: Propose a new feature or improvement
+labels:
+  - enhancement
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Discover / Search / Title Card
+        - My List / Sync
+        - Mood Pull / Gacha
+        - Live Chat
+        - Admin Mod Desk (/admin)
+        - Server / API / Database
+        - CI / Browser Checks
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What problem does this solve or what capability is missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how it should work from the user's perspective.
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and trade-offs
+      description: Optional notes on byte budgets, AniList rate limits, reduced motion, or alternatives considered.
