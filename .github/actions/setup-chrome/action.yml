@@ -1,0 +1,40 @@
+name: Setup Chrome Headless Shell
+description: Cache and install Chrome Headless Shell and export CHROME_BIN for browser checks.
+
+inputs:
+  version:
+    description: Chrome for Testing headless shell version to install
+    required: false
+    default: '156.0.8078.4'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Chrome Headless Shell
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/anibeam-chrome/${{ inputs.version }}
+        key: chrome-headless-shell-${{ runner.os }}-${{ inputs.version }}
+
+    - name: Install Chrome Headless Shell
+      shell: bash
+      env:
+        CHROME_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        CHROME_DIR="$HOME/.cache/anibeam-chrome/$CHROME_VERSION"
+        SHELL_BIN="$CHROME_DIR/chrome-headless-shell-linux64/chrome-headless-shell"
+        if [[ ! -x "$SHELL_BIN" ]]; then
+          mkdir -p "$CHROME_DIR"
+          curl -fsSL \
+            "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip" \
+            -o "$RUNNER_TEMP/chrome-headless-shell.zip"
+          unzip -q -o "$RUNNER_TEMP/chrome-headless-shell.zip" -d "$CHROME_DIR"
+          rm -f "$RUNNER_TEMP/chrome-headless-shell.zip"
+          chmod +x "$SHELL_BIN"
+        fi
+        WRAPPER="$RUNNER_TEMP/chrome-headless-shell-wrapper.sh"
+        printf '#!/usr/bin/env bash\nset -euo pipefail\nexec "%s" --no-sandbox --disable-dev-shm-usage --font-render-hinting=none --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 "$@"\n' "$SHELL_BIN" >"$WRAPPER"
+        chmod +x "$WRAPPER"
+        "$WRAPPER" --version
+        echo "CHROME_BIN=$WRAPPER" >>"$GITHUB_ENV"

@@ -35,24 +35,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install PostgreSQL 18 binaries
-        run: |
-          set -euo pipefail
-          if [ ! -x /usr/lib/postgresql/18/bin/initdb ]; then
-            sudo apt-get update
-            if ! apt-cache show postgresql-18 >/dev/null 2>&1; then
-              . /etc/os-release
-              sudo install -d -m 0755 /usr/share/keyrings
-              curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-                | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-              echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-                | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-              sudo apt-get update
-            fi
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-18
-            sudo systemctl stop postgresql || true
-          fi
-          /usr/lib/postgresql/18/bin/initdb --version
+      - name: Setup PostgreSQL 18
+        uses: ./.github/actions/setup-pg18
 
       - name: Check formatting
         run: npm run format:check
@@ -92,52 +76,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install PostgreSQL 18 binaries
-        run: |
-          set -euo pipefail
-          if [ ! -x /usr/lib/postgresql/18/bin/initdb ]; then
-            sudo apt-get update
-            if ! apt-cache show postgresql-18 >/dev/null 2>&1; then
-              . /etc/os-release
-              sudo install -d -m 0755 /usr/share/keyrings
-              curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-                | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-              echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-                | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-              sudo apt-get update
-            fi
-            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-18
-            sudo systemctl stop postgresql || true
-          fi
-          /usr/lib/postgresql/18/bin/initdb --version
+      - name: Setup PostgreSQL 18
+        uses: ./.github/actions/setup-pg18
 
-      - name: Cache Chrome Headless Shell
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/anibeam-chrome/156.0.8078.4
-          key: chrome-headless-shell-${{ runner.os }}-156.0.8078.4
-
-      - name: Install Chrome Headless Shell
-        env:
-          CHROME_VERSION: '156.0.8078.4'
-        run: |
-          set -euo pipefail
-          CHROME_DIR="$HOME/.cache/anibeam-chrome/$CHROME_VERSION"
-          SHELL_BIN="$CHROME_DIR/chrome-headless-shell-linux64/chrome-headless-shell"
-          if [ ! -x "$SHELL_BIN" ]; then
-            mkdir -p "$CHROME_DIR"
-            curl -fsSL \
-              "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip" \
-              -o "$RUNNER_TEMP/chrome-headless-shell.zip"
-            unzip -q -o "$RUNNER_TEMP/chrome-headless-shell.zip" -d "$CHROME_DIR"
-            rm -f "$RUNNER_TEMP/chrome-headless-shell.zip"
-            chmod +x "$SHELL_BIN"
-          fi
-          WRAPPER="$RUNNER_TEMP/chrome-headless-shell-wrapper.sh"
-          printf '#!/usr/bin/env bash\nset -euo pipefail\nexec "%s" --no-sandbox --disable-dev-shm-usage "$@"\n' "$SHELL_BIN" >"$WRAPPER"
-          chmod +x "$WRAPPER"
-          "$WRAPPER" --version
-          echo "CHROME_BIN=$WRAPPER" >>"$GITHUB_ENV"
+      - name: Setup Chrome Headless Shell
+        uses: ./.github/actions/setup-chrome
 
       - name: Run browser checks
         working-directory: web
