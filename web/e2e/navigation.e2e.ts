@@ -1325,46 +1325,49 @@ test('a search with no matches links its line to the mood sliders: a click, Ente
   })
   const seen: Record<string, unknown> = {}
   for (const how of ['click', 'Enter', 'tap'] as const) {
-    await browser.load({ ...(how === 'tap' ? PHONE : DESKTOP), reduceMotion: true })
-    assert.ok(await browser.titlesShown())
-    await browser.search('zzqqxx')
-    assert.ok(await browser.waitFor(`document.querySelector('${link}')`), `${how}: no link`)
-    assert.deepEqual(
-      await browser.evaluate(line),
-      {
-        line: 'No titles found. Try the mood sliders.',
-        link: 'Try the mood sliders',
-        href: '/#pull',
-      },
-      `${how}: the results' line`,
-    )
-    await browser.evaluate(`window.__stayed = true; true`)
-    const landedOnPull = async () =>
+    if (how === 'tap')
+      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    try {
+      await browser.load({ ...(how === 'tap' ? PHONE : DESKTOP), reduceMotion: true })
+      assert.ok(await browser.titlesShown())
+      await browser.search('zzqqxx')
+      assert.ok(await browser.waitFor(`document.querySelector('${link}')`), `${how}: no link`)
+      assert.deepEqual(
+        await browser.evaluate(line),
+        {
+          line: 'No titles found. Try the mood sliders.',
+          link: 'Try the mood sliders',
+          href: '/#pull',
+        },
+        `${how}: the results' line`,
+      )
+      await browser.evaluate(`window.__stayed = true; true`)
+      let tappedAt = ''
+      if (how === 'click') await clickAt(link)
+      else if (how === 'Enter') {
+        await browser.evaluate(`document.querySelector('${link}').focus(); true`)
+        await browser.press('Enter')
+      } else {
+        await frames()
+        const pos = await middleOf(link)
+        tappedAt = await browser.evaluate<string>(
+          `(() => { const el = document.elementFromPoint(${pos.x}, ${pos.y}); return ' (' + Math.round(${pos.x}) + ',' + Math.round(${pos.y}) + ' hit ' + (el ? el.tagName + '.' + el.className : 'null') + ', scrollY=' + scrollY + ')' })()`,
+        )
+        await tap(pos.x, pos.y)
+      }
       assert.ok(
         await browser.waitFor(`document.activeElement.id === 'pull'`, 5000),
-        `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash`)}`,
+        `${how}: landed at ${await browser.evaluate(`location.pathname + location.hash + ' active=' + (document.activeElement?.tagName ?? '') + '#' + (document.activeElement?.id ?? '')`)}${tappedAt}`,
       )
-    if (how === 'click') {
-      await clickAt(link)
-      await landedOnPull()
-    } else if (how === 'Enter') {
-      await browser.evaluate(`document.querySelector('${link}').focus(); true`)
-      await browser.press('Enter')
-      await landedOnPull()
-    } else {
-      await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-      try {
-        await tapOn(link)
-        await landedOnPull()
-      } finally {
+      await frames()
+      const at = await browser.evaluate<Record<string, unknown>>(FROM_LIST)
+      // Under 900px neither set of links is drawn, whichever data-links names.
+      if (how === 'tap') delete at.links
+      seen[how] = at
+    } finally {
+      if (how === 'tap')
         await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false })
-      }
     }
-    await frames()
-    const at = await browser.evaluate<Record<string, unknown>>(FROM_LIST)
-    // Under 900px neither set of links is drawn, whichever data-links names.
-    if (how === 'tap') delete at.links
-    seen[how] = at
   }
   const tapped: Record<string, unknown> = landed('pointer')
   delete tapped.links
