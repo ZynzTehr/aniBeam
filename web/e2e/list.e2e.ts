@@ -758,12 +758,16 @@ test('with more than 50 titles, My List paginates each view past 50 items and ke
       { covers: fiftyFive.slice(0, 50), tabs: ['Saved 52', 'Want to try 3'] },
     )
     assert.match(
-      await browser.evaluate<string>(`document.querySelector('.ab-list-page-status')?.textContent ?? ''`),
+      await browser.evaluate<string>(
+        `document.querySelector('.ab-list-page-status')?.textContent ?? ''`,
+      ),
       /Page 1 of 2 \(52 titles\)/,
     )
 
     // Page 2 shows items 51-52 of Saved.
-    await browser.evaluate(`document.querySelector('.ab-list-pager a[href="/list?page=2"]').click(); true`)
+    await browser.evaluate(
+      `document.querySelector('.ab-list-pager a[href="/list?page=2"]').click(); true`,
+    )
     assert.ok(
       await browser.waitFor(`document.querySelectorAll(${COVERS}).length === 2`, 10_000),
       'Page 2 didn’t show the remaining 2 Saved covers',

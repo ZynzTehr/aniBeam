@@ -41,7 +41,11 @@ export function pageSlice(ids: number[], page: number, pageSize: number) {
 }
 
 /** Of `ids`, in their order, those `list` has in the view: its tab's, and only hearted ones. */
-export const inView = (list: List, ids: number[], { status, favorites }: Pick<View, 'status' | 'favorites'>) =>
+export const inView = (
+  list: List,
+  ids: number[],
+  { status, favorites }: Pick<View, 'status' | 'favorites'>,
+) =>
   ids.filter((id) => {
     const entry = entryIn(list, id)
     return entry?.status === status && (!favorites || entry.favorite)

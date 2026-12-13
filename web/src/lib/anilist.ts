@@ -49,7 +49,9 @@ export const isRateLimited = () => pausedUntil > Date.now()
 /** Waits for `ms`, aborting immediately if `signal` fires so cancelled queries do not hang. */
 function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
-    return Promise.reject(signal.reason ?? new DOMException('This operation was aborted', 'AbortError'))
+    return Promise.reject(
+      signal.reason ?? new DOMException('This operation was aborted', 'AbortError'),
+    )
   }
   return new Promise((resolve, reject) => {
     const onAbort = () => {

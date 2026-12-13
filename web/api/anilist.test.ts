@@ -89,9 +89,12 @@ test('handleAniListProxy never caches 429, GraphQL errors, or upstream failures 
   const gqlErrOn200 = await handleAniListProxy(
     new Request('https://anibeam.test/api/anilist?op=title&id=1'),
     async () =>
-      new Response(JSON.stringify({ data: null, errors: [{ message: 'Not Found.', status: 404 }] }), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({ data: null, errors: [{ message: 'Not Found.', status: 404 }] }),
+        {
+          status: 200,
+        },
+      ),
   )
   assert.equal(gqlErrOn200.status, 502)
   assert.equal(gqlErrOn200.headers.get('cdn-cache-control'), 'no-store')

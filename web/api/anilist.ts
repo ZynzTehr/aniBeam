@@ -105,7 +105,9 @@ export async function handleAniListProxy(
   if (!cacheable) {
     const status = upstream.ok ? 502 : upstream.status
     return new Response(
-      parsed ? text : JSON.stringify({ errors: [{ message: `AniList failed (HTTP ${upstream.status})` }] }),
+      parsed
+        ? text
+        : JSON.stringify({ errors: [{ message: `AniList failed (HTTP ${upstream.status})` }] }),
       {
         status,
         headers: { ...NO_STORE_HEADERS, ...rateHeaders },
