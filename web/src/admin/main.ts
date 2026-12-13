@@ -1,6 +1,4 @@
 // Entry point for /admin (web/admin.html).
-// Tailwind skips src/admin/ (see src/styles/index.css), so diagonal-fractions here adds zero
-// rules to the main site's CSS (privacy.test.ts holds it as a canary).
 import './admin.css'
 import { mountAdminApp } from './app.ts'
 import { prepare } from './signin-loader.ts'
